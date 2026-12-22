@@ -7,14 +7,18 @@ use std::{
     io::{self, Write},
     os::unix::net::UnixStream,
     process::ExitCode,
+    time::Duration,
 };
 
 use lexopt::prelude::*;
-use loquet::protocol::{self, Request, Response, SOCKET_PATH, Status};
+use loquet::protocol::{Connection, Request, Response, SOCKET_PATH, Status};
 
 use messages::Messages;
 
 const USAGE_ERROR: u8 = 2;
+
+/// Assez pour que `loquetd` démarre et serve d'abord quelques autres clients.
+const SERVICE_TIMEOUT: Duration = Duration::from_secs(15);
 
 enum Command {
     Help,
@@ -31,7 +35,8 @@ impl From<lexopt::Error> for UsageError {
     fn from(error: lexopt::Error) -> Self {
         Self::UnexpectedArgument(match error {
             lexopt::Error::UnexpectedOption(option) => option,
-            lexopt::Error::UnexpectedArgument(value) => value.display().to_string(),
+            lexopt::Error::UnexpectedArgument(value)
+            | lexopt::Error::UnexpectedValue { value, .. } => value.display().to_string(),
             other => other.to_string(),
         })
     }
@@ -99,7 +104,10 @@ fn parse_args() -> Result<Command, UsageError> {
 fn fetch_status(messages: &Messages) -> Result<Status, String> {
     match ask(&Request::Status) {
         Ok(Response::Status(status)) => Ok(status),
-        Ok(Response::BadRequest) => Err(messages.bad_request.to_owned()),
+        Ok(Response::BadRequest) => Err(messages.version_mismatch.to_owned()),
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+            Err(messages.version_mismatch.to_owned())
+        }
         Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
             Err(messages.not_allowed.to_owned())
         }
@@ -109,8 +117,9 @@ fn fetch_status(messages: &Messages) -> Result<Status, String> {
 
 fn ask(request: &Request) -> io::Result<Response> {
     let stream = UnixStream::connect(SOCKET_PATH)?;
-    protocol::send(&stream, request)?;
-    protocol::receive(&stream)
+    let mut service = Connection::new(stream, SERVICE_TIMEOUT);
+    service.send(request)?;
+    service.receive()
 }
 
 fn describe(status: &Status, messages: &Messages) -> String {

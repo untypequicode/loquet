@@ -27,7 +27,12 @@
       };
 
       checks = forAllSystems (pkgs: {
-        status = pkgs.testers.runNixOSTest (import ./nix/tests/status.nix self.nixosModules.loquet);
+        status = pkgs.testers.runNixOSTest (
+          import ./nix/tests/status.nix {
+            inherit lib;
+            loquetModule = self.nixosModules.loquet;
+          }
+        );
       });
 
       devShells = forAllSystems (pkgs: {

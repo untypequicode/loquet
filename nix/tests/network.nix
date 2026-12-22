@@ -10,7 +10,7 @@
 # ce qu'il lui faut.
 #
 # Clés sans valeur, réservées à ces tests.
-loquetModule:
+{ lib, loquetModule }:
 
 let
   keys = {
@@ -32,7 +32,7 @@ let
     };
   };
 
-  # Adresses dans le tunnel.
+  # Adresses sur le lien.
   addresses = {
     pc = "10.90.0.2";
     alice = "10.90.0.3";
@@ -41,18 +41,33 @@ let
 
   port = 51820;
   serverAddress = "192.168.1.10";
+  neighborAddress = "192.168.2.30";
+  pcLocalAddress = "192.168.2.20";
+
+  # Le serveur et les membres savent joindre le réseau local du PC : si un membre
+  # n'y arrive pas, c'est que le PC l'a bloqué, pas qu'il manque une route.
+  localNetwork = "192.168.2.0/24";
+
+  # `mkForce` écarte les adresses que le cadre de test ajoute de lui-même.
+  staticInterface =
+    name: address:
+    { lib, ... }:
+    {
+      networking = {
+        useDHCP = false;
+        interfaces.${name}.ipv4.addresses = lib.mkForce [
+          {
+            inherit address;
+            prefixLength = 24;
+          }
+        ];
+      };
+    };
 
   publicInterface = address: {
+    imports = [ (staticInterface "eth1" address) ];
     virtualisation.vlans = [ 1 ];
-    networking = {
-      useDHCP = false;
-      interfaces.eth1.ipv4.addresses = [
-        {
-          inherit address;
-          prefixLength = 24;
-        }
-      ];
-    };
+    networking.primaryIPAddress = lib.mkForce address;
   };
 
   member = name: address: {
@@ -64,7 +79,10 @@ let
         {
           publicKey = keys.server.public;
           endpoint = "${serverAddress}:${toString port}";
-          allowedIPs = [ "10.90.0.0/24" ];
+          allowedIPs = [
+            "10.90.0.0/24"
+            localNetwork
+          ];
           persistentKeepalive = 5;
         }
       ];
@@ -72,6 +90,8 @@ let
   };
 in
 {
+  inherit neighborAddress;
+
   wireguard = {
     inherit addresses keys;
     endpoint = "${serverAddress}:${toString port}";
@@ -88,33 +108,25 @@ in
           privateKey = keys.server.private;
           peers = map (name: {
             publicKey = keys.${name}.public;
-            allowedIPs = [ "${addresses.${name}}/32" ];
+            allowedIPs = [ "${addresses.${name}}/32" ] ++ lib.optional (name == "pc") localNetwork;
           }) (builtins.attrNames addresses);
         };
       };
     };
 
-    pc = {
-      imports = [ loquetModule ];
+    pc = { pkgs, ... }: {
+      imports = [
+        loquetModule
+        (staticInterface "eth1" "192.168.1.20")
+        (staticInterface "eth2" pcLocalAddress)
+      ];
       virtualisation.vlans = [
         1
         2
       ];
-      networking = {
-        useDHCP = false;
-        interfaces.eth1.ipv4.addresses = [
-          {
-            address = "192.168.1.20";
-            prefixLength = 24;
-          }
-        ];
-        interfaces.eth2.ipv4.addresses = [
-          {
-            address = "192.168.2.20";
-            prefixLength = 24;
-          }
-        ];
-      };
+      networking.primaryIPAddress = lib.mkForce "192.168.1.20";
+      i18n.defaultLocale = "fr_FR.UTF-8";
+      environment.systemPackages = [ pkgs.wireguard-tools ];
       services.loquet = {
         enable = true;
         users = [ "owner" ];
@@ -127,13 +139,15 @@ in
     bob = member "bob" "192.168.1.40";
 
     neighbor = {
+      imports = [ (staticInterface "eth1" neighborAddress) ];
       virtualisation.vlans = [ 2 ];
       networking = {
-        useDHCP = false;
-        interfaces.eth1.ipv4.addresses = [
+        primaryIPAddress = lib.mkForce neighborAddress;
+        interfaces.eth1.ipv4.routes = [
           {
-            address = "192.168.2.30";
+            address = "10.90.0.0";
             prefixLength = 24;
+            via = pcLocalAddress;
           }
         ];
       };
