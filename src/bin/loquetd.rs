@@ -6,20 +6,20 @@ use std::{
     io,
     os::{
         fd::{FromRawFd, OwnedFd},
-        unix::net::{UnixListener, UnixStream},
+        unix::net::UnixListener,
     },
     process,
     time::Duration,
 };
 
-use loquet::protocol::{self, Request, Response, Status};
+use loquet::protocol::{Connection, Request, Response, Status};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::retry_on_intr,
 };
 
-/// Un client muet ne doit pas bloquer les suivants.
-const CLIENT_TIMEOUT: Duration = Duration::from_secs(5);
+/// Un client muet ou trop lent ne doit pas bloquer les suivants.
+const CLIENT_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Sans demande pendant ce délai, on s'arrête. systemd garde le socket ouvert et
 /// nous relance à la demande suivante, même arrivée pendant l'arrêt.
@@ -32,7 +32,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let listener = systemd_listener()?;
     while has_client(&listener)? {
         let (stream, _) = listener.accept()?;
-        if let Err(error) = answer(&stream) {
+        if let Err(error) = answer(Connection::new(stream, CLIENT_TIMEOUT)) {
             eprintln!("client: {error}");
         }
     }
@@ -46,16 +46,13 @@ fn has_client(listener: &UnixListener) -> io::Result<bool> {
     Ok(ready > 0)
 }
 
-fn answer(stream: &UnixStream) -> io::Result<()> {
-    stream.set_read_timeout(Some(CLIENT_TIMEOUT))?;
-    stream.set_write_timeout(Some(CLIENT_TIMEOUT))?;
-
-    let response = match protocol::receive(stream) {
+fn answer(mut client: Connection) -> io::Result<()> {
+    let response = match client.receive() {
         Ok(Request::Status) => Response::Status(Status::default()),
         Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
         Err(error) => return Err(error),
     };
-    protocol::send(stream, &response)
+    client.send(&response)
 }
 
 /// Le socket que systemd a ouvert pour nous (voir `sd_listen_fds(3)`).
