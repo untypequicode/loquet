@@ -1,0 +1,59 @@
+# Loquet
+
+Loquet décide qui peut joindre quoi, entre ce PC et d'autres machines reliées par un réseau privé. Le terme anglais entre parenthèses est celui du code.
+
+## Personnes et machines
+
+**Groupe** (`Group`):
+Un ensemble de **Membres** qui partagent les mêmes **Autorisations**.
+_À éviter_ : réseau, équipe
+
+**Mes PC** (`Own devices`):
+Le **Groupe** toujours actif des machines du compte Tailscale du propriétaire, entre lesquelles tout est ouvert. Une machine partagée par quelqu'un d'autre n'en fait jamais partie.
+_À éviter_ : machines de confiance
+
+**Groupe limité** (`Restricted group`):
+Un **Groupe** éteint par défaut, où seul ce qui a une **Autorisation** peut entrer.
+_À éviter_ : groupe d'amis, invités
+
+**Groupe permanent** (`Permanent group`):
+Un **Groupe limité** déclaré dans la configuration du système et actif dès le démarrage.
+
+**Membre** (`Member`):
+Une personne qui appartient à un ou plusieurs **Groupes**, avec un ou plusieurs **Appareils**.
+_À éviter_ : ami, utilisateur, pair
+
+**Appareil** (`Device`):
+Une machine d'un **Membre**, joignable à une ou plusieurs adresses. Elle hérite des **Autorisations** de son **Membre**.
+_À éviter_ : hôte, client, pair
+
+**Appareil principal** (`Primary device`):
+L'**Appareil** désigné par le nom de son **Membre**.
+
+## Accès
+
+**Lien** (`Link`):
+Le réseau privé par lequel on joint un **Appareil** : WireGuard ou Tailscale.
+_À éviter_ : connexion, tunnel, invitation
+
+**Lien préféré** (`Preferred link`):
+Le **Lien** auquel mène le nom d'un **Appareil** qui en a plusieurs. Il ne change pas ses **Autorisations**.
+
+**Service** (`Service`):
+Un nom donné à un ou plusieurs ports, commun à tous les **Groupes**, comme « Minecraft ».
+_À éviter_ : application, port nommé
+
+**Autorisation** (`Permission`):
+Le droit, pour un **Groupe** ou un **Membre**, de joindre un **Service** ou un port dans un sens donné. Celles de plusieurs **Groupes** actifs s'additionnent.
+_À éviter_ : règle, partage
+
+**Ouverture** (`Opening`):
+La période pendant laquelle un **Groupe limité**, un seul de ses **Membres** ou une seule **Autorisation** est actif, avec ou sans durée. Ouvrir un **Membre** laisse les autres bloqués. Elle ne survit pas à un redémarrage.
+_À éviter_ : session, activation
+
+**Accès sensible** (`Sensitive access`):
+Un accès qui permettrait de prendre le contrôle du PC ou de lire ses données, comme SSH, T3 Code ou une base de données.
+
+**Coupure d'urgence** (`Lockdown`):
+L'arrêt immédiat de tous les accès, sauf ceux de **Mes PC**. Elle dure jusqu'à ce que le propriétaire la lève, même après un redémarrage.
+_À éviter_ : panique, kill switch
