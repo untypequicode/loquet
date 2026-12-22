@@ -1,7 +1,8 @@
-loquetModule:
+{ lib, loquetModule }:
 
 let
-  network = import ./network.nix loquetModule;
+  network = import ./network.nix { inherit lib loquetModule; };
+  inherit (network) neighborAddress wireguard;
 in
 {
   name = "loquet-status";
@@ -18,14 +19,30 @@ in
 
     with subtest("les membres se joignent par le serveur, le PC joint son réseau local"):
         server.wait_for_unit("multi-user.target")
-        alice.wait_until_succeeds("ping -c1 -W2 ${network.wireguard.addresses.bob}", timeout=60)
-        bob.succeed("ping -c1 -W2 ${network.wireguard.addresses.alice}")
-        pc.wait_until_succeeds("ping -c1 -W2 192.168.2.30", timeout=60)
+        alice.wait_until_succeeds("ping -c1 -W2 ${wireguard.addresses.bob}", timeout=60)
+        bob.succeed("ping -c1 -W2 ${wireguard.addresses.alice}")
+        pc.wait_until_succeeds("ping -c1 -W2 ${neighborAddress}", timeout=60)
+
+    with subtest("sans filtrage, un membre joint le PC et son réseau local"):
+        # Preuve que les blocages testés ailleurs viendront bien de Loquet.
+        pc.succeed(
+            "sysctl -w net.ipv4.ip_forward=1",
+            "ip link add wg-test type wireguard",
+            "echo '${wireguard.keys.pc.private}' > /tmp/key",
+            "wg set wg-test private-key /tmp/key peer '${wireguard.keys.server.public}'"
+            " endpoint ${wireguard.endpoint} allowed-ips 10.90.0.0/24 persistent-keepalive 1",
+            "ip address add ${wireguard.addresses.pc}/24 dev wg-test",
+            "ip link set wg-test up",
+        )
+        alice.wait_until_succeeds("ping -c1 -W2 ${wireguard.addresses.pc}", timeout=60)
+        alice.succeed("ping -c1 -W2 ${neighborAddress}")
+        pc.succeed("ip link del wg-test", "rm /tmp/key", "sysctl -w net.ipv4.ip_forward=0")
 
     with subtest("un compte autorisé voit qu'il n'y a aucun groupe"):
         t.assertEqual(pc.succeed(loquet("status")), "Aucun groupe.\n")
 
     with subtest("la langue du système est suivie, l'anglais sert de repli"):
+        t.assertEqual(pc.succeed("su - owner -c 'loquet status'"), "Aucun groupe.\n")
         for env, expected in [
             ("LANG=en_US.UTF-8", "No groups.\n"),
             ("LANG=de_DE.UTF-8", "No groups.\n"),
@@ -55,6 +72,8 @@ in
         status, output = pc.execute(loquet("status --jsn"))
         t.assertEqual(status, 2)
         t.assertIn("Argument inattendu : --jsn", output)
+        _, output = pc.execute(loquet("status --json=oui"))
+        t.assertIn("Argument inattendu : oui\n", output)
 
     with subtest("loquetd s'arrête après une période d'inactivité et repart au besoin"):
         pc.succeed(loquet("status"))
@@ -69,6 +88,10 @@ in
 
     with subtest("un client muet ne bloque pas les autres"):
         pc.succeed("sleep 60 | nc -U /run/loquet/loquetd.sock >&2 &")
+        pc.succeed("timeout 20 " + loquet("status"))
+
+    with subtest("un client qui envoie au compte-gouttes ne bloque pas les autres"):
+        pc.succeed("(while sleep 1; do printf x || break; done) | nc -U /run/loquet/loquetd.sock >&2 &")
         pc.succeed("timeout 20 " + loquet("status"))
 
     with subtest("un service coupé est expliqué"):
