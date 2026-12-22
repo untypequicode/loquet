@@ -10,7 +10,7 @@ pub struct Messages {
     pub unexpected_argument: &'static str,
     pub not_allowed: &'static str,
     pub service_unavailable: &'static str,
-    pub bad_request: &'static str,
+    pub version_mismatch: &'static str,
 }
 
 const FRENCH: Messages = Messages {
@@ -24,8 +24,8 @@ Utilisation :
 Ajoute-le à services.loquet.users dans la config NixOS, puis reconnecte-toi.",
     service_unavailable: "Loquet ne répond pas. Vérifie que services.loquet.enable est actif, \
 puis regarde « systemctl status loquetd.socket loquetd.service »",
-    bad_request: "loquetd n'a pas compris la demande. \
-S'il vient d'être mis à jour, réessaie dans une minute.",
+    version_mismatch: "loquet et loquetd ne se comprennent pas. \
+Si Loquet vient d'être mis à jour, réessaie dans une minute.",
 };
 
 const ENGLISH: Messages = Messages {
@@ -39,8 +39,8 @@ Usage:
 Add it to services.loquet.users in the NixOS config, then log in again.",
     service_unavailable: "Loquet is not responding. Check that services.loquet.enable is on, \
 then look at \"systemctl status loquetd.socket loquetd.service\"",
-    bad_request: "loquetd did not understand the request. \
-If it was just updated, try again in a minute.",
+    version_mismatch: "loquet and loquetd do not understand each other. \
+If Loquet was just updated, try again in a minute.",
 };
 
 impl Messages {
