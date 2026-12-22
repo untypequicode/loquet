@@ -1,0 +1,47 @@
+{
+  description = "Loquet : qui peut joindre quoi, entre ce PC et les machines reliées par un réseau privé";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs =
+    { self, nixpkgs }:
+    let
+      inherit (nixpkgs) lib;
+      forAllSystems =
+        f: lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (system: f nixpkgs.legacyPackages.${system});
+    in
+    {
+      packages = forAllSystems (pkgs: rec {
+        loquet = pkgs.callPackage ./nix/package.nix { };
+        default = loquet;
+      });
+
+      nixosModules = rec {
+        loquet =
+          { lib, pkgs, ... }:
+          {
+            imports = [ ./nix/module.nix ];
+            services.loquet.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.loquet;
+          };
+        default = loquet;
+      };
+
+      checks = forAllSystems (pkgs: {
+        status = pkgs.testers.runNixOSTest (import ./nix/tests/status.nix self.nixosModules.loquet);
+      });
+
+      devShells = forAllSystems (pkgs: {
+        default = pkgs.mkShell {
+          packages = with pkgs; [
+            cargo
+            clippy
+            rust-analyzer
+            rustc
+            rustfmt
+          ];
+        };
+      });
+
+      formatter = forAllSystems (pkgs: pkgs.nixfmt-tree);
+    };
+}
