@@ -192,7 +192,9 @@ in
 
     def tunnel_works(source, target):
         """Le tunnel marche : ce qui ne passe pas est donc bloqué par le pare-feu."""
-        source.wait_until_succeeds(f"tailscale ping -c 3 --timeout 3s {bare(target)}", timeout=60)
+        # `--tsmp` : par le tunnel chiffré. Sans lui, seul le chemin est essayé, et il répond
+        # avant que les deux machines aient refait leurs clés après un redémarrage.
+        source.wait_until_succeeds(f"tailscale ping --tsmp -c 3 --timeout 3s {bare(target)}", timeout=60)
 
     def reaches(source, address):
         for port in [80, 3500, 8080]:
