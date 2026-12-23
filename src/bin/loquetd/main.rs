@@ -24,7 +24,7 @@ mod store;
 mod tailscale;
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     env,
     error::Error,
     fs::{self, File},
@@ -47,8 +47,9 @@ use std::{
 use loquet::{
     check::Question,
     protocol::{
-        Change, Connection, Direction, Group, Lasting, LinkInfo, OPENINGS_CHANGED_PATH, Refusal,
-        RemovedMember, Request, Response, SOCKET_PATH, Scope, SensitivePermission, Status,
+        Change, ConflictKind, Connection, Direction, Group, Lasting, LinkInfo,
+        OPENINGS_CHANGED_PATH, Refusal, RemovedMember, Request, Response, SOCKET_PATH, Scope,
+        SensitivePermission, Status,
     },
     wireguard::{WireguardConfig, link_name},
 };
@@ -62,6 +63,7 @@ use approval::{Approval, Snapshot};
 use declared::Declared;
 use network::Network;
 use openings::{Openings, find, is_declared_twice, now};
+use own_devices::DeclaredDevice;
 use polkit::Answer;
 use serde::Deserialize;
 use services::Catalog;
@@ -91,6 +93,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(15);
 #[derive(Deserialize)]
 struct ConfigFile {
     links: BTreeMap<String, Link>,
+    own_devices: Vec<DeclaredDevice>,
     chains: BTreeMap<String, String>,
     tailscale: Option<String>,
     hosts: PathBuf,
@@ -103,11 +106,13 @@ struct ConfigFile {
 #[derive(Clone)]
 struct Config {
     links: BTreeMap<String, Link>,
+    /// Mes PC joints par WireGuard.
+    own_devices: Vec<DeclaredDevice>,
     /// Les groupes permanents.
     groups: Vec<Group>,
     /// Le début du nom des chaînes nftables de chaque groupe permanent.
     chains: BTreeMap<String, String>,
-    /// L'interface de Tailscale, s'il est là, et Mes PC avec lui.
+    /// L'interface de Tailscale, s'il est là, et ceux de Mes PC qu'il connaît.
     tailscale: Option<String>,
     /// Les adresses de ce PC sur Tailscale, si un autre compte y partage un appareil.
     tailscale_addresses: Vec<IpAddr>,
@@ -125,8 +130,11 @@ struct Link {
     addresses: Vec<IpAddr>,
     /// La clé publique du serveur.
     public_key: String,
-    /// L'adresse ou le nom du serveur, et son port.
-    endpoint: String,
+    /// L'adresse ou le nom du serveur, et son port. Absent s'il se connecte à ce PC.
+    endpoint: Option<String>,
+    listen_port: Option<u16>,
+    /// Faux si c'est au propriétaire de le démarrer et de l'arrêter.
+    auto_start: bool,
 }
 
 impl Config {
@@ -137,6 +145,33 @@ impl Config {
             .extend(imported.map(|(name, link)| (name.clone(), link.into())));
         self.tailscale_addresses = Shared::load().pc;
         self
+    }
+
+    /// Sans choix du propriétaire, un lien seul ne laisse aucun doute.
+    fn only_link(&self, store: &Store) -> Option<String> {
+        let links: BTreeSet<&String> = self.links.keys().chain(store.links().keys()).collect();
+        let mut links = links.into_iter();
+        links.next().filter(|_| links.next().is_none()).cloned()
+    }
+
+    /// Les groupes limités, puis ceux de NixOS.
+    fn groups(&self, store: &Store) -> Vec<Group> {
+        let only_link = self.only_link(store);
+        let mut groups: Vec<Group> = store.groups().collect();
+        for group in &mut groups {
+            if group.link.is_none() {
+                let tailscale = self.tailscale.as_ref();
+                let tailscale = tailscale.filter(|_| shared::has_tailscale(group));
+                group.link = only_link.as_ref().or(tailscale).cloned();
+            }
+        }
+        Shared::load().fill(&mut groups);
+        groups.extend(self.groups.iter().cloned());
+        let catalog = store.catalog(&self.services);
+        for group in &mut groups {
+            catalog.fill(group);
+        }
+        groups
     }
 
     /// L'interface d'un lien, et les adresses de ce PC dessus.
@@ -188,7 +223,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command] if command == "restore-own-devices" => own_devices::restore(),
         [command] if command == "follow-own-devices" => own_devices::follow(),
         [command] if command == "withdraw-shared-devices" => shared::withdraw(),
-        [command] if command == "usable" => print_usable(),
+        [command, config_file, store_file, link] if command == "usable" => {
+            let link = link.to_str().ok_or("unknown link")?;
+            print_usable(&read_config(config_file.as_ref())?, store_file.as_ref(), link)
+        }
         [command, lockdown_file] if command == "boot" => {
             Ok(lockdown::boot(lockdown_file.as_ref())?)
         }
@@ -205,17 +243,17 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, config_file, store_file] if command == "write-hosts" => {
             names::write_at_boot(&read_config(config_file.as_ref())?, store_file.as_ref())
         }
-        [command, store_file, link] if command == "up" => {
+        [command, config_file, store_file, link] if command == "up" => {
             let link = link.to_str().ok_or("unknown link")?;
-            imports::up(store_file.as_ref(), link)
+            imports::up(&read_config(config_file.as_ref())?, store_file.as_ref(), link)
         }
         [config_file, store_file] => serve(config_file.as_ref(), store_file.as_ref()),
         _ => Err(
             "usage: loquetd <config> <restricted groups> | rules <config> | refresh \
                    | restore-own-devices | follow-own-devices | withdraw-shared-devices \
-                   | usable | network-changed <config> <restricted groups> \
+                   | usable <config> <restricted groups> <link> | network-changed <config> <restricted groups> \
                   | write-hosts <config> <restricted groups> \
-                  | up <restricted groups> <link> | boot <lockdown>"
+                  | up <config> <restricted groups> <link> | boot <lockdown>"
                 .into(),
         ),
     }
@@ -235,8 +273,7 @@ fn refresh() -> Result<(), Box<dyn Error>> {
 /// Règle les liens si le réseau a changé. Un échec fait réessayer systemd.
 fn network_changed(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
     network::wait_until_quiet(systemd_socket()?)?;
-    let config = read_config(config_file)?.with_imported(&Store::load(store_file)?);
-    let network = Network::read(&config.links);
+    let network = Network::read(&read_config(config_file)?, &Store::load(store_file)?);
     if !network.is_applied() {
         refresh()?;
     }
@@ -246,12 +283,18 @@ fn network_changed(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn 
     Ok(())
 }
 
-/// Recopie les adresses reçues, une par ligne, que le réseau actuel laisse à un lien.
-fn print_usable() -> Result<(), Box<dyn Error>> {
-    let network = Network::read(&BTreeMap::new());
+/// Recopie les adresses reçues, une par ligne, que le réseau actuel laisse à un lien de
+/// NixOS.
+fn print_usable(config: &Config, store_file: &Path, link: &str) -> Result<(), Box<dyn Error>> {
+    let network = Network::read(config, &Store::load_or_empty(store_file));
     for line in io::stdin().lines() {
         let address: IpAddr = line?.parse()?;
-        if network.forbids(&address).is_none() {
+        let is_own_device = config.own_devices.iter().any(|own| own.has(link, &address));
+        let conflict = match is_own_device {
+            true => network.forbids_own_device(link, &address),
+            false => network.forbids(Some(link), &address),
+        };
+        if conflict.is_none() {
             println!("{}", links::host_prefix(&address));
         }
     }
@@ -323,6 +366,7 @@ fn read_config(path: &Path) -> Result<Config, Box<dyn Error>> {
         .map_err(|error| format!("{}: {error}", path.display()))?;
     Ok(Config {
         links: config.links,
+        own_devices: config.own_devices,
         groups,
         chains: config.chains,
         tailscale: config.tailscale,
@@ -436,30 +480,8 @@ impl Service {
         self.config.clone().with_imported(store)
     }
 
-    /// Sans choix du propriétaire, un lien seul ne laisse aucun doute.
-    fn only_link(&self, store: &Store) -> Option<String> {
-        let mut links = self.config.links.keys().chain(store.links().keys());
-        links.next().filter(|_| links.next().is_none()).cloned()
-    }
-
-    /// Les groupes limités, puis ceux de NixOS.
     fn groups(&self, store: &Store) -> Vec<Group> {
-        let only_link = self.only_link(store);
-        let mut groups: Vec<Group> = store.groups().collect();
-        for group in &mut groups {
-            if group.link.is_none() {
-                let tailscale = self.config.tailscale.as_ref();
-                let tailscale = tailscale.filter(|_| shared::has_tailscale(group));
-                group.link = only_link.as_ref().or(tailscale).cloned();
-            }
-        }
-        Shared::load().fill(&mut groups);
-        groups.extend(self.config.groups.iter().cloned());
-        let catalog = store.catalog(&self.config.services);
-        for group in &mut groups {
-            catalog.fill(group);
-        }
-        groups
+        self.config.groups(store)
     }
 
     fn status(&self) -> Response {
@@ -476,10 +498,9 @@ impl Service {
                 !locked && (!openings.is_restricted_now(group) || !group.openings.is_empty());
         }
         groups.sort_by(|a, b| a.name.cmp(&b.name));
-        let tailscale = self.config.tailscale.as_ref();
-        let own_devices = tailscale.map(|_| own_devices::status());
-        let network = Network::read(&self.config(store).links);
-        let conflicts = network.conflicts(&groups);
+        let own_devices = own_devices::status(&self.config);
+        let network = Network::read(&self.config, store);
+        let conflicts = network.conflicts(&groups, &self.config.own_devices);
         let names = names::list(&self.config, store, &network).unwrap_or_else(|error| {
             eprintln!("cannot list the names: {error}");
             Vec::new()
@@ -503,6 +524,7 @@ impl Service {
                     in_nixos: self.config.links.contains_key(&name),
                     addresses: link.addresses,
                     endpoint: link.endpoint,
+                    listen_port: link.listen_port,
                     name,
                 })
                 .collect(),
@@ -517,8 +539,15 @@ impl Service {
         } = self.state().clone();
         let groups = self.groups(&store);
         openings.prune(&groups, now());
-        check::check(&self.config(&store), &groups, &openings, locked, question)
-            .map_or_else(Response::Refused, Response::Check)
+        check::check(
+            &self.config(&store),
+            &store,
+            &groups,
+            &openings,
+            locked,
+            question,
+        )
+        .map_or_else(Response::Refused, Response::Check)
     }
 
     fn export(&self, name: &str) -> Response {
@@ -731,14 +760,12 @@ impl Service {
         let (store, openings) = (&mut state.store, &mut state.openings);
         let removed = store.apply(change, &self.config.groups, &self.config.services)?;
         match change {
-            Change::GroupLink { link, .. } => self.check_link(store, link)?,
-            Change::DeviceAdd { addresses, .. } => {
-                let network = Network::read(&self.config(store).links);
-                for address in addresses {
-                    if let Some(kind) = network.forbids(address) {
-                        return Err(Refusal::AddressConflict(*address, kind));
-                    }
-                }
+            Change::GroupLink { link, .. } => {
+                self.check_link(store, link)?;
+                self.check_addresses(store, change)?;
+            }
+            Change::DeviceAdd { .. } | Change::MemberAdd { .. } => {
+                self.check_addresses(store, change)?;
             }
             Change::GroupRename { group, new_name } => openings.rename(group, new_name),
             Change::GroupRemove { group } => openings.forget(group),
@@ -746,6 +773,40 @@ impl Service {
         }
         names::check(&self.config, &before, store, change)?;
         Ok(removed)
+    }
+
+    /// Refuse une adresse qu'un lien ne doit pas prendre. Choisir un lien, ou ajouter un
+    /// membre qui a déjà ses appareils, peut aussi faire passer un lien dans lui-même.
+    fn check_addresses(&self, store: &Store, change: &Change) -> Result<(), Refusal> {
+        let network = Network::read(&self.config, store);
+        let groups = self.groups(store);
+        for group in groups.iter().filter(|group| !group.permanent) {
+            for member in &group.members {
+                let addresses = member.devices.iter().flat_map(|device| &device.addresses);
+                for address in addresses {
+                    let (is_concerned, is_new) = match change {
+                        Change::DeviceAdd {
+                            member: name,
+                            addresses,
+                            ..
+                        } => (*name == member.name && addresses.contains(address), true),
+                        Change::MemberAdd {
+                            group: into,
+                            member: name,
+                        } => (*into == group.name && *name == member.name, false),
+                        Change::GroupLink { group: name, .. } => (*name == group.name, false),
+                        _ => (false, false),
+                    };
+                    if is_concerned
+                        && let Some(kind) = network.forbids(group.link.as_deref(), address)
+                        && (is_new || kind == ConflictKind::WireguardServer)
+                    {
+                        return Err(Refusal::AddressConflict(*address, kind));
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     fn import(
@@ -763,7 +824,7 @@ impl Service {
         }
         imports::save_secrets(&self.store_file, link, config)
             .map_err(|error| Refusal::SaveFailed(error.to_string()))?;
-        store.add_link(link.to_owned(), config.into(), self.only_link(store));
+        store.add_link(link.to_owned(), config.into(), self.config.only_link(store));
         Ok(Vec::new())
     }
 
@@ -880,10 +941,16 @@ impl Service {
     fn enforce(&self, state: &State) -> io::Result<()> {
         let (store, openings) = (&state.store, &state.openings);
         filter::replace_file(&self.openings_file, &serde_json::to_vec(openings)?)?;
-        let config = self.config(store);
-        let network = Network::read(&config.links);
+        let mut config = self.config(store);
+        let network = Network::read(&self.config, store);
         let mut groups = self.groups(store);
         network.keep_usable(&mut groups);
+        for device in &mut config.own_devices {
+            let link = &device.link;
+            device
+                .addresses
+                .retain(|address| network.forbids_own_device(link, address).is_none());
+        }
         filter::enforce(&config, &groups, openings, state.locked)?;
         // Le filtrage est en place : un lien en panne ne doit pas empêcher de fermer.
         let updated = links::update(&config, &groups, openings);
