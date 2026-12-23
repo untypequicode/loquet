@@ -2,6 +2,11 @@
 
 use std::{fs, io, os::unix::net::UnixStream, process::Command};
 
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    io::retry_on_intr,
+};
+
 use rustix::net::sockopt::socket_peercred;
 
 /// La même action que dans `polkit/`.
@@ -28,13 +33,35 @@ pub fn caller(stream: &UnixStream) -> io::Result<Caller> {
 }
 
 impl Caller {
-    /// Attend la réponse de la personne. Faux si elle refuse, se trompe, ou si
-    /// personne ne peut lui poser la question.
-    pub fn may_add_member(&self) -> io::Result<bool> {
-        let status = Command::new("pkcheck")
+    /// Attend la réponse de la personne. Faux si elle refuse, se trompe, si
+    /// personne ne peut lui poser la question, ou si `client` abandonne.
+    pub fn may_add_member(&self, client: &UnixStream) -> io::Result<bool> {
+        let mut check = Command::new("pkcheck")
             .args(["--action-id", ADD_MEMBER, "--process", &self.0])
             .arg("--allow-user-interaction")
-            .status()?;
-        Ok(status.success())
+            .spawn()?;
+        loop {
+            let exited = check.try_wait()?;
+            // Après sa demande, le client n'envoie plus rien : de quoi lire veut
+            // dire qu'il est parti, et une autorisation tardive ne vaut plus.
+            if has_hung_up(client)? {
+                check.kill()?;
+                check.wait()?;
+                return Ok(false);
+            }
+            if let Some(status) = exited {
+                return Ok(status.success());
+            }
+        }
     }
+}
+
+/// Attend un court instant que le client s'en aille.
+fn has_hung_up(client: &UnixStream) -> io::Result<bool> {
+    const PAUSE: Timespec = Timespec {
+        tv_sec: 0,
+        tv_nsec: 100_000_000,
+    };
+    let mut streams = [PollFd::new(client, PollFlags::IN)];
+    Ok(retry_on_intr(|| poll(&mut streams, Some(&PAUSE)))? > 0)
 }
