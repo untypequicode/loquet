@@ -40,7 +40,7 @@ fn describe_problem(problem: &NameProblem, messages: &Messages) -> String {
     let (host, owner) = match problem {
         NameProblem::Unusable => return messages.unusable_name.to_owned(),
         NameProblem::NoPrimary => return messages.no_primary.to_owned(),
-        NameProblem::NoAddress => return messages.no_address.to_owned(),
+        NameProblem::NoAddress => return messages.no_usable_address.to_owned(),
         NameProblem::Taken(host, owner) => (host, owner),
     };
     let template = match owner {
