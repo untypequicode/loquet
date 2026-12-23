@@ -779,6 +779,19 @@ the permanent groups will open again. Esc to cancel.",
     preferred: "The name of \"{}\" now leads to its {} address.",
 };
 
+impl Texts {
+    /// L'heure dans ce nombre de secondes, avec le jour si ce n'est pas aujourd'hui.
+    pub fn until(&self, seconds: u64) -> String {
+        let now = jiff::ZonedDateTime::now();
+        let then = now.saturating_add(jiff::SignedDuration::from_secs(seconds as i64));
+        if now.date() == then.date() {
+            fill(self.until, &[&then.strftime("%H:%M").to_string()])
+        } else {
+            fill(self.until_day, &[&then.strftime(self.day).to_string()])
+        }
+    }
+}
+
 /// Remplace chaque `{}` par la valeur suivante, sans relire ce qu'elle contient.
 pub fn fill(template: &str, values: &[&str]) -> String {
     let mut values = values.iter();

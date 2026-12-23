@@ -59,6 +59,7 @@
           restricted-group = vmTest ./nix/tests/restricted-group.nix;
           services = vmTest ./nix/tests/services.nix;
           status = vmTest ./nix/tests/status.nix;
+          tray = vmTest ./nix/tests/tray.nix;
           tui = vmTest ./nix/tests/tui.nix;
           tui-manage = vmTest ./nix/tests/tui-manage.nix;
           tui-tailscale = vmTest ./nix/tests/tui-tailscale.nix;
@@ -70,6 +71,8 @@
           packages = with pkgs; [
             cargo
             clippy
+            dbus
+            pkg-config
             rust-analyzer
             rustc
             rustfmt

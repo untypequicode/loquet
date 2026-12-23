@@ -101,6 +101,10 @@ services.loquet = {
 
 `loquet export-nix jeux` écrit ce code pour un groupe créé à la main.
 
+### Une icône dans la barre du bureau
+
+`services.loquet.tray.enable = true;` ajoute une icône StatusNotifierItem qui montre si quelque chose est ouvert. Son menu ouvre un groupe pour 2 h, ferme, coupe tout et lance l'interface.
+
 ### Tailscale
 
 Avec `services.tailscale.enable`, les appareils de ton compte sont reconnus tout seuls. Un appareil que quelqu'un partage avec toi s'associe à un membre avec `loquet device attach`, et suit alors les mêmes règles que par WireGuard.

@@ -1,4 +1,9 @@
-{ lib, rustPlatform }:
+{
+  lib,
+  dbus,
+  pkg-config,
+  rustPlatform,
+}:
 
 rustPlatform.buildRustPackage {
   pname = "loquet";
@@ -9,15 +14,20 @@ rustPlatform.buildRustPackage {
     fileset = lib.fileset.unions [
       ../Cargo.toml
       ../Cargo.lock
+      ../icons
       ../polkit
       ../src
     ];
   };
   cargoLock.lockFile = ../Cargo.lock;
 
-  # Les actions que `loquetd` demande à polkit.
+  nativeBuildInputs = [ pkg-config ];
+  buildInputs = [ dbus ];
+
+  # Les actions que `loquetd` demande à polkit, et les icônes de la barre.
   postInstall = ''
     install -Dm444 -t $out/share/polkit-1/actions polkit/*.policy
+    install -Dm444 -t $out/share/icons/hicolor/scalable/apps icons/*.svg
   '';
 
   meta = {
