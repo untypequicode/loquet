@@ -14,7 +14,7 @@ use loquet::{
     wireguard::{Endpoint, Key, Mtu, SecretKey, WireguardConfig, link_name},
 };
 
-use crate::{SERVICE_TIMEOUT, ask, join, messages::Messages};
+use crate::{ask, join, messages::Messages};
 
 /// Bien plus qu'une config ne peut en faire.
 const MAX_FILE_BYTES: u64 = 1024 * 1024;
@@ -57,7 +57,7 @@ pub fn import(file: &str, name: Option<&str>, messages: &Messages) -> Result<Str
         link: link.clone(),
         config,
     };
-    match ask(&request, SERVICE_TIMEOUT, messages)? {
+    match ask(&request, messages)? {
         Response::Changed { .. } => {}
         Response::Refused(refusal) => return Err(messages.refusal(&refusal)),
         _ => return Err(messages.version_mismatch.to_owned()),
