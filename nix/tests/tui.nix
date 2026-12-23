@@ -8,7 +8,15 @@ in
 {
   name = "loquet-tui";
 
-  inherit (common) nodes;
+  nodes = common.nodes // {
+    pc = {
+      imports = [ common.nodes.pc ];
+      services.loquet.ownDevices.bureau = {
+        link = "wg-friends";
+        addresses = [ "10.90.0.50" ];
+      };
+    };
+  };
 
   testScript = common.helpers + ''
     def openings(name):
@@ -73,13 +81,13 @@ in
 
     with subtest("Mes PC est montré à part, et reste ouvert"):
         go_to("Mes PC")
-        sees("toujours ouvert", "APPAREILS", "aucun appareil")
+        sees("toujours ouvert", "APPAREILS", "bureau", "10.90.0.50")
         own = {"pc": ["100.64.0.1"], "devices": [{"name": "salon", "addresses": ["100.64.0.2"]}]}
         pc.succeed(
             f"echo '{json.dumps(own)}' > /var/lib/loquet/own-devices.json",
             "systemctl start loquet-refresh",
         )
-        sees("salon", "100.64.0.2", timeout=10)
+        sees("salon", "100.64.0.2", "bureau", timeout=10)
         keys("o")
         sees("Mes PC reste toujours ouvert")
         go_to("jeux")

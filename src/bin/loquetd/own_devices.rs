@@ -1,6 +1,8 @@
-//! Mes PC : les appareils du compte Tailscale, entre lesquels tout est ouvert.
+//! Mes PC, entre lesquels tout est ouvert : les appareils du compte Tailscale, et ceux que
+//! NixOS déclare sur un lien WireGuard.
 //!
-//! La liste est suivie par un service à part (`loquet-own-devices`), pour que
+//! Les seconds ne changent pas pendant l'exécution : leurs règles sont chargées avec celles
+//! des groupes permanents, mais dans leurs propres chaînes. La liste des premiers est suivie par un service à part (`loquet-own-devices`), pour que
 //! `loquetd` s'arrête quand il est inactif. Ses règles ont leurs propres chaînes,
 //! que rien d'autre ne modifie : ni une ouverture, ni la coupure d'urgence.
 
@@ -14,11 +16,15 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use loquet::protocol::Device;
+use loquet::protocol::{Access, Device, PortRange, Ports, Protocol};
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    filter::{self, RUNTIME_DIR},
+    Config,
+    access::{Grant, Via},
+    filter::{self, ACCEPT, RUNTIME_DIR},
+    network::endpoint_address,
+    ports::single,
     published,
     shared::Applied,
     signal_change, store,
@@ -30,7 +36,77 @@ const SAVED: &str = "/var/lib/loquet/own-devices.json";
 
 const CHAINS: [&str; 3] = ["own_devices_in", "own_devices_out", "own_devices_forward"];
 
-const ACCEPT: &str = filter::ACCEPT_ON_TAILSCALE;
+/// Un appareil déclaré dans NixOS.
+#[derive(Clone, Deserialize)]
+pub struct DeclaredDevice {
+    pub name: String,
+    pub link: String,
+    pub addresses: Vec<IpAddr>,
+}
+
+impl DeclaredDevice {
+    pub fn has(&self, link: &str, address: &IpAddr) -> bool {
+        self.link == link && self.addresses.contains(address)
+    }
+}
+
+/// Tout, dans les deux sens, pour ceux que déclare NixOS.
+pub fn grants(config: &Config) -> Vec<Grant> {
+    let devices = config.own_devices.iter();
+    devices
+        .map(|device| Grant {
+            via: Via::Wireguard(device.link.clone()),
+            devices: device.addresses.clone(),
+            attached: Vec::new(),
+            incoming: Access::All,
+            outgoing: Access::All,
+            ping: true,
+            until: None,
+        })
+        .collect()
+}
+
+/// Le trafic chiffré de ces liens, quand il passe par celui d'un groupe permanent. Sans
+/// cela, fermer ce groupe ou tout couper en urgence arrêterait aussi Mes PC.
+pub fn carried(config: &Config) -> Vec<Grant> {
+    let mut grants = Vec::new();
+    let mut needed: Vec<&str> = Vec::new();
+    needed.extend(config.own_devices.iter().map(|own| own.link.as_str()));
+    let mut index = 0;
+    while let Some(link) = needed.get(index).and_then(|name| config.links.get(*name)) {
+        index += 1;
+        let Some(server) = link.endpoint.as_deref().and_then(endpoint_address) else {
+            continue;
+        };
+        for group in &config.groups {
+            let members = group.members.iter();
+            let mut addresses = members.flat_map(|m| &m.devices).flat_map(|d| &d.addresses);
+            let Some(carrier) = &group.link else { continue };
+            if !addresses.any(|address| *address == server.ip()) {
+                continue;
+            }
+            grants.push(Grant {
+                via: Via::Wireguard(carrier.clone()),
+                devices: vec![server.ip()],
+                attached: Vec::new(),
+                incoming: Access::Only(Ports::default()),
+                outgoing: Access::Only(single(
+                    Protocol::Udp,
+                    &PortRange {
+                        from: server.port(),
+                        to: server.port(),
+                    },
+                )),
+                ping: false,
+                until: None,
+            });
+            if !needed.contains(&carrier.as_str()) {
+                needed.push(carrier);
+            }
+        }
+    }
+    grants
+}
 
 #[derive(Default, PartialEq, Serialize, Deserialize)]
 pub struct OwnDevices {
@@ -73,7 +149,7 @@ impl OwnDevices {
             _ = writeln!(rules[1], "{reply} {family} saddr {pc} {ACCEPT}");
             // La table n'y envoie que ce qui entre ou sort par Tailscale.
             let origin = format!("{family} daddr {pc}");
-            rules[2] += &published::exchange(&request, &reply, &origin, ACCEPT);
+            rules[2] += &published::exchange(&request, &reply, &origin);
         }
         let blocks = CHAINS.iter().zip(&rules);
         blocks
@@ -144,8 +220,36 @@ pub fn follow() -> Result<(), Box<dyn Error>> {
     }
 }
 
-/// Les appareils à montrer dans `status`.
-pub fn status() -> Vec<Device> {
+/// Les appareils à montrer dans `status`. Rien si ce PC ne peut pas en avoir. Le même nom
+/// désigne la même machine, jointe des deux façons.
+pub fn status(config: &Config) -> Option<Vec<Device>> {
+    if config.own_devices.is_empty() && config.tailscale.is_none() {
+        return None;
+    }
+    let declared = config.own_devices.iter();
+    let mut devices: Vec<Device> = declared
+        .map(|device| Device {
+            name: device.name.clone(),
+            addresses: device.addresses.clone(),
+            tailscale: None,
+            preferred: None,
+        })
+        .collect();
+    for device in on_tailscale(config) {
+        let mut known = devices.iter_mut();
+        match known.find(|known| known.name.eq_ignore_ascii_case(&device.name)) {
+            Some(known) => known.addresses.extend(device.addresses),
+            None => devices.push(device),
+        }
+    }
+    Some(devices)
+}
+
+/// Ceux du compte Tailscale, s'il est là.
+pub fn on_tailscale(config: &Config) -> Vec<Device> {
+    if config.tailscale.is_none() {
+        return Vec::new();
+    }
     OwnDevices::load()
         .unwrap_or_else(|error| {
             eprintln!("{SAVED}: {error}");

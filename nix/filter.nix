@@ -25,7 +25,7 @@ let
     interface: side:
     lib.optionalString tailscale.enable ''${interface} "${tailscale.interfaceName}" jump tailscale_${side}'';
 
-  # Marque dans le noyau les échanges qui passent par un lien. Un numéro au hasard,
+  # Marque dans le noyau les échanges acceptés sur un lien. Un numéro au hasard,
   # de 0 à 127, qu'un autre pare-feu n'utilise sans doute pas.
   throughLink = "90";
 
@@ -91,7 +91,7 @@ in
         chain input {
           type filter hook input priority filter; policy accept;
           ${ownDevices "iifname" "in"}
-          iifname ${wireguard} ct label set ${throughLink}
+          jump own_wireguard_in
           iifname @links goto from_link
           jump not_spoofed
           jump stays_on_link
@@ -100,7 +100,7 @@ in
         chain output {
           type filter hook output priority filter; policy accept;
           ${ownDevices "oifname" "out"}
-          oifname ${wireguard} ct label set ${throughLink}
+          jump own_wireguard_out
           oifname @links goto to_link
           jump stays_on_link
         }
@@ -111,8 +111,7 @@ in
           type filter hook forward priority filter; policy accept;
           ${ownDevices "iifname" "forward"}
           ${ownDevices "oifname" "forward"}
-          iifname ${wireguard} ct label set ${throughLink}
-          oifname ${wireguard} ct label set ${throughLink}
+          jump own_wireguard_forward
           iifname @links goto through_link
           oifname @links goto through_link
           jump not_spoofed
@@ -149,9 +148,10 @@ in
           ct label ${throughLink} ct state != related drop
         }
 
-        # Tailscale : seuls les échanges acceptés, de Mes PC ou d'un membre, sont marqués.
-        # Avec un nœud de sortie, ceux d'Internet se présentent aussi ici, et doivent pouvoir
-        # reprendre ensuite.
+        # Seuls les échanges acceptés, de Mes PC ou d'un membre, sont marqués. Un échange né
+        # sur le réseau local se présente aussi ici quand un lien démarre et prend l'adresse
+        # de l'autre machine, comme ceux d'Internet avec un nœud de sortie Tailscale. Il est
+        # bloqué, mais doit pouvoir reprendre ensuite.
         chain accept_own_device {
           ct label set ${throughLink} accept
         }
@@ -180,8 +180,8 @@ in
         }
 
         chain ping {
-          icmp type { echo-request, echo-reply } accept
-          icmpv6 type { echo-request, echo-reply } accept
+          icmp type { echo-request, echo-reply } goto accept_own_device
+          icmpv6 type { echo-request, echo-reply } goto accept_own_device
         }
 
         chain icmp_errors {
