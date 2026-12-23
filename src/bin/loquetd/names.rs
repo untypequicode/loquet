@@ -2,7 +2,7 @@
 //! PC. `/etc/hosts` est un lien vers ce fichier (`nix/names.nix`).
 
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     error::Error,
     fmt::Write as _,
     fs::{self, File, Permissions},
@@ -12,9 +12,9 @@ use std::{
     path::Path,
 };
 
-use loquet::protocol::{Change, Device, LinkKind, Name, NameOwner, NameProblem, Refusal};
+use loquet::protocol::{Change, Device, Group, LinkKind, Name, NameOwner, NameProblem, Refusal};
 
-use crate::{Config, links::run, network::Network, own_devices, shared::Shared, store::Store};
+use crate::{Config, links::run, network::Network, own_devices, store::Store};
 
 /// Le même chemin que dans `nix/names.nix`. Tout le monde doit pouvoir le lire.
 const HOSTS_FILE: &str = "/var/lib/loquet-names/hosts";
@@ -32,17 +32,14 @@ type Members = BTreeMap<String, BTreeMap<String, Device>>;
 struct Reserved {
     pc: String,
     declared: Vec<(IpAddr, Vec<String>)>,
+    /// Ceux de Mes PC que Tailscale nomme.
     own_devices: Vec<String>,
 }
 
 impl Reserved {
     fn read(config: &Config) -> io::Result<Self> {
         let hosts = fs::read_to_string(&config.hosts)?;
-        let own_devices = if config.tailscale.is_some() {
-            own_devices::status()
-        } else {
-            Vec::new()
-        };
+        let own_devices = own_devices::on_tailscale(config);
         let pc = fs::read_to_string("/proc/sys/kernel/hostname")?;
         Ok(Self {
             pc: pc
@@ -91,19 +88,39 @@ fn declared_host(line: &str) -> Option<(IpAddr, Vec<String>)> {
 
 /// Les noms de tous les membres, même quand leurs groupes sont éteints.
 pub fn list(config: &Config, store: &Store, network: &Network) -> io::Result<Vec<Name>> {
-    let members = members(config, store);
+    let groups = config.groups(store);
+    let members = members(&groups);
+    let usable = usable(groups, network);
     let reserved = Reserved::read(config)?;
     let resolved = Path::new(RESOLVED_SOCKET).exists();
 
-    let mut names = Vec::new();
+    let own_devices = config.own_devices.iter();
+    let mut names: Vec<Name> = own_devices
+        .map(|device| Name {
+            member: device.name.clone(),
+            device: None,
+            own_device: true,
+            primary: None,
+            host: host_name(&device.name),
+            addresses: device
+                .addresses
+                .iter()
+                .filter(|address| network.forbids_own_device(&device.link, address).is_none())
+                .copied()
+                .collect(),
+            problem: None,
+            shares_address_with: None,
+        })
+        .collect();
     for (member, devices) in &members {
         let primary = primary(config, store, &members, member);
         names.push(Name {
             member: member.clone(),
             device: None,
+            own_device: false,
             host: host_name(member),
             addresses: primary
-                .map(|device| preferred(&devices[device], network))
+                .map(|device| preferred(&devices[device], &usable))
                 .unwrap_or_default(),
             problem: (primary.is_none() && !devices.is_empty()).then_some(NameProblem::NoPrimary),
             primary: primary.cloned(),
@@ -112,9 +129,10 @@ pub fn list(config: &Config, store: &Store, network: &Network) -> io::Result<Vec
         names.extend(devices.iter().map(|(name, device)| Name {
             member: member.clone(),
             device: Some(name.clone()),
+            own_device: false,
             primary: None,
             host: host_name(name),
-            addresses: preferred(device, network),
+            addresses: preferred(device, &usable),
             problem: None,
             shares_address_with: None,
         }));
@@ -132,9 +150,20 @@ pub fn list(config: &Config, store: &Store, network: &Network) -> io::Result<Vec
             None => Some(NameProblem::Unusable),
             // Entre deux noms de Loquet, aucun ne l'emporte : le propriétaire pourrait
             // arriver chez un autre sans le voir.
+            //
+            // Entre Mes PC et un membre, Mes PC l'emporte. Tailscale peut déjà lui donner
+            // ce nom : c'est la même machine.
             Some(host) => reserved
                 .owner(host)
-                .or_else(|| owners[host].iter().find(|other| **other != own).cloned())
+                .filter(|owner| !name.own_device || *owner != NameOwner::OwnDevice)
+                .or_else(|| {
+                    let mut others = owners[host].iter();
+                    if name.own_device {
+                        let twice = others.filter(|other| **other == own).nth(1);
+                        return twice.cloned();
+                    }
+                    others.find(|other| **other != own).cloned()
+                })
                 .map(|owner| NameProblem::Taken(host.clone(), owner)),
         };
         let nowhere = name.addresses.is_empty().then_some(NameProblem::NoAddress);
@@ -174,7 +203,7 @@ pub fn check(
         _ => return Ok(()),
     };
 
-    let known = members(config, before);
+    let known = members(&config.groups(before));
     if let Change::DeviceAdd { .. } | Change::DeviceAttach { .. } = change
         && let Some(kept) = primary(config, before, &known, member)
     {
@@ -191,7 +220,7 @@ pub fn check(
         .map_err(|error| Refusal::SaveFailed(error.to_string()))?;
     let added = names
         .into_iter()
-        .find(|name| name.member == *member && name.device.as_ref() == device);
+        .find(|name| !name.own_device && name.member == *member && name.device.as_ref() == device);
     match added.and_then(|name| name.problem) {
         Some(problem @ (NameProblem::Unusable | NameProblem::Taken(..))) => Err(
             Refusal::NameUnavailable(device.unwrap_or(member).clone(), problem),
@@ -217,11 +246,8 @@ pub fn write(config: &Config, store: &Store, network: &Network) -> io::Result<()
 /// Au démarrage et quand la config NixOS change, sans attendre loquetd. Les hôtes de
 /// NixOS y sont toujours, même si les groupes limités sont illisibles.
 pub fn write_at_boot(config: &Config, store_file: &Path) -> Result<(), Box<dyn Error>> {
-    let store = Store::load(store_file).unwrap_or_else(|error| {
-        eprintln!("{}: {error}", store_file.display());
-        Store::default()
-    });
-    let network = Network::read(&config.clone().with_imported(&store).links);
+    let store = Store::load_or_empty(store_file);
+    let network = Network::read(config, &store);
     Ok(write(config, &store, &network)?)
 }
 
@@ -249,16 +275,12 @@ fn replace(hosts: &str) -> io::Result<()> {
 }
 
 /// Le même nom de membre désigne la même personne, dans NixOS comme en ligne de commande.
-fn members(config: &Config, store: &Store) -> Members {
+fn members(groups: &[Group]) -> Members {
     let mut members = Members::new();
-    let mut groups: Vec<_> = config
-        .groups
-        .iter()
-        .cloned()
-        .chain(store.groups())
-        .collect();
-    Shared::load().fill(&mut groups);
-    for group in groups {
+    // Ceux de NixOS d'abord : leurs adresses passent avant.
+    let (permanent, restricted): (Vec<_>, Vec<_>) =
+        groups.iter().cloned().partition(|group| group.permanent);
+    for group in permanent.into_iter().chain(restricted) {
         for member in group.members {
             let devices = members.entry(member.name).or_default();
             for device in member.devices {
@@ -299,21 +321,30 @@ fn primary<'a>(
 
 /// Les adresses auxquelles mène un nom : celles du lien préféré, dans l'ordre du
 /// propriétaire. L'autre lien ne le remplace pas quand il est en panne ou désactivé.
-fn preferred(device: &Device, network: &Network) -> Vec<IpAddr> {
+fn preferred(device: &Device, usable: &BTreeSet<IpAddr>) -> Vec<IpAddr> {
     if let Some(tailscale) = &device.tailscale
         && (device.preferred == Some(LinkKind::Tailscale) || device.addresses.is_empty())
     {
         return tailscale.addresses.clone();
     }
-    let usable = device
-        .addresses
-        .iter()
-        .filter(|address| network.forbids(address).is_none());
-    usable.copied().collect()
+    let addresses = device.addresses.iter();
+    addresses
+        .filter(|address| usable.contains(address))
+        .copied()
+        .collect()
+}
+
+/// Les adresses de membres qu'au moins un lien peut prendre.
+fn usable(mut groups: Vec<Group>, network: &Network) -> BTreeSet<IpAddr> {
+    network.keep_usable(&mut groups);
+    let members = groups.into_iter().flat_map(|group| group.members);
+    let devices = members.flat_map(|member| member.devices);
+    devices.flat_map(|device| device.addresses).collect()
 }
 
 fn owner(name: &Name) -> NameOwner {
     match &name.device {
+        _ if name.own_device => NameOwner::OwnDevice,
         None => NameOwner::Member(name.member.clone()),
         Some(device) => NameOwner::Device {
             member: name.member.clone(),

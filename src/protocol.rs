@@ -125,7 +125,8 @@ pub enum Response {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Status {
-    /// Mes PC, d'après la dernière liste connue. Absent si ce PC n'a pas Tailscale.
+    /// Mes PC : ceux que déclare NixOS, puis la dernière liste connue de Tailscale. Absent si
+    /// ce PC n'a ni l'un ni l'autre.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_devices: Option<Vec<Device>>,
     /// La coupure d'urgence est en cours : aucun groupe n'est actif.
@@ -141,13 +142,16 @@ pub struct Status {
     pub shared_devices: Vec<SharedDevice>,
 }
 
-/// Le nom simple d'un membre ou d'un appareil, comme dans `http://<nom>:3000`. Il ne dit
+/// Le nom simple d'un membre, d'un appareil ou d'une machine de Mes PC, comme dans `http://<nom>:3000`. Il ne dit
 /// rien de l'accès : il existe aussi quand le groupe est éteint.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Name {
     pub member: String,
     /// Absent pour le nom du membre lui-même, qui mène à son appareil principal.
     pub device: Option<String>,
+    /// `member` est alors un appareil de Mes PC déclaré dans NixOS.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub own_device: bool,
     /// Pour un membre, son appareil principal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub primary: Option<String>,
@@ -183,7 +187,7 @@ pub enum NameOwner {
     ThisPc,
     /// Un hôte déclaré dans NixOS.
     DeclaredHost,
-    /// Un appareil de Mes PC, que Tailscale nomme.
+    /// Un appareil de Mes PC.
     OwnDevice,
     Member(String),
     Device {
@@ -244,7 +248,10 @@ pub enum ConflictKind {
     /// Dans la plage de cette interface : le lien l'emporte pour cette seule adresse.
     LocalNetwork(String),
     OwnAddress,
+    /// Un appareil de Mes PC, que déclare NixOS.
+    OwnDevice,
     Gateway,
+    /// Un serveur dont ce lien a besoin : il passerait dans lui-même.
     WireguardServer,
     /// Seulement s'il est sur le réseau local.
     DnsServer,
@@ -356,8 +363,19 @@ pub struct LinkInfo {
     pub in_nixos: bool,
     /// Les adresses de ce PC.
     pub addresses: Vec<IpAddr>,
-    /// Le serveur et son port.
-    pub endpoint: String,
+    /// Le serveur et son port. Absent s'il se connecte à ce PC.
+    pub endpoint: Option<String>,
+    /// Le port où ce PC l'attend.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub listen_port: Option<u16>,
+}
+
+impl LinkInfo {
+    /// Le serveur, sinon le port où ce PC l'attend, comme `UDP 51871`.
+    pub fn end(&self) -> String {
+        let port = self.listen_port.map(|port| format!("UDP {port}"));
+        self.endpoint.clone().or(port).unwrap_or_default()
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -414,6 +432,10 @@ pub enum LinkKind {
     #[default]
     Wireguard,
     Tailscale,
+}
+
+fn is_false(value: &bool) -> bool {
+    !value
 }
 
 impl fmt::Display for LinkKind {

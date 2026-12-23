@@ -335,7 +335,7 @@ fn catalog(frame: &mut Frame, app: &App, area: Rect) {
                 texts.imported
             };
             let room = width.saturating_sub(6 + names + text_width(from));
-            let details = format!("{} · {}", crate::join(&link.addresses), link.endpoint);
+            let details = format!("{} · {}", crate::join(&link.addresses), link.end());
             let mut line = Line::from(vec![
                 pad(&link.name, names).into(),
                 clip(&details, room).dim(),

@@ -101,6 +101,29 @@ services.loquet = {
 
 `loquet export-nix jeux` écrit ce code pour un groupe créé à la main.
 
+### Tes propres machines par WireGuard
+
+Sans Tailscale, déclare-les toi-même. Tout est ouvert entre elles et ce PC, dans les deux sens :
+
+```nix
+services.loquet = {
+  links.wg-pair = {
+    addresses = [ "10.77.0.2" ];
+    privateKeyFile = config.age.secrets.wg-pair.path;
+    server = {
+      publicKey = "…";
+      endpoint = "192.168.1.20:51820";
+    };
+  };
+  ownDevices.desktop = {
+    link = "wg-pair";
+    addresses = [ "10.77.0.1" ];
+  };
+};
+```
+
+L'autre bout peut attendre celui-ci : donne à son lien un `listenPort` et pas d'`endpoint`, et ouvre ce port UDP dans son pare-feu. Avec `autoStart = false`, Loquet ne démarre et n'arrête jamais un lien : utilise `loquet-link-<nom>.service`.
+
 ### Une icône dans la barre du bureau
 
 `services.loquet.tray.enable = true;` ajoute une icône StatusNotifierItem qui montre si quelque chose est ouvert. Son menu ouvre un groupe pour 2 h, ferme, coupe tout et lance l'interface.

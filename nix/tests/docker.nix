@@ -245,7 +245,8 @@ in
         for host in [PC, PC6]:
             for port in [8081, 8083]:
                 alice.wait_until_succeeds(http(host, port), timeout=60)
-            alice.succeed(udp(host, 5005))
+            # Le serveur du conteneur rouvre son port après chaque message.
+            alice.wait_until_succeeds(udp(host, 5005), timeout=30)
         all_fail(
             alice,
             *[http(host, 8082) for host in [PC, PC6]],

@@ -37,6 +37,19 @@ let
     endpoint = "192.0.2.1:51820";
   };
 
+  # Un lien direct entre deux PC du même propriétaire.
+  pairWith = link: {
+    links.wg-pair = lib.recursiveUpdate {
+      addresses = [ "10.77.0.2" ];
+      privateKeyFile = "/run/agenix/wg-pair";
+      server = { inherit (server) publicKey; };
+    } link;
+    ownDevices.desktop = {
+      link = "wg-pair";
+      addresses = [ "10.77.0.1" ];
+    };
+  };
+
   # Les messages de Loquet seulement : ce système n'a pas de disque.
   failures =
     module:
@@ -48,9 +61,14 @@ let
   acceptsValues =
     module:
     let
-      inherit ((evaluate module).services.loquet) links groups services;
+      inherit ((evaluate module).services.loquet)
+        links
+        groups
+        ownDevices
+        services
+        ;
     in
-    (builtins.tryEval (builtins.deepSeq [ links groups services ] true)).success;
+    (builtins.tryEval (builtins.deepSeq [ links groups ownDevices services ] true)).success;
 
   mentions =
     words: messages: lib.any (message: lib.all (word: lib.hasInfix word message) words) messages;
@@ -118,6 +136,79 @@ let
     });
 
     "Tailscale est accepté" = failures { services.tailscale.enable = true; } == [ ];
+
+    "un lien qui attend l'autre bout est accepté" =
+      let
+        module.services.loquet = pairWith { listenPort = 51871; };
+      in
+      failures module == [ ] && acceptsValues module;
+
+    "un lien sans port ni serveur à joindre est refusé" =
+      mentions [ "wg-pair" "server.endpoint" "listenPort" ]
+        (failures {
+          services.loquet = pairWith { };
+        });
+
+    "un appareil de Mes PC sur un lien inconnu est refusé" =
+      mentions [ "ownDevices.desktop" "wg-typo" ]
+        (failures {
+          services.loquet.ownDevices.desktop = {
+            link = "wg-typo";
+            addresses = [ "10.77.0.1" ];
+          };
+        });
+
+    "un appareil de Mes PC que le lien ne peut pas joindre est refusé" =
+      mentions [ "ownDevices.desktop" "fd77::1" "IPv6" ]
+        (failures {
+          services.loquet.ownDevices.desktop = {
+            link = "wg-friends";
+            addresses = [ "fd77::1" ];
+          };
+        });
+
+    "un appareil de Mes PC qui est aussi à un membre est refusé" =
+      mentions [ "ownDevices.desktop" "groups.friends.members.alice" ]
+        (failures {
+          services.loquet.ownDevices.desktop = {
+            link = "wg-friends";
+            addresses = [ "10.90.0.3" ];
+          };
+        });
+
+    "deux appareils de Mes PC à la même adresse sont refusés" =
+      mentions [ "ownDevices.desktop" "ownDevices.tower" ]
+        (failures {
+          services.loquet.ownDevices = lib.genAttrs [ "desktop" "tower" ] (_: {
+            link = "wg-friends";
+            addresses = [ "10.90.0.9" ];
+          });
+        });
+
+    "un lien dont le serveur est joint par un autre est accepté" =
+      failures {
+        services.loquet = pairWith { server.endpoint = "10.90.0.3:51871"; };
+      } == [ ];
+
+    "un lien dont le serveur est joint par lui-même est refusé" =
+      mentions [ "wg-friends" "lui-même" ]
+        (failures {
+          services.loquet.groups.friends.members.bob.devices.box.addresses = [ "192.0.2.1" ];
+        });
+
+    "deux liens qui passent l'un dans l'autre sont refusés" =
+      let
+        messages = failures {
+          services.loquet = lib.mkMerge [
+            (pairWith { server.endpoint = "10.90.0.3:51871"; })
+            { ownDevices.desktop.addresses = [ "192.0.2.1" ]; }
+          ];
+        };
+      in
+      lib.all (link: mentions [ link "lui-même" ] messages) [
+        "wg-friends"
+        "wg-pair"
+      ];
 
     "un groupe dont le lien n'existe pas est refusé" = mentions [ "friends" "wg-typo" ] (failures {
       services.loquet.groups.friends.link = lib.mkForce "wg-typo";

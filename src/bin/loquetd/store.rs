@@ -82,6 +82,14 @@ impl Store {
         }
     }
 
+    /// Au démarrage : des groupes limités illisibles ne doivent pas bloquer le reste.
+    pub fn load_or_empty(path: &Path) -> Self {
+        Self::load(path).unwrap_or_else(|error| {
+            eprintln!("{}: {error}", path.display());
+            Self::default()
+        })
+    }
+
     pub fn save(&self, path: &Path) -> io::Result<()> {
         replace_durably(path, &serde_json::to_vec(self)?)
     }
