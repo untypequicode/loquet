@@ -43,6 +43,7 @@ in
     ./links.nix
     ./tailscale.nix
     ./network.nix
+    ./notification.nix
   ];
 
   options.services.loquet = {
