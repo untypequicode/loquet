@@ -59,7 +59,7 @@ pub struct Network {
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord, Serialize)]
-struct Prefix {
+pub struct Prefix {
     address: IpAddr,
     length: u8,
 }
@@ -267,7 +267,7 @@ impl Prefix {
     }
 
     /// Rien pour `default`.
-    fn parse(text: &str) -> Option<Self> {
+    pub fn parse(text: &str) -> Option<Self> {
         match text.split_once('/') {
             Some((address, length)) => Some(Self {
                 address: address.parse().ok()?,
@@ -277,7 +277,7 @@ impl Prefix {
         }
     }
 
-    fn contains(&self, address: &IpAddr) -> bool {
+    pub fn contains(&self, address: &IpAddr) -> bool {
         let (range, address, bits) = match (self.address, address) {
             (IpAddr::V4(range), IpAddr::V4(address)) => {
                 (range.to_bits().into(), address.to_bits().into(), 32)
