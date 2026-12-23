@@ -8,20 +8,6 @@
 let
   cfg = config.services.loquet;
 
-  toPorts = lib.mapAttrs (
-    _:
-    map (
-      port:
-      if lib.isInt port then
-        {
-          from = port;
-          to = port;
-        }
-      else
-        port
-    )
-  );
-
   # Les groupes au format de `src/protocol.rs`.
   groupsFile = pkgs.writeText "loquet-groups.json" (
     builtins.toJSON (
@@ -35,8 +21,8 @@ let
             inherit (device) addresses;
           }) member.devices;
         }) group.members;
-        incoming.only = toPorts group.incoming;
-        outgoing = if group.outgoing == null then "all" else { only = toPorts group.outgoing; };
+        incoming.only = group.incoming;
+        outgoing = if group.outgoing == null then "all" else { only = group.outgoing; };
       }) cfg.groups
     )
   );

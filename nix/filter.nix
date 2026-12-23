@@ -35,8 +35,7 @@ let
         "ip6"
       ];
 
-  toPort =
-    port: if lib.isInt port then toString port else "${toString port.from}-${toString port.to}";
+  toPortRange = { from, to }: if from == to then toString from else "${toString from}-${toString to}";
 
   # `side` : `dport` vers le service, `sport` pour ses réponses.
   acceptPorts =
@@ -45,7 +44,7 @@ let
       (
         protocol:
         lib.optionalString (ports.${protocol} != [ ]) ''
-          ct direction ${direction} ${protocol} ${side} ${toSet (map toPort ports.${protocol})} accept
+          ct direction ${direction} ${protocol} ${side} ${toSet (map toPortRange ports.${protocol})} accept
         ''
       )
       [
@@ -81,6 +80,7 @@ in
 
     # Une acceptation dans une table n'empêche pas une autre de bloquer : le
     # pare-feu du système laisse passer les liens, la table de Loquet décide.
+    # C'est la seule règle de ce genre : l'ADR 2 interdit celles du propriétaire.
     networking.firewall.extraInputRules = "iifname ${linkSet} accept";
 
     networking.nftables.tables.loquet = {
@@ -135,6 +135,9 @@ in
         # Le noyau suit aussi une connexion prise en cours de route. Sans cette
         # règle, une connexion entrante coupée puis oubliée reviendrait comme une
         # connexion sortante, au premier paquet renvoyé par ce PC.
+        #
+        # L'UDP n'a pas de début reconnaissable : un service qui écrit de lui-même
+        # à un membre après un long silence compte comme du trafic sortant.
         chain new_tcp_starts_with_syn {
           ct state new tcp flags & (fin | syn | rst | ack) != syn drop
         }

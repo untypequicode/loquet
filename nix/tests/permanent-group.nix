@@ -36,7 +36,8 @@ let
             address_family = socket.AF_INET6
             allow_reuse_address = True
 
-        class UdpServer(socketserver.ThreadingUDPServer):
+        # Sans fils : socat finit par un paquet vide, à renvoyer en dernier.
+        class UdpServer(socketserver.UDPServer):
             address_family = socket.AF_INET6
 
         servers = [TcpServer(("::", port), Tcp) for port in (80, 3500, 8080)]
@@ -209,7 +210,7 @@ in
         pc.succeed(f"ping -c1 -W2 {ALICE}", "ping -c1 -W2 ${addresses6.alice}")
         alice.succeed(f"ping -c1 -W2 {PC}", "ping -c1 -W2 ${addresses6.pc}")
 
-    with subtest("une adresse du tunnel sans membre est bloquée"):
+    with subtest("une adresse du lien sans membre est bloquée"):
         def bob_is_blocked():
             for host in [PC, PC6]:
                 bob.fail(http(host))
@@ -219,7 +220,7 @@ in
             bob.fail("ping -c1 -W2 ${addresses6.pc}")
         alice.succeed(http(BOB), http(BOB6))
         bob_is_blocked()
-        # Même si le tunnel et les routes laissaient passer son adresse.
+        # Même si WireGuard et les routes laissaient passer son adresse.
         pc.succeed(
             "wg set wg-friends peer '${keys.server.public}' allowed-ips 10.90.0.0/24,fd90::/64",
             "ip route add ${addresses.bob} dev wg-friends",
@@ -237,7 +238,7 @@ in
         alice.fail(http("192.168.2.20"))
         neighbor.fail(f"ping -c1 -W2 {ALICE}")
 
-    with subtest("Internet reste hors du tunnel et le DNS est inchangé"):
+    with subtest("Internet reste hors du lien et le DNS est inchangé"):
         t.assertEqual(pc.succeed(http("${internetAddress}")), "192.168.1.20")
         t.assertEqual(pc.succeed(http(ALICE)), PC)
         dns = pc.succeed("cat /etc/resolv.conf")
