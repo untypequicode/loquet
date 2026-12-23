@@ -3,7 +3,7 @@
 
 use std::{collections::BTreeSet, time::Duration};
 
-use loquet::protocol::{Group, Lasting, Opening, Refusal, Scope};
+use loquet::protocol::{Group, Lasting, MAX_SECONDS, Opening, Refusal, Scope};
 use rustix::time::{ClockId, clock_gettime};
 use serde::{Deserialize, Serialize};
 
@@ -56,8 +56,7 @@ impl Openings {
         }
         let until = match lasting {
             Lasting::Default => Some(now + DEFAULT_DURATION),
-            // Un débordement ne peut venir que d'un client inconnu.
-            Lasting::Seconds(seconds) => Some(now.saturating_add(Duration::from_secs(seconds))),
+            Lasting::Seconds(seconds) => Some(now + Duration::from_secs(seconds.min(MAX_SECONDS))),
             Lasting::UntilReboot => None,
         };
         // Ouvrir à nouveau remplace la durée.
@@ -88,7 +87,7 @@ impl Openings {
         }
         self.current
             .retain(|current| current.group != group.name || !contains(scope, &current.scope));
-        let mut left = self.of(group);
+        let mut left = self.for_group(group);
         if left.any(|current| overlap(scope, &current.scope)) {
             return Err(Refusal::WiderOpening);
         }
@@ -138,7 +137,7 @@ impl Openings {
 
     /// Les ouvertures d'un groupe, au format de `status`.
     pub fn describe(&self, group: &Group, now: Duration) -> Vec<Opening> {
-        self.of(group)
+        self.for_group(group)
             .filter_map(|current| {
                 let seconds_left = match current.until {
                     Some(until) => {
@@ -155,7 +154,7 @@ impl Openings {
             .collect()
     }
 
-    fn of(&self, group: &Group) -> impl Iterator<Item = &Current> {
+    fn for_group(&self, group: &Group) -> impl Iterator<Item = &Current> {
         self.current
             .iter()
             .filter(|current| current.group == group.name)

@@ -30,6 +30,11 @@ in
     # C'est la seule règle de ce genre : l'ADR 2 interdit celles du propriétaire.
     networking.firewall.extraInputRules = "iifname ${linkSet} accept";
 
+    # Un rechargement a pu lire les ouvertures juste avant qu'elles changent.
+    systemd.services.nftables.serviceConfig.ExecReload = lib.mkAfter [
+      "-${config.systemd.package}/bin/systemctl start --no-block loquet-refresh.service"
+    ];
+
     networking.nftables.tables.loquet = {
       family = "inet";
       content = ''
@@ -79,9 +84,12 @@ in
           ct state new tcp flags & (fin | syn | rst | ack) != syn drop
         }
 
-        chain icmp_allowed {
+        chain ping {
           icmp type { echo-request, echo-reply } accept
           icmpv6 type { echo-request, echo-reply } accept
+        }
+
+        chain icmp_errors {
           ct state related icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
           ct state related icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept
         }

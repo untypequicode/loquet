@@ -4,7 +4,7 @@ use std::{ffi::OsString, net::IpAddr};
 
 use lexopt::prelude::*;
 use loquet::protocol::{
-    Change, Direction, Lasting, Permission, PortRange, Protocol, Reach, Scope, Target,
+    Change, Direction, Lasting, MAX_SECONDS, Permission, PortRange, Protocol, Reach, Scope, Target,
 };
 
 pub enum Command {
@@ -223,8 +223,6 @@ impl Words {
 
 /// `45s`, `30min`, `2h`, `1h30` ou `1j`, en secondes.
 fn duration(word: String) -> Result<u64, UsageError> {
-    const MAX: u64 = 365 * 24 * 3600;
-
     let invalid = || UsageError::InvalidDuration(word.clone());
     let (mut total, mut after_hours) = (0_u64, false);
     let mut rest = word.as_str();
@@ -251,7 +249,7 @@ fn duration(word: String) -> Result<u64, UsageError> {
         after_hours = unit == "h";
         rest = after;
     }
-    if (1..=MAX).contains(&total) {
+    if (1..=MAX_SECONDS).contains(&total) {
         Ok(total)
     } else {
         Err(invalid())
