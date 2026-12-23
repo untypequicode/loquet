@@ -21,7 +21,8 @@ use std::{
     collections::BTreeMap,
     env,
     error::Error,
-    fs, io,
+    fs::{self, File},
+    io,
     net::IpAddr,
     os::{
         fd::{FromRawFd, OwnedFd},
@@ -39,8 +40,8 @@ use std::{
 
 use loquet::{
     protocol::{
-        Change, Connection, Direction, Group, Lasting, Refusal, RemovedMember, Request, Response,
-        SOCKET_PATH, Scope, Status,
+        Change, Connection, Direction, Group, Lasting, OPENINGS_CHANGED_PATH, Refusal,
+        RemovedMember, Request, Response, SOCKET_PATH, Scope, Status,
     },
     wireguard::{WireguardConfig, link_name},
 };
@@ -297,12 +298,14 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
             Response::Services(catalog.all().cloned().collect())
         }
         Ok(
-            request @ (Request::Change(_)
+            mut request @ (Request::Change(_)
             | Request::Open { .. }
+            | Request::Extend { .. }
             | Request::Import { .. }
             | Request::LinkRemove { .. }
             | Request::LiftLockdown),
         ) => {
+            service.name_opening(&mut request);
             match service.request(&request, &Approval::default()) {
                 Ok(response) => {
                     // Chiffrer la clé d'un lien a pu prendre du temps.
@@ -433,6 +436,12 @@ impl Service {
                     scope,
                     lasting,
                 } => self.open(state, group, scope, *lasting)?,
+                Request::Extend {
+                    group,
+                    scope,
+                    seconds,
+                    opening,
+                } => self.extend(state, group, scope, *seconds, *opening)?,
                 Request::Import { link, config } => self.import(state, link, config)?,
                 Request::LinkRemove { link } => self.remove_link(state, link)?,
                 Request::LiftLockdown if !state.locked => return Err(Refusal::NoLockdown),
@@ -496,6 +505,20 @@ impl Service {
         })
     }
 
+    /// L'ouverture à prolonger est celle d'avant l'attente du mot de passe, même si une
+    /// autre la remplace entre-temps.
+    fn name_opening(&self, request: &mut Request) {
+        if let Request::Extend {
+            group,
+            scope,
+            opening: opening @ None,
+            ..
+        } = request
+        {
+            *opening = self.state().openings.id(group, scope);
+        }
+    }
+
     fn snapshot<'a>(&self, state: &'a State) -> Snapshot<'a> {
         Snapshot {
             groups: self.groups(&state.store),
@@ -521,6 +544,25 @@ impl Service {
             self.check_link(store, link)?;
         }
         openings.open(group, scope.clone(), lasting, now())?;
+        Ok(Vec::new())
+    }
+
+    fn extend(
+        &self,
+        state: &mut State,
+        name: &str,
+        scope: &Scope,
+        seconds: u64,
+        opening: Option<u64>,
+    ) -> Result<Vec<RemovedMember>, Refusal> {
+        // Avant de chercher l'ouverture : la coupure les a toutes fermées.
+        if state.locked {
+            return Err(Refusal::Lockdown);
+        }
+        let (store, openings) = (&state.store, &mut state.openings);
+        let groups = self.groups(store);
+        let group = find(&groups, name).ok_or_else(|| Refusal::UnknownGroup(name.into()))?;
+        openings.extend(group, scope, opening, seconds, now())?;
         Ok(Vec::new())
     }
 
@@ -613,6 +655,7 @@ impl Service {
         if let Err(error) = self.enforce(&state) {
             eprintln!("cannot forget the openings: {error}");
         }
+        signal_openings();
         match (cut, saved) {
             (Err(error), _) => {
                 eprintln!("cannot apply the lockdown: {error}");
@@ -670,6 +713,9 @@ impl Service {
             }
             return Response::Refused(refusal);
         }
+        if changed.openings != state.openings {
+            signal_openings();
+        }
         *state = changed;
         Response::Changed {
             removed,
@@ -692,6 +738,14 @@ impl Service {
             eprintln!("links: {error}");
         }
         Ok(())
+    }
+}
+
+/// Fait relire les ouvertures par `loquet notify`. Personne n'est peut-être là pour
+/// l'entendre : un échec n'annule rien.
+fn signal_openings() {
+    if let Err(error) = File::options().write(true).open(OPENINGS_CHANGED_PATH) {
+        eprintln!("{OPENINGS_CHANGED_PATH}: {error}");
     }
 }
 
