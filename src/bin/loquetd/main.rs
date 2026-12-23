@@ -11,7 +11,8 @@ use std::{
     collections::BTreeMap,
     env,
     error::Error,
-    fs, io,
+    fs::{self, File},
+    io,
     net::IpAddr,
     os::{
         fd::{FromRawFd, OwnedFd},
@@ -28,8 +29,8 @@ use std::{
 };
 
 use loquet::protocol::{
-    Change, Connection, Group, Lasting, Refusal, RemovedMember, Request, Response, SOCKET_PATH,
-    Scope, Status,
+    Change, Connection, Group, Lasting, OPENINGS_CHANGED_PATH, Refusal, RemovedMember, Request,
+    Response, SOCKET_PATH, Scope, Status,
 };
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
@@ -182,6 +183,12 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
             scope,
             lasting,
         }) => service.open(&group, &scope, lasting),
+        Ok(Request::Extend {
+            group,
+            scope,
+            seconds,
+            opening,
+        }) => service.extend(&group, &scope, seconds, opening),
         Ok(Request::Close { group, scope }) => service.close(&group, &scope),
         Ok(Request::Refresh) => service.update(|_| Ok(Vec::new())),
         Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
@@ -274,6 +281,15 @@ impl Service {
         })
     }
 
+    fn extend(&self, name: &str, scope: &Scope, seconds: u64, opening: Option<u64>) -> Response {
+        self.update(|State { store, openings }| {
+            let groups = self.groups(store);
+            let group = find(&groups, name).ok_or_else(|| Refusal::UnknownGroup(name.into()))?;
+            openings.extend(group, scope, opening, seconds, now())?;
+            Ok(Vec::new())
+        })
+    }
+
     fn close(&self, name: &str, scope: &Scope) -> Response {
         self.update(|State { store, openings }| {
             let groups = self.groups(store);
@@ -339,6 +355,12 @@ impl Service {
                 eprintln!("cannot go back to the previous state: {error}");
             }
             return Response::Refused(refusal);
+        }
+        // Personne n'est peut-être là pour l'entendre : un échec n'annule rien.
+        if changed.openings != state.openings
+            && let Err(error) = File::options().write(true).open(OPENINGS_CHANGED_PATH)
+        {
+            eprintln!("{OPENINGS_CHANGED_PATH}: {error}");
         }
         *state = changed;
         Response::Changed { removed }

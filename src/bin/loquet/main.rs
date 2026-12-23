@@ -3,6 +3,7 @@
 mod agent;
 mod args;
 mod messages;
+mod notify;
 
 use std::{
     io::{self, Write},
@@ -53,6 +54,20 @@ fn main() -> ExitCode {
             },
             messages,
         ),
+        Ok(Command::Extend {
+            group,
+            scope,
+            seconds,
+        }) => apply(
+            Request::Extend {
+                group,
+                scope,
+                seconds,
+                opening: None,
+            },
+            messages,
+        ),
+        Ok(Command::Notify) => notify::run(messages).map(|()| String::new()),
         Ok(Command::Close { group, scope }) => apply(Request::Close { group, scope }, messages),
         Err(error) => {
             if let Some(explanation) = messages.usage_error(&error) {

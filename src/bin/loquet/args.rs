@@ -7,8 +7,13 @@ use loquet::protocol::{
     Change, Direction, Lasting, MAX_SECONDS, Permission, PortRange, Protocol, Reach, Scope, Target,
 };
 
+/// Ce qu'ajoute une prolongation sans durée, dont celle de la notification.
+pub const DEFAULT_EXTENSION: u64 = 30 * 60;
+
 pub enum Command {
     Help,
+    /// Lancé par systemd, donc absent de l'aide.
+    Notify,
     Status {
         json: bool,
     },
@@ -17,6 +22,11 @@ pub enum Command {
         group: String,
         scope: Scope,
         lasting: Lasting,
+    },
+    Extend {
+        group: String,
+        scope: Scope,
+        seconds: u64,
     },
     Close {
         group: String,
@@ -60,13 +70,15 @@ pub fn parse() -> Result<Command, UsageError> {
         match argument {
             Short('h') | Long("help") => return Ok(Command::Help),
             Long("json") if command == Some("status") => json = true,
-            Long("for") if command == Some("open") && lasting.is_none() => {
+            Long("for") if matches!(command, Some("open" | "extend")) && lasting.is_none() => {
                 lasting = Some(Lasting::Seconds(duration(text(parser.value()?)?)?));
             }
             Long("until-reboot") if command == Some("open") && lasting.is_none() => {
                 lasting = Some(Lasting::UntilReboot);
             }
-            Long("member") if matches!(command, Some("permission" | "open" | "close")) => {
+            Long("member")
+                if matches!(command, Some("permission" | "open" | "extend" | "close")) =>
+            {
                 member = Some(text(parser.value()?)?);
             }
             Value(value) => words.push(text(value)?),
@@ -80,7 +92,11 @@ pub fn parse() -> Result<Command, UsageError> {
         words.end()?;
         return Ok(Command::Status { json });
     }
-    if ["open", "close"].contains(&command.as_str()) {
+    if command == "notify" {
+        words.end()?;
+        return Ok(Command::Notify);
+    }
+    if ["open", "extend", "close"].contains(&command.as_str()) {
         let group = words.next()?;
         let permission = if words.0.as_slice().is_empty() {
             None
@@ -89,15 +105,21 @@ pub fn parse() -> Result<Command, UsageError> {
         };
         words.end()?;
         let scope = Scope { member, permission };
-        return Ok(if command == "open" {
-            let lasting = lasting.unwrap_or(Lasting::Default);
-            Command::Open {
+        return Ok(match command.as_str() {
+            "open" => Command::Open {
                 group,
                 scope,
-                lasting,
-            }
-        } else {
-            Command::Close { group, scope }
+                lasting: lasting.unwrap_or(Lasting::Default),
+            },
+            "extend" => Command::Extend {
+                group,
+                scope,
+                seconds: match lasting {
+                    Some(Lasting::Seconds(seconds)) => seconds,
+                    _ => DEFAULT_EXTENSION,
+                },
+            },
+            _ => Command::Close { group, scope },
         });
     }
     if !["group", "member", "device", "permission"].contains(&command.as_str()) {

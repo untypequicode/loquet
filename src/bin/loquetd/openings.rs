@@ -11,19 +11,27 @@ use crate::access::{Grant, check_scope, contains, grants, overlap};
 
 const DEFAULT_DURATION: Duration = Duration::from_secs(2 * 60 * 60);
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Openings {
     current: Vec<Current>,
     /// Les groupes permanents fermés, par nom.
     closed: BTreeSet<String>,
+    #[serde(default)]
+    last_id: u64,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct Current {
+    /// Voir [`Opening::id`].
+    #[serde(default)]
+    id: u64,
     group: String,
     scope: Scope,
     /// L'échéance, sur l'horloge de [`now`]. Absente jusqu'au redémarrage.
     until: Option<Duration>,
+    /// Voir [`Opening::seconds_given`].
+    #[serde(default)]
+    given: Option<Duration>,
 }
 
 /// Le temps depuis le démarrage, veille comprise. Régler l'heure ne le change pas.
@@ -62,11 +70,48 @@ impl Openings {
         // Ouvrir à nouveau remplace la durée.
         self.current
             .retain(|current| current.group != group.name || current.scope != scope);
+        self.last_id += 1;
         self.current.push(Current {
+            id: self.last_id,
             group: group.name.clone(),
             scope,
             until,
+            given: until.map(|until| until - now),
         });
+        Ok(())
+    }
+
+    /// `expected` : le numéro que l'ouverture doit encore porter.
+    pub fn extend(
+        &mut self,
+        group: &Group,
+        scope: &Scope,
+        expected: Option<u64>,
+        seconds: u64,
+        now: Duration,
+    ) -> Result<(), Refusal> {
+        if !self.is_restricted_now(group) {
+            return Err(Refusal::AlwaysOpen(group.name.clone()));
+        }
+        let current = self
+            .current
+            .iter_mut()
+            .find(|current| current.group == group.name && current.scope == *scope)
+            .filter(|current| expected.is_none_or(|id| id == current.id))
+            .ok_or(Refusal::NotOpen)?;
+        let until = current.until.ok_or(Refusal::NoEnd)?;
+        // L'accès est déjà coupé, même si l'ouverture n'est pas encore oubliée.
+        if until <= now {
+            return Err(Refusal::NotOpen);
+        }
+        let longest = now + Duration::from_secs(MAX_SECONDS);
+        let until = until
+            .saturating_add(Duration::from_secs(seconds))
+            .min(longest);
+        self.last_id += 1;
+        current.id = self.last_id;
+        current.until = Some(until);
+        current.given = Some(until - now);
         Ok(())
     }
 
@@ -147,8 +192,10 @@ impl Openings {
                     None => None,
                 };
                 Some(Opening {
+                    id: current.id,
                     scope: current.scope.clone(),
                     seconds_left,
+                    seconds_given: current.given.map(|given| given.as_secs()),
                 })
             })
             .collect()
