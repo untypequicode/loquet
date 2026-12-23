@@ -149,8 +149,9 @@ in
           ct label ${throughLink} ct state != related drop
         }
 
-        # Tailscale : seuls les échanges de Mes PC sont marqués. Avec un nœud de sortie,
-        # ceux d'Internet se présentent aussi ici, et doivent pouvoir reprendre ensuite.
+        # Tailscale : seuls les échanges acceptés, de Mes PC ou d'un membre, sont marqués.
+        # Avec un nœud de sortie, ceux d'Internet se présentent aussi ici, et doivent pouvoir
+        # reprendre ensuite.
         chain accept_own_device {
           ct label set ${throughLink} accept
         }

@@ -53,6 +53,7 @@ pub fn warnings(export: &Export, messages: &Messages) -> Vec<String> {
         (messages.export_sensitive, &export.group.sensitive),
         (messages.export_unreachable, &addresses),
         (messages.export_lost_services, &export.lost_services),
+        (messages.export_without_tailscale, &export.without_tailscale),
     ] {
         if !items.is_empty() {
             warnings.push(template.replace("{}", &items.join(", ")));

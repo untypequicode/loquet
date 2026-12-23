@@ -3,7 +3,7 @@
 
 use std::env;
 
-use loquet::protocol::{Conflict, ConflictKind, Refusal, RemovedMember};
+use loquet::protocol::{Conflict, ConflictKind, LinkKind, Refusal, RemovedMember};
 
 use crate::{
     args::UsageError,
@@ -16,6 +16,8 @@ pub struct Messages {
     pub usage: &'static str,
     pub no_groups: &'static str,
     pub own_devices: &'static str,
+    pub shared_devices: &'static str,
+    pub not_on_tailscale: &'static str,
     pub permanent: &'static str,
     pub members: &'static str,
     pub incoming: &'static str,
@@ -49,6 +51,7 @@ pub struct Messages {
     pub busy: &'static str,
     pub save_failed: &'static str,
     pub delete_config: &'static str,
+    pub stop_sharing: &'static str,
     pub still_in: &'static str,
     pub invalid_duration: &'static str,
     pub unknown_link: &'static str,
@@ -142,12 +145,15 @@ pub struct Messages {
     pub check_no: &'static str,
     pub check_unknown: &'static str,
     pub check_limit: &'static str,
+    pub check_tailscale_limit: &'static str,
     pub yes: &'static str,
     pub no: &'static str,
     pub unknown: &'static str,
     pub blocked_by_lockdown: &'static str,
     pub no_address: &'static str,
     pub link_stopped: &'static str,
+    /// `{}` : l'appareil.
+    pub not_shared: &'static str,
     pub group_off: &'static str,
     pub opening_expired: &'static str,
     pub not_permitted: &'static str,
@@ -165,11 +171,24 @@ pub struct Messages {
     pub export_sensitive: &'static str,
     pub export_unreachable: &'static str,
     pub export_lost_services: &'static str,
+    /// `{}` : les membres et leurs appareils.
+    pub export_without_tailscale: &'static str,
     /// `{old}` : le lien importé, `{new}` : son nom dans NixOS.
     pub export_imported: &'static str,
     /// `{}` : le nom du secret.
     pub export_private_key: &'static str,
     pub export_preshared_key: &'static str,
+    /// `{}` : ce qui a été demandé.
+    pub unknown_shared: &'static str,
+    pub ambiguous_shared: &'static str,
+    /// `{}` : le membre et son appareil.
+    pub attached_elsewhere: &'static str,
+    /// `{}` : l'appareil du membre.
+    pub other_attachment: &'static str,
+    pub no_wireguard: &'static str,
+    pub no_tailscale: &'static str,
+    /// `{}` : le groupe.
+    pub only_tailscale: &'static str,
     /// Ce que seule l'interface affiche.
     pub tui: Texts,
 }
@@ -203,6 +222,12 @@ Utilisation :
   loquet device add <membre> <appareil> <adresse>...  Crée l'appareil ou complète ses adresses
   loquet device rename <membre> <appareil> <nouveau nom>
   loquet device remove <membre> <appareil> [<adresse>...]
+  loquet device attach <membre> <appareil> <appareil partagé>
+                                                      Associe un appareil partagé par Tailscale,
+                                                      parmi ceux de « status »
+  loquet device detach <membre> <appareil>            Retire son lien Tailscale
+  loquet device prefer <membre> <appareil> wireguard|tailscale
+                                                      Le lien auquel mène le nom de l'appareil
 
   loquet permission add <groupe> [--member <membre>] in|out <cible>
   loquet permission remove <groupe> [--member <membre>] in|out <cible>
@@ -231,6 +256,8 @@ accent, espace ni majuscule : « status » l'affiche.
 check : TCP par défaut. Rend 0 pour oui, 1 pour non, 2 sans réponse.",
     no_groups: "Aucun groupe.",
     own_devices: "Mes PC (toujours ouvert)",
+    shared_devices: "Appareils partagés par Tailscale, encore à aucun membre",
+    not_on_tailscale: "absent de Tailscale",
     permanent: "permanent",
     members: "Membres",
     incoming: "Entrant",
@@ -269,6 +296,8 @@ sans « - » au début ni espace au début ou à la fin.",
     busy: "Trop de demandes attendent déjà un mot de passe. Réponds-y ou annule-les.",
     save_failed: "Impossible d'enregistrer le changement : {}",
     delete_config: "Pense à supprimer la config de « {} » sur le serveur WireGuard.",
+    stop_sharing: "« {} » n'a plus accès à ce PC. Si tu l'as partagé avec ce membre dans Tailscale, \
+arrête aussi ce partage.",
     still_in: " Ce membre est encore dans : {}.",
     invalid_duration: "Durée invalide : ",
     unknown_link: "Aucun lien « {} », ni importé ni dans services.loquet.links.",
@@ -302,7 +331,7 @@ elle n'a pas pu être enregistrée ({}). Règle ce problème, puis relance « lo
 Lève-la d'abord avec « loquet lockdown --lift ».",
     no_lockdown: "Aucune coupure d'urgence n'est en cours.",
     lockdown_failed: "LA COUPURE A ÉCHOUÉ, des accès sont peut-être encore ouverts : {}. \
-Pour tout arrêter, débranche le réseau ou lance « sudo systemctl stop 'loquet-*link*' ».",
+Pour tout arrêter, débranche le réseau ou lance « sudo systemctl stop 'loquet-*link*' tailscaled ».",
     link_exists: "Le lien « {} » existe déjà. Choisis un autre nom avec « --name <nom> », \
 ou retire-le avec « loquet link remove <lien> ».",
     permanent_link: "Le lien « {} » est déclaré dans la config NixOS : \
@@ -370,6 +399,8 @@ avec la même adresse",
     check_no: "Non : {member} ne peut pas joindre {port} sur ce PC.",
     check_unknown: "Impossible à dire : {member} a l'autorisation de joindre {port} sur ce PC.",
     check_limit: "Ce test ne voit pas les blocages sur la machine du membre.",
+    check_tailscale_limit: "Il ne voit pas non plus les règles du compte Tailscale, qui empêche par défaut \
+un appareil partagé avec toi de se connecter à ce PC, sauf si tu partages aussi ce PC avec ce membre.",
     yes: "oui",
     no: "non",
     unknown: "impossible à dire",
@@ -377,6 +408,8 @@ avec la même adresse",
     no_address: "Dans le groupe « {} », ce membre n'a aucune adresse que le lien peut joindre. \
 Ajoute-la avec « loquet device add ».",
     link_stopped: "Le lien « {} » est arrêté. « systemctl status 'loquet-*link*' » dit pourquoi.",
+    not_shared: "Tailscale ne montre pas l'appareil associé à « {} ». Son partage a pu être retiré, \
+ou Tailscale est arrêté sur ce PC.",
     group_off: "Le groupe « {} » est éteint, ou ouvert sans cet accès. Ouvre-le avec « loquet open ».",
     opening_expired: "L'ouverture du groupe « {} » a expiré. Rouvre-le avec « loquet open ».",
     not_permitted: "Aucune autorisation d'un groupe ouvert ne donne ce port. \
@@ -404,6 +437,8 @@ ouvert dès le démarrage, sans mot de passe ni limite de durée.",
     export_unreachable: "Adresses retirées, car ce PC n'a pas d'adresse de la même famille, \
 IPv4 ou IPv6, sur le lien : {}.",
     export_lost_services: "Services retirés, car ils n'existent plus : {}.",
+    export_without_tailscale: "Lien Tailscale retiré, car un groupe déclaré dans NixOS n'est joignable que \
+par WireGuard : {}.",
     export_imported: "Le lien importé « {old} » s'appelle « {new} » dans ce code, et sa clé reste à \
 fournir. Une fois le système reconstruit, retire l'ancien, car une clé ne peut pas servir à deux \
 liens à la fois : « loquet group link <groupe> {new} » pour les autres groupes qui l'utilisent, \
@@ -413,6 +448,18 @@ PrivateKey, dans la config WireGuard d'origine, dans un fichier secret hors du N
 ici son chemin. Avec agenix, « age.secrets.{}.file = ./{}.age; » crée celui-ci.",
     export_preshared_key: "À fournir de la même façon : la valeur de PresharedKey. Avec agenix, \
 « age.secrets.{}.file = ./{}.age; ».",
+    unknown_shared: "Aucun appareil d'un autre compte Tailscale ne correspond à « {} ». \
+« loquet status » affiche ceux qui sont partagés avec toi.",
+    ambiguous_shared: "Plusieurs appareils partagés correspondent à « {} ». Désigne le bon par son adresse, \
+que « loquet status » affiche.",
+    attached_elsewhere: "Cet appareil partagé est déjà associé : {}. \
+Retire-le d'abord avec « loquet device detach ».",
+    other_attachment: "« {} » est déjà associé à un autre appareil Tailscale. \
+Retire-le d'abord avec « loquet device detach ».",
+    no_wireguard: "« {} » n'a pas d'adresse WireGuard. Rien n'a changé.",
+    no_tailscale: "« {} » n'est associé à aucun appareil Tailscale. Rien n'a changé.",
+    only_tailscale: "Le groupe « {} » n'est joignable que par Tailscale, et un groupe déclaré dans NixOS \
+ne l'est que par WireGuard. Il ne peut pas être exporté.",
     tui: text::FRENCH,
 };
 
@@ -445,6 +492,12 @@ Usage:
   loquet device add <member> <device> <address>...  Create the device or add addresses
   loquet device rename <member> <device> <new name>
   loquet device remove <member> <device> [<address>...]
+  loquet device attach <member> <device> <shared device>
+                                                    Attach a device shared through Tailscale,
+                                                    among those in \"status\"
+  loquet device detach <member> <device>            Remove its Tailscale link
+  loquet device prefer <member> <device> wireguard|tailscale
+                                                    The link the device's name leads to
 
   loquet permission add <group> [--member <member>] in|out <target>
   loquet permission remove <group> [--member <member>] in|out <target>
@@ -473,6 +526,8 @@ space or capital: \"status\" shows it.
 check: TCP by default. Returns 0 for yes, 1 for no, 2 without an answer.",
     no_groups: "No groups.",
     own_devices: "Own devices (always open)",
+    shared_devices: "Devices shared through Tailscale, not attached to a member yet",
+    not_on_tailscale: "missing from Tailscale",
     permanent: "permanent",
     members: "Members",
     incoming: "Incoming",
@@ -511,6 +566,8 @@ with no leading \"-\" and no leading or trailing space.",
     busy: "Too many requests are already waiting for a password. Answer or cancel them.",
     save_failed: "Could not save the change: {}",
     delete_config: "Remember to delete the config of \"{}\" on the WireGuard server.",
+    stop_sharing: "\"{}\" can no longer reach this PC. If you shared it with this member in Tailscale, \
+stop sharing it too.",
     still_in: " This member is still in: {}.",
     invalid_duration: "Invalid duration: ",
     unknown_link: "No link \"{}\", neither imported nor in services.loquet.links.",
@@ -544,7 +601,7 @@ it could not be saved ({}). Fix this problem, then run \"loquet lockdown\" again
 Lift it first with \"loquet lockdown --lift\".",
     no_lockdown: "No lockdown is in effect.",
     lockdown_failed: "THE LOCKDOWN FAILED, some access may still be open: {}. \
-To stop everything, unplug the network or run \"sudo systemctl stop 'loquet-*link*'\".",
+To stop everything, unplug the network or run \"sudo systemctl stop 'loquet-*link*' tailscaled\".",
     link_exists: "The link \"{}\" already exists. Choose another name with \"--name <name>\", \
 or remove it with \"loquet link remove <link>\".",
     permanent_link: "The link \"{}\" is declared in the NixOS config: \
@@ -612,6 +669,8 @@ with the same address",
     check_no: "No: {member} cannot reach {port} on this PC.",
     check_unknown: "Cannot tell: {member} is permitted to reach {port} on this PC.",
     check_limit: "This test does not see what is blocked on the member's machine.",
+    check_tailscale_limit: "Nor does it see the rules of the Tailscale account, which by default keeps a device \
+shared with you from connecting to this PC, unless you also share this PC with that member.",
     yes: "yes",
     no: "no",
     unknown: "cannot tell",
@@ -619,6 +678,8 @@ with the same address",
     no_address: "In the group \"{}\", this member has no address that the link can reach. \
 Add it with \"loquet device add\".",
     link_stopped: "The link \"{}\" is stopped. \"systemctl status 'loquet-*link*'\" tells why.",
+    not_shared: "Tailscale does not show the device attached to \"{}\". It may no longer be shared, \
+or Tailscale is stopped on this PC.",
     group_off: "The group \"{}\" is off, or open without this access. Open it with \"loquet open\".",
     opening_expired: "The opening of the group \"{}\" has expired. Reopen it with \"loquet open\".",
     not_permitted: "No permission of an open group gives this port. \
@@ -646,6 +707,8 @@ open from boot, with no password and no time limit.",
     export_unreachable: "Addresses left out, because this PC has no address of the same family, \
 IPv4 or IPv6, on the link: {}.",
     export_lost_services: "Services left out, because they no longer exist: {}.",
+    export_without_tailscale: "Tailscale link left out, because a group declared in NixOS can only be reached \
+through WireGuard: {}.",
     export_imported: "The imported link \"{old}\" is called \"{new}\" in this code, and its key is \
 left for you to provide. Once the system is rebuilt, remove the old one, because a key cannot serve \
 two links at once: \"loquet group link <group> {new}\" for the other groups that use it, \
@@ -655,6 +718,18 @@ PrivateKey, from the original WireGuard config, in a secret file outside the Nix
 its path here. With agenix, \"age.secrets.{}.file = ./{}.age;\" creates this one.",
     export_preshared_key: "To provide in the same way: the value of PresharedKey. With agenix, \
 \"age.secrets.{}.file = ./{}.age;\".",
+    unknown_shared: "No device of another Tailscale account matches \"{}\". \
+\"loquet status\" shows those shared with you.",
+    ambiguous_shared: "Several shared devices match \"{}\". Name the right one by its address, \
+shown by \"loquet status\".",
+    attached_elsewhere: "This shared device is already attached: {}. \
+First remove it with \"loquet device detach\".",
+    other_attachment: "\"{}\" is already attached to another Tailscale device. \
+First remove it with \"loquet device detach\".",
+    no_wireguard: "\"{}\" has no WireGuard address. Nothing changed.",
+    no_tailscale: "\"{}\" is not attached to any Tailscale device. Nothing changed.",
+    only_tailscale: "The group \"{}\" can only be reached through Tailscale, and a group declared in NixOS \
+only through WireGuard. It cannot be exported.",
     tui: text::ENGLISH,
 };
 
@@ -721,6 +796,20 @@ impl Messages {
             Refusal::NoLockdown => (self.no_lockdown, String::new()),
             Refusal::LockdownFailed(error) => (self.lockdown_failed, error.clone()),
             Refusal::CheckFailed(error) => (self.check_failed, error.clone()),
+            Refusal::UnknownShared(word) => (self.unknown_shared, word.escape_debug().to_string()),
+            Refusal::AmbiguousShared(word) => (self.ambiguous_shared, word.clone()),
+            Refusal::AttachedElsewhere { member, device } => {
+                (self.attached_elsewhere, format!("{member}, {device}"))
+            }
+            Refusal::OtherAttachment(device) => (self.other_attachment, device.clone()),
+            Refusal::LinkNotOnDevice(device, link) => {
+                let template = match link {
+                    LinkKind::Wireguard => self.no_wireguard,
+                    LinkKind::Tailscale => self.no_tailscale,
+                };
+                (template, device.clone())
+            }
+            Refusal::OnlyTailscale(group) => (self.only_tailscale, group.clone()),
             Refusal::AddressConflict(address, kind) => (
                 self.address_refused,
                 format!("{address}, {}", self.conflict_reason(kind)),
@@ -776,7 +865,15 @@ impl Messages {
 
     /// Le rappel après le retrait d'un membre.
     pub fn reminder(&self, member: &RemovedMember) -> String {
-        let mut reminder = self.delete_config.replace("{}", &member.name);
+        let mut parts = Vec::new();
+        // Sans appareil, on ne sait pas : le serveur a pu recevoir sa config d'avance.
+        if member.links.is_empty() || member.links.contains(&LinkKind::Wireguard) {
+            parts.push(self.delete_config.replace("{}", &member.name));
+        }
+        if member.links.contains(&LinkKind::Tailscale) {
+            parts.push(self.stop_sharing.replace("{}", &member.name));
+        }
+        let mut reminder = parts.join(" ");
         if !member.still_in.is_empty() {
             reminder += &self.still_in.replace("{}", &member.still_in.join(", "));
         }
