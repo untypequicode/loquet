@@ -48,9 +48,9 @@ let
   acceptsValues =
     module:
     let
-      inherit ((evaluate module).services.loquet) links groups;
+      inherit ((evaluate module).services.loquet) links groups services;
     in
-    (builtins.tryEval (builtins.deepSeq [ links groups ] true)).success;
+    (builtins.tryEval (builtins.deepSeq [ links groups services ] true)).success;
 
   mentions =
     words: messages: lib.any (message: lib.all (word: lib.hasInfix word message) words) messages;
@@ -118,6 +118,29 @@ let
       !acceptsValues {
         services.loquet.groups.friends.members.alice.devices.laptop.addresses = [ "0.0.0.0/0" ];
       };
+
+    "des services nommés et des ports exclus sont acceptés" = acceptsValues {
+      services.loquet = {
+        services.Factorio.udp = [ 34197 ];
+        groups.friends.incoming = {
+          services = [ "Factorio" ];
+          tcp = [
+            {
+              from = 3000;
+              to = 3999;
+              except = [
+                "T3 Code"
+                3306
+                {
+                  from = 3380;
+                  to = 3390;
+                }
+              ];
+            }
+          ];
+        };
+      };
+    };
   };
 
   failed = builtins.attrNames (lib.filterAttrs (_: passed: !passed) results);

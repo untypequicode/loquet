@@ -60,6 +60,19 @@ pub struct Messages {
     /// `{}` : le temps restant.
     pub time_left: &'static str,
     pub day: &'static str,
+    pub sensitive: &'static str,
+    pub sensitive_accesses: &'static str,
+    /// `{}` : les services sensibles.
+    pub sensitive_added: &'static str,
+    pub password_for_sensitive: &'static str,
+    pub sensitive_too_long: &'static str,
+    pub changed_while_waiting: &'static str,
+    pub unknown_service: &'static str,
+    pub permanent_service: &'static str,
+    pub builtin_service: &'static str,
+    pub service_in_use: &'static str,
+    pub unknown_port: &'static str,
+    pub nothing_left: &'static str,
     pub conflicts: &'static str,
     /// `{}` : l'interface.
     pub local_network: &'static str,
@@ -92,12 +105,21 @@ Utilisation :
   loquet device add <membre> <appareil> <adresse>...  Crée l'appareil ou complète ses adresses
   loquet device remove <membre> <appareil> [<adresse>...]
 
-  loquet permission add <groupe> [--member <membre>] in|out tcp|udp <port>
-  loquet permission remove <groupe> [--member <membre>] in|out tcp|udp <port>
+  loquet permission add <groupe> [--member <membre>] in|out <cible>
+  loquet permission remove <groupe> [--member <membre>] in|out <cible>
+
+  loquet service list                                 Affiche le catalogue
+  loquet service add <service> tcp|udp <port>...      Crée le service ou complète ses ports
+  loquet service remove <service> [tcp|udp <port>...]
+  loquet service mark <service>                       Le traite comme un accès sensible
+  loquet service unmark <service>                     Demande le mot de passe
 
 <durée> : 30min, 2h, 1h30... 2 h par défaut. Un groupe permanent fermé se rouvre sans limite.
 <autorisation> : une seule des autorisations, écrite comme dans « permission add ».
-<port> : un port (80) ou une plage (3000-3999).
+<cible> : tcp|udp <port>, ou le nom d'un service.
+<port> : un port (80) ou une plage (3000-3999). « --except <port ou service> » en retire
+des ports, dans « permission » et « service add ».
+Un accès sensible, comme SSH, demande le mot de passe à chaque ouverture, pour 8 h au maximum.
 in : ce que les membres peuvent joindre sur ce PC. out : ce que ce PC peut joindre
 chez eux. Tout est permis en sortie jusqu'au premier port « out » du groupe, et
 « permission add <groupe> out all » rétablit cela.",
@@ -158,6 +180,23 @@ Ferme-la en entier. Rien n'a changé.",
     until_reboot: "jusqu'au redémarrage",
     time_left: "encore {}",
     day: "j",
+    sensitive: "sensible",
+    sensitive_accesses: "Accès sensibles",
+    sensitive_added: "Attention, accès sensible : {}. \
+L'ouvrir demande le mot de passe, pour 8 h au maximum.",
+    password_for_sensitive: "Attention, accès sensible : {}. Ton mot de passe est nécessaire.",
+    sensitive_too_long: "Accès sensible : {}. Il ne s'ouvre que pour 8 h au maximum, \
+et l'ouverture demandée ou en cours dure plus longtemps. Rien n'a changé.",
+    changed_while_waiting: "Pendant l'attente du mot de passe, un autre changement a élargi \
+ce que cette demande ouvre. Rien n'a changé : vérifie « loquet status », puis recommence.",
+    unknown_service: "Aucun service « {} ». « loquet service list » affiche le catalogue.",
+    permanent_service: "Le service « {} » est déclaré dans la config NixOS : \
+modifie services.loquet.services, puis reconstruis le système.",
+    builtin_service: "Le service « {} » est fourni avec Loquet. Crée le tien sous un autre nom, \
+ou remplace-le dans services.loquet.services.",
+    service_in_use: "Ce service est encore autorisé dans : {}. Retire d'abord ces autorisations.",
+    unknown_port: "Ce service n'a pas exactement {}. « loquet service list » affiche ses ports.",
+    nothing_left: "Les exclusions ne laissent aucun port.",
     conflicts: "Conflits d'adresses",
     local_network: "existe aussi sur le réseau local ({}). \
 Quand l'accès est ouvert, le lien l'emporte pour cette seule adresse.",
@@ -189,12 +228,21 @@ Usage:
   loquet device add <member> <device> <address>...  Create the device or add addresses
   loquet device remove <member> <device> [<address>...]
 
-  loquet permission add <group> [--member <member>] in|out tcp|udp <port>
-  loquet permission remove <group> [--member <member>] in|out tcp|udp <port>
+  loquet permission add <group> [--member <member>] in|out <target>
+  loquet permission remove <group> [--member <member>] in|out <target>
+
+  loquet service list                               Show the catalog
+  loquet service add <service> tcp|udp <port>...    Create the service or add ports
+  loquet service remove <service> [tcp|udp <port>...]
+  loquet service mark <service>                     Treat it as a sensitive access
+  loquet service unmark <service>                   Asks for the password
 
 <duration>: 30min, 2h, 1h30... 2 h by default. A closed permanent group reopens with no limit.
 <permission>: a single one of the permissions, written as in \"permission add\".
-<port>: one port (80) or a range (3000-3999).
+<target>: tcp|udp <port>, or the name of a service.
+<port>: one port (80) or a range (3000-3999). \"--except <port or service>\" takes ports out
+of it, in \"permission\" and \"service add\".
+A sensitive access, such as SSH, asks for the password at each opening, for 8 h at most.
 in: what members can reach on this PC. out: what this PC can reach on their devices.
 Everything is allowed out until the group gets its first \"out\" port, and
 \"permission add <group> out all\" restores that.",
@@ -255,6 +303,23 @@ Close that one entirely. Nothing changed.",
     until_reboot: "until reboot",
     time_left: "{} left",
     day: "d",
+    sensitive: "sensitive",
+    sensitive_accesses: "Sensitive accesses",
+    sensitive_added: "Warning, sensitive access: {}. \
+Opening it asks for the password, for 8 h at most.",
+    password_for_sensitive: "Warning, sensitive access: {}. Your password is needed.",
+    sensitive_too_long: "Sensitive access: {}. It only opens for 8 h at most, \
+and the requested or current opening lasts longer. Nothing changed.",
+    changed_while_waiting: "While waiting for the password, another change widened \
+what this request opens. Nothing changed: check \"loquet status\", then try again.",
+    unknown_service: "No service \"{}\". \"loquet service list\" shows the catalog.",
+    permanent_service: "The service \"{}\" is declared in the NixOS config: \
+edit services.loquet.services, then rebuild the system.",
+    builtin_service: "The service \"{}\" comes with Loquet. Create yours under another name, \
+or replace it in services.loquet.services.",
+    service_in_use: "This service is still permitted in: {}. Remove those permissions first.",
+    unknown_port: "This service does not have exactly {}. \"loquet service list\" shows its ports.",
+    nothing_left: "The exclusions leave no port.",
     conflicts: "Address conflicts",
     local_network: "also exists on the local network ({}). \
 While access is open, the link wins for this address only.",
@@ -307,6 +372,16 @@ impl Messages {
             Refusal::NoLink(name) => (self.no_link, name.clone()),
             Refusal::AlwaysOpen(name) => (self.always_open, name.clone()),
             Refusal::WiderOpening => (self.wider_opening, String::new()),
+            Refusal::UnknownService(name) => {
+                (self.unknown_service, name.escape_debug().to_string())
+            }
+            Refusal::PermanentService(name) => (self.permanent_service, name.clone()),
+            Refusal::BuiltinService(name) => (self.builtin_service, name.clone()),
+            Refusal::ServiceInUse(groups) => (self.service_in_use, groups.join(", ")),
+            Refusal::UnknownPort(range) => (self.unknown_port, range.to_string()),
+            Refusal::NothingLeft => (self.nothing_left, String::new()),
+            Refusal::SensitiveTooLong(names) => (self.sensitive_too_long, names.join(", ")),
+            Refusal::ChangedWhileWaiting => (self.changed_while_waiting, String::new()),
             Refusal::FilterFailed(error) => (self.filter_failed, error.clone()),
             Refusal::AddressConflict(address, kind) => (
                 self.address_refused,
