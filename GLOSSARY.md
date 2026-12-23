@@ -30,6 +30,10 @@ _À éviter_ : hôte, client, pair
 **Appareil principal** (`Primary device`):
 L'**Appareil** désigné par le nom de son **Membre**.
 
+**Nom simple** (`Name`):
+Ce qu'on tape à la place d'une adresse pour joindre un **Appareil**, sur ce PC seulement. Loquet le tire du nom de l'**Appareil** ou de son **Membre**. Il ne dit rien des **Autorisations**. Tailscale donne ceux de **Mes PC**.
+_À éviter_ : alias, nom de domaine
+
 ## Accès
 
 **Lien** (`Link`):
