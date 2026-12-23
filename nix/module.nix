@@ -14,6 +14,7 @@ let
       lib.mapAttrsToList (name: group: {
         inherit name;
         permanent = true;
+        active = true;
         members = lib.mapAttrsToList (name: member: {
           inherit name;
           devices = lib.mapAttrsToList (name: device: {
@@ -55,6 +56,9 @@ in
 
     users.groups.loquet.members = cfg.users;
 
+    # Le mot de passe demandé pour ajouter un membre.
+    security.polkit.enable = true;
+
     systemd.sockets.loquetd = {
       description = "Socket de Loquet";
       wantedBy = [ "sockets.target" ];
@@ -67,8 +71,12 @@ in
 
     systemd.services.loquetd = {
       description = "Service de Loquet";
+      path = [ config.security.polkit.package ];
       serviceConfig = {
-        ExecStart = "${lib.getExe' cfg.package "loquetd"} ${groupsFile}";
+        ExecStart = "${lib.getExe' cfg.package "loquetd"} ${groupsFile} /var/lib/loquet/groups.json";
+        # Les groupes limités.
+        StateDirectory = "loquet";
+        StateDirectoryMode = "0700";
 
         # Le strict nécessaire. À élargir quand loquetd gérera le pare-feu.
         CapabilityBoundingSet = "";

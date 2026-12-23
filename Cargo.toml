@@ -7,7 +7,7 @@ publish = false
 
 [dependencies]
 lexopt = "0.3.2"
-rustix = { version = "1.1.7", features = ["event"] }
+rustix = { version = "1.1.7", features = ["event", "net"] }
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 
