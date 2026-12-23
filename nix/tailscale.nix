@@ -110,6 +110,8 @@ in
           RuntimeDirectory = "loquetd";
           RuntimeDirectoryMode = "0700";
           RuntimeDirectoryPreserve = true;
+          # Le même chemin que dans `src/protocol.rs`.
+          ReadWritePaths = [ "-/run/loquet/openings-changed" ];
 
           CapabilityBoundingSet = "CAP_NET_ADMIN";
           LockPersonality = true;

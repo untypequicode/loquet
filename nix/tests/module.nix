@@ -123,6 +123,27 @@ let
           services.loquet.groups.friends.members.alice.devices.laptop.addresses = [ "fd90::3" ];
         });
 
+    "un appareil principal inconnu est refusé" =
+      mentions [ "alice" "primaryDevice" "phone" ]
+        (failures {
+          services.loquet.groups.friends.members.alice.primaryDevice = "phone";
+        });
+
+    "deux appareils principaux pour un membre sont refusés" =
+      mentions [ "alice" "primaryDevice" "laptop, phone" ]
+        (failures {
+          services.loquet.groups = {
+            friends.members.alice.primaryDevice = "laptop";
+            work = {
+              link = "wg-friends";
+              members.alice = {
+                devices.phone.addresses = [ "10.90.0.5" ];
+                primaryDevice = "phone";
+              };
+            };
+          };
+        });
+
     "un nom de lien trop long pour une interface est refusé" =
       mentions [ "wg-much-too-long-name" ]
         (failures {

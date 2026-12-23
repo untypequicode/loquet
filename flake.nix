@@ -49,6 +49,7 @@
           check = vmTest ./nix/tests/check.nix;
           own-devices = vmTest ./nix/tests/own-devices.nix;
           address-conflicts = vmTest ./nix/tests/address-conflicts.nix;
+          names = vmTest ./nix/tests/names.nix;
           export-nix = vmTest ./nix/tests/export-nix.nix;
           notification = vmTest ./nix/tests/notification.nix;
           import = vmTest ./nix/tests/import.nix;
@@ -57,6 +58,7 @@
           restricted-group = vmTest ./nix/tests/restricted-group.nix;
           services = vmTest ./nix/tests/services.nix;
           status = vmTest ./nix/tests/status.nix;
+          tui = vmTest ./nix/tests/tui.nix;
         }
       );
 
