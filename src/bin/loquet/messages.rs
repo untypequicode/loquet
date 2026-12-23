@@ -64,6 +64,13 @@ pub struct Messages {
     pub ending_soon: &'static str,
     pub extend_button: &'static str,
     pub not_extended: &'static str,
+    /// En tête de `status`.
+    pub lockdown: &'static str,
+    pub locked_down: &'static str,
+    pub lockdown_not_saved: &'static str,
+    pub no_opening_in_lockdown: &'static str,
+    pub no_lockdown: &'static str,
+    pub lockdown_failed: &'static str,
     pub link_exists: &'static str,
     pub permanent_link: &'static str,
     pub invalid_link_name: &'static str,
@@ -118,6 +125,9 @@ Utilisation :
   loquet open <groupe> [--member <membre>] [<autorisation>] [--for <durée> | --until-reboot]
   loquet extend <groupe> [--member <membre>] [<autorisation>] [--for <durée>]
   loquet close <groupe> [--member <membre>] [<autorisation>]
+
+  loquet lockdown                                     Coupe tous les groupes, même après un redémarrage
+  loquet lockdown --lift                              Lève la coupure, demande le mot de passe
 
   loquet import <fichier> [--name <nom>]              Crée un lien depuis une config WireGuard
   loquet link remove <lien>                           Oublie un lien importé et sa clé
@@ -215,6 +225,17 @@ Ferme-la en entier. Rien n'a changé.",
     ending_soon: "Un accès va se fermer",
     extend_button: "Prolonger de 30 min",
     not_extended: "Accès non prolongé",
+    lockdown: "COUPURE D'URGENCE : tous les accès des groupes sont coupés.
+Pour la lever : loquet lockdown --lift",
+    locked_down: "Tous les accès des groupes sont coupés, même après un redémarrage.
+Pour lever la coupure : loquet lockdown --lift",
+    lockdown_not_saved: "Tout est coupé, mais la coupure ne tiendra pas après un redémarrage : \
+elle n'a pas pu être enregistrée ({}). Règle ce problème, puis relance « loquet lockdown ».",
+    no_opening_in_lockdown: "Coupure d'urgence en cours : rien ne peut être ouvert. \
+Lève-la d'abord avec « loquet lockdown --lift ».",
+    no_lockdown: "Aucune coupure d'urgence n'est en cours.",
+    lockdown_failed: "LA COUPURE A ÉCHOUÉ, des accès sont peut-être encore ouverts : {}. \
+Pour tout arrêter, débranche le réseau ou lance « sudo systemctl stop 'loquet-*link*' ».",
     link_exists: "Le lien « {} » existe déjà. Choisis un autre nom avec « --name <nom> », \
 ou retire-le avec « loquet link remove <lien> ».",
     permanent_link: "Le lien « {} » est déclaré dans la config NixOS : \
@@ -273,6 +294,9 @@ Usage:
   loquet open <group> [--member <member>] [<permission>] [--for <duration> | --until-reboot]
   loquet extend <group> [--member <member>] [<permission>] [--for <duration>]
   loquet close <group> [--member <member>] [<permission>]
+
+  loquet lockdown                                   Cut all groups, even after a reboot
+  loquet lockdown --lift                            Lift the lockdown, asks for the password
 
   loquet import <file> [--name <name>]              Create a link from a WireGuard config
   loquet link remove <link>                         Forget an imported link and its key
@@ -370,6 +394,17 @@ been closed, replaced or already extended. Nothing changed.",
     ending_soon: "An access is about to close",
     extend_button: "Extend by 30 min",
     not_extended: "Access not extended",
+    lockdown: "LOCKDOWN: all group access is cut.
+To lift it: loquet lockdown --lift",
+    locked_down: "All group access is cut, even after a reboot.
+To lift the lockdown: loquet lockdown --lift",
+    lockdown_not_saved: "Everything is cut, but the lockdown will not survive a reboot: \
+it could not be saved ({}). Fix this problem, then run \"loquet lockdown\" again.",
+    no_opening_in_lockdown: "A lockdown is in effect: nothing can be opened. \
+Lift it first with \"loquet lockdown --lift\".",
+    no_lockdown: "No lockdown is in effect.",
+    lockdown_failed: "THE LOCKDOWN FAILED, some access may still be open: {}. \
+To stop everything, unplug the network or run \"sudo systemctl stop 'loquet-*link*'\".",
     link_exists: "The link \"{}\" already exists. Choose another name with \"--name <name>\", \
 or remove it with \"loquet link remove <link>\".",
     permanent_link: "The link \"{}\" is declared in the NixOS config: \
@@ -475,6 +510,9 @@ impl Messages {
             Refusal::SensitiveTooLong(names) => (self.sensitive_too_long, names.join(", ")),
             Refusal::ChangedWhileWaiting => (self.changed_while_waiting, String::new()),
             Refusal::FilterFailed(error) => (self.filter_failed, error.clone()),
+            Refusal::Lockdown => (self.no_opening_in_lockdown, String::new()),
+            Refusal::NoLockdown => (self.no_lockdown, String::new()),
+            Refusal::LockdownFailed(error) => (self.lockdown_failed, error.clone()),
             Refusal::AddressConflict(address, kind) => (
                 self.address_refused,
                 format!("{address}, {}", self.conflict_reason(kind)),
