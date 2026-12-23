@@ -112,7 +112,7 @@ services.loquet = {
     privateKeyFile = config.age.secrets.wg-pair.path;
     server = {
       publicKey = "…";
-      endpoint = "192.168.1.35:51871";
+      endpoint = "192.168.1.20:51820";
     };
   };
   ownDevices.desktop = {
