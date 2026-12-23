@@ -1,4 +1,4 @@
-# Une adresse IP seule. Une plage est refusée : elle ferait passer par le tunnel
+# Une adresse IP seule. Une plage est refusée : elle ferait passer par le lien
 # plus que les membres. `nft` vérifie le reste à la compilation.
 { lib }:
 

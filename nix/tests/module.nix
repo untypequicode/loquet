@@ -77,6 +77,12 @@ let
       services.loquet.groups.friends.link = lib.mkForce "wg-typo";
     });
 
+    "une adresse de membre que le lien ne peut pas joindre est refusée" =
+      mentions [ "friends" "fd90::3" "IPv6" ]
+        (failures {
+          services.loquet.groups.friends.members.alice.devices.laptop.addresses = [ "fd90::3" ];
+        });
+
     "un nom de lien trop long pour une interface est refusé" =
       mentions [ "wg-much-too-long-name" ]
         (failures {

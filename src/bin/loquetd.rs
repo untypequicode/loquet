@@ -36,12 +36,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let groups = permanent_groups(groups_file.as_ref())
         .map_err(|error| format!("{}: {error}", groups_file.display()))?;
     // La seule réponse possible pour l'instant : rien ne change pendant l'exécution.
-    let status = Response::Status(Status { groups });
+    let status_response = Response::Status(Status { groups });
 
     let listener = systemd_listener()?;
     while has_client(&listener)? {
         let (stream, _) = listener.accept()?;
-        if let Err(error) = answer(Connection::new(stream, CLIENT_TIMEOUT), &status) {
+        if let Err(error) = answer(Connection::new(stream, CLIENT_TIMEOUT), &status_response) {
             eprintln!("client: {error}");
         }
     }
@@ -60,9 +60,9 @@ fn has_client(listener: &UnixListener) -> io::Result<bool> {
     Ok(ready > 0)
 }
 
-fn answer(mut client: Connection, status: &Response) -> io::Result<()> {
+fn answer(mut client: Connection, status_response: &Response) -> io::Result<()> {
     match client.receive() {
-        Ok(Request::Status) => client.send(status),
+        Ok(Request::Status) => client.send(status_response),
         Err(error) if error.kind() == io::ErrorKind::InvalidData => {
             client.send(&Response::BadRequest)
         }
