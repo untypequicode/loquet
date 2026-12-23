@@ -1,0 +1,327 @@
+//! Prévient avant la fin d'une ouverture et propose de la prolonger.
+//!
+//! systemd le lance quand les ouvertures changent (voir `nix/notification.nix`). S'il
+//! n'y a encore rien à annoncer, il arme un minuteur pour la suite et s'arrête.
+
+use std::{
+    io::{self, Read},
+    os::fd::{AsFd, BorrowedFd, OwnedFd},
+    path::Path,
+    process::{Child, Command, Stdio},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+use loquet::protocol::{Group, OPENINGS_CHANGED_PATH, Opening, Request, Scope, Status};
+use rustix::{
+    event::{PollFd, PollFlags, Timespec, poll},
+    fs::inotify,
+    io::{Errno, retry_on_intr},
+    process::{Pid, Signal, kill_process},
+    time::{
+        Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, timerfd_create,
+        timerfd_settime,
+    },
+};
+
+use crate::{apply, args::DEFAULT_EXTENSION, describe_opening, fetch_status, messages::Messages};
+
+/// On prévient quand il reste ce temps, en secondes.
+const NOTICE: u64 = 5 * 60;
+
+/// En dessous, attendre coûte moins que s'arrêter et être relancé.
+const SHORT_WAIT: u64 = 60;
+
+/// À l'ouverture de la session, le bureau peut ne pas être encore prêt.
+const RETRY: Duration = Duration::from_secs(5);
+
+/// Le service et le minuteur portent le même nom.
+const UNIT: &str = "loquet-notify";
+
+/// Ce que `notify-send` écrit quand on appuie sur le bouton.
+const EXTEND: &str = "extend";
+
+/// Une ouverture annoncée.
+struct Notice {
+    opening: u64,
+    group: String,
+    scope: Scope,
+    popup: Popup,
+}
+
+enum Popup {
+    /// À afficher à partir de cet instant.
+    Due(Instant),
+    /// `notify-send`, et ce qu'il a écrit.
+    Shown(Child, Vec<u8>),
+    /// L'ouverture n'est pas annoncée deux fois.
+    Closed,
+}
+
+pub fn run(messages: &Messages) -> Result<(), String> {
+    let watch = Watch::new().map_err(|error| format!("{OPENINGS_CHANGED_PATH}: {error}"))?;
+    let mut notices: Vec<Notice> = Vec::new();
+    loop {
+        watch.forget().map_err(|error| error.to_string())?;
+        let status = fetch_status(messages)?;
+        let endings = endings(&status);
+
+        notices.retain_mut(|notice| {
+            let ending = endings.iter().find(|(_, o, _)| o.id == notice.opening);
+            match ending {
+                Some((group, ..)) => notice.group.clone_from(&group.name),
+                None => notice.withdraw(),
+            }
+            ending.is_some()
+        });
+        for (group, opening, left) in &endings {
+            if *left <= NOTICE && notices.iter().all(|notice| notice.opening != opening.id) {
+                notices.push(Notice::new(group, opening));
+            }
+            for notice in &mut notices {
+                if notice.opening == opening.id {
+                    notice.show_if_due(opening, messages);
+                }
+            }
+        }
+
+        // La prochaine annonce, ou la prochaine fin de ce qui est annoncé.
+        let next = endings
+            .iter()
+            .map(|(_, _, left)| if *left > NOTICE { left - NOTICE } else { *left })
+            .min();
+        let wait = next.filter(|next| !notices.is_empty() || *next <= SHORT_WAIT);
+        let Some(wait) = wait else {
+            wake_up_in(next);
+            // systemd ne voit pas les changements faits pendant qu'on tourne.
+            if watch.has_changed().map_err(|error| error.to_string())? {
+                continue;
+            }
+            return Ok(());
+        };
+        let retries = notices.iter().any(|n| matches!(n.popup, Popup::Due(_)));
+        let wait = Duration::from_secs(wait);
+        let clicked = watch
+            .wait(if retries { wait.min(RETRY) } else { wait }, &mut notices)
+            .map_err(|error| error.to_string())?;
+        for request in clicked {
+            if let Err(explanation) = apply(request, messages) {
+                let shown = notify_send(messages.not_extended, &explanation).status();
+                if let Err(error) = shown {
+                    eprintln!("notify-send: {error}");
+                }
+            }
+        }
+    }
+}
+
+/// Les ouvertures dont la fin mérite d'être annoncée, et leur temps restant. Annoncer
+/// une ouverture tout de suite après l'avoir demandée ne servirait à rien.
+fn endings(status: &Status) -> Vec<(&Group, &Opening, u64)> {
+    status
+        .groups
+        .iter()
+        .flat_map(|group| group.openings.iter().map(move |opening| (group, opening)))
+        .filter(|(_, opening)| opening.seconds_given.is_some_and(|given| given > NOTICE))
+        .filter_map(|(group, opening)| Some((group, opening, opening.seconds_left?)))
+        .collect()
+}
+
+impl Notice {
+    fn new(group: &Group, opening: &Opening) -> Self {
+        Self {
+            opening: opening.id,
+            group: group.name.clone(),
+            scope: opening.scope.clone(),
+            popup: Popup::Due(Instant::now()),
+        }
+    }
+
+    fn show_if_due(&mut self, opening: &Opening, messages: &Messages) {
+        if !matches!(self.popup, Popup::Due(time) if time <= Instant::now()) {
+            return;
+        }
+        let details = describe_opening(opening, messages);
+        let child = notify_send(messages.ending_soon, &format!("{}: {details}", self.group))
+            // Affichée jusqu'à ce qu'on y réponde, ou qu'on la retire.
+            .args(["--expire-time=0", "--print-id"])
+            .arg(format!("--action={EXTEND}={}", messages.extend_button))
+            .stdout(Stdio::piped())
+            .spawn();
+        self.popup = match child {
+            Ok(child) => Popup::Shown(child, Vec::new()),
+            Err(error) => {
+                eprintln!("notify-send: {error}");
+                Popup::Closed
+            }
+        };
+    }
+
+    fn withdraw(&mut self) {
+        if let Popup::Shown(child, _) = &mut self.popup {
+            // `notify-send` ferme sa notification quand on l'interrompt.
+            let _ = kill_process(Pid::from_child(child), Signal::INT);
+            let _ = child.wait();
+        }
+        self.popup = Popup::Closed;
+    }
+
+    fn output(&self) -> Option<BorrowedFd<'_>> {
+        match &self.popup {
+            Popup::Shown(child, _) => child.stdout.as_ref().map(AsFd::as_fd),
+            _ => None,
+        }
+    }
+
+    /// Lit ce que `notify-send` vient d'écrire. Vrai si le bouton a été utilisé.
+    fn read_answer(&mut self) -> bool {
+        let Popup::Shown(child, output) = &mut self.popup else {
+            return false;
+        };
+        let mut chunk = [0; 64];
+        let stdout = child.stdout.as_mut().expect("stdout is piped");
+        let length = stdout.read(&mut chunk).unwrap_or(0);
+        output.extend(&chunk[..length]);
+        // D'abord le numéro de la notification, puis le bouton.
+        let text = String::from_utf8_lossy(output);
+        let clicked = text.lines().nth(1) == Some(EXTEND);
+        if length > 0 && !clicked {
+            return false;
+        }
+        let was_shown = !text.starts_with("0\n");
+        let _ = child.wait();
+        self.popup = if was_shown {
+            Popup::Closed
+        } else {
+            Popup::Due(Instant::now() + RETRY)
+        };
+        clicked
+    }
+
+    fn extension(&self) -> Request {
+        Request::Extend {
+            group: self.group.clone(),
+            scope: self.scope.clone(),
+            seconds: DEFAULT_EXTENSION,
+            opening: Some(self.opening),
+        }
+    }
+}
+
+fn notify_send(title: &str, body: &str) -> Command {
+    let mut command = Command::new("notify-send");
+    command.args(["--app-name=Loquet", title, &escape(body)]);
+    command
+}
+
+/// Le texte d'une notification peut contenir des balises, et `notify-send` y lit en
+/// plus des séquences comme `\n`.
+fn escape(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('\\', "\\\\")
+}
+
+/// Fait relancer ce programme par systemd plus tard, ou plus du tout. Un minuteur
+/// systemd ne compte la veille que s'il vise une heure : il faut donc refaire le
+/// calcul quand l'heure est réglée.
+fn wake_up_in(seconds: Option<u64>) {
+    // Il n'y en a pas forcément un.
+    let _ = Command::new("systemctl")
+        .args(["--user", "--quiet", "stop", &format!("{UNIT}.timer")])
+        .stderr(Stdio::null())
+        .status();
+    let Some(seconds) = seconds else {
+        return;
+    };
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    let armed = Command::new("systemd-run")
+        .args(["--user", "--quiet", "--on-clock-change"])
+        .arg(format!("--unit={UNIT}"))
+        .arg(format!("--on-calendar=@{}", now.as_secs() + seconds))
+        .arg("--timer-property=AccuracySec=1s")
+        .status();
+    match armed {
+        Ok(status) if status.success() => {}
+        other => eprintln!("systemd-run: {other:?}"),
+    }
+}
+
+/// De quoi attendre un changement des ouvertures, une réponse ou une échéance.
+struct Watch {
+    changes: OwnedFd,
+    /// Compte la veille, contrairement au délai de `poll`.
+    timer: OwnedFd,
+}
+
+impl Watch {
+    fn new() -> io::Result<Self> {
+        let changes =
+            inotify::init(inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK)?;
+        inotify::add_watch(
+            &changes,
+            Path::new(OPENINGS_CHANGED_PATH),
+            inotify::WatchFlags::CLOSE_WRITE,
+        )?;
+        let timer = timerfd_create(TimerfdClockId::Boottime, TimerfdFlags::CLOEXEC)?;
+        Ok(Self { changes, timer })
+    }
+
+    /// Oublie les changements déjà signalés.
+    fn forget(&self) -> io::Result<()> {
+        let mut events = [0; 4096];
+        loop {
+            match rustix::io::read(&self.changes, &mut events) {
+                Ok(_) => {}
+                Err(Errno::AGAIN) => return Ok(()),
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+
+    fn has_changed(&self) -> io::Result<bool> {
+        let mut changes = [PollFd::new(&self.changes, PollFlags::IN)];
+        let now = Timespec::default();
+        Ok(retry_on_intr(|| poll(&mut changes, Some(&now)))? > 0)
+    }
+
+    /// Les demandes faites entre-temps avec le bouton d'une notification.
+    fn wait(&self, longest: Duration, notices: &mut [Notice]) -> io::Result<Vec<Request>> {
+        let once = Itimerspec {
+            it_interval: Timespec::default(),
+            it_value: Timespec {
+                tv_sec: longest.as_secs() as i64,
+                tv_nsec: 0,
+            },
+        };
+        timerfd_settime(&self.timer, TimerfdTimerFlags::empty(), &once)?;
+
+        let popups: Vec<(usize, _)> = notices
+            .iter()
+            .enumerate()
+            .filter_map(|(index, notice)| Some((index, notice.output()?)))
+            .collect();
+        let mut waited: Vec<PollFd> = popups
+            .iter()
+            .map(|(_, output)| *output)
+            .chain([self.changes.as_fd(), self.timer.as_fd()])
+            .map(|fd| PollFd::from_borrowed_fd(fd, PollFlags::IN))
+            .collect();
+        retry_on_intr(|| poll(&mut waited, None))?;
+        let answered: Vec<usize> = popups
+            .iter()
+            .zip(&waited)
+            .filter(|(_, fd)| !fd.revents().is_empty())
+            .map(|((index, _), _)| *index)
+            .collect();
+        Ok(answered
+            .into_iter()
+            .filter_map(|index| {
+                let notice = &mut notices[index];
+                notice.read_answer().then(|| notice.extension())
+            })
+            .collect())
+    }
+}

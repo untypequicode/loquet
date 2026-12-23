@@ -59,6 +59,11 @@ pub struct Messages {
     /// `{}` : le temps restant.
     pub time_left: &'static str,
     pub day: &'static str,
+    pub not_open: &'static str,
+    pub no_end: &'static str,
+    pub ending_soon: &'static str,
+    pub extend_button: &'static str,
+    pub not_extended: &'static str,
 }
 
 const FRENCH: Messages = Messages {
@@ -67,6 +72,7 @@ Utilisation :
   loquet status [--json]                              Affiche les groupes et leur état
 
   loquet open <groupe> [--member <membre>] [<autorisation>] [--for <durée> | --until-reboot]
+  loquet extend <groupe> [--member <membre>] [<autorisation>] [--for <durée>]
   loquet close <groupe> [--member <membre>] [<autorisation>]
 
   loquet group add <groupe>                           Crée un groupe, éteint
@@ -84,6 +90,7 @@ Utilisation :
   loquet permission remove <groupe> [--member <membre>] in|out tcp|udp <port>
 
 <durée> : 30min, 2h, 1h30... 2 h par défaut. Un groupe permanent fermé se rouvre sans limite.
+          « extend » ajoute 30 min par défaut à une ouverture en cours.
 <autorisation> : une seule des autorisations, écrite comme dans « permission add ».
 <port> : un port (80) ou une plage (3000-3999).
 in : ce que les membres peuvent joindre sur ce PC. out : ce que ce PC peut joindre
@@ -145,6 +152,12 @@ Ferme-la en entier. Rien n'a changé.",
     until_reboot: "jusqu'au redémarrage",
     time_left: "encore {}",
     day: "j",
+    not_open: "Il n'y a rien à prolonger : cette ouverture n'est pas en cours. Elle a pu expirer, \
+être fermée, remplacée ou déjà prolongée. Rien n'a changé.",
+    no_end: "Cette ouverture dure déjà jusqu'au redémarrage.",
+    ending_soon: "Un accès va se fermer",
+    extend_button: "Prolonger de 30 min",
+    not_extended: "Accès non prolongé",
 };
 
 const ENGLISH: Messages = Messages {
@@ -153,6 +166,7 @@ Usage:
   loquet status [--json]                            Show the groups and their state
 
   loquet open <group> [--member <member>] [<permission>] [--for <duration> | --until-reboot]
+  loquet extend <group> [--member <member>] [<permission>] [--for <duration>]
   loquet close <group> [--member <member>] [<permission>]
 
   loquet group add <group>                          Create a group, turned off
@@ -170,6 +184,7 @@ Usage:
   loquet permission remove <group> [--member <member>] in|out tcp|udp <port>
 
 <duration>: 30min, 2h, 1h30... 2 h by default. A closed permanent group reopens with no limit.
+            \"extend\" adds 30 min by default to an opening in progress.
 <permission>: a single one of the permissions, written as in \"permission add\".
 <port>: one port (80) or a range (3000-3999).
 in: what members can reach on this PC. out: what this PC can reach on their devices.
@@ -231,6 +246,12 @@ Close that one entirely. Nothing changed.",
     until_reboot: "until reboot",
     time_left: "{} left",
     day: "d",
+    not_open: "There is nothing to extend: this opening is not in progress. It may have expired, \
+been closed, replaced or already extended. Nothing changed.",
+    no_end: "This opening already lasts until reboot.",
+    ending_soon: "An access is about to close",
+    extend_button: "Extend by 30 min",
+    not_extended: "Access not extended",
 };
 
 impl Messages {
@@ -273,6 +294,8 @@ impl Messages {
             Refusal::NoLink(name) => (self.no_link, name.clone()),
             Refusal::AlwaysOpen(name) => (self.always_open, name.clone()),
             Refusal::WiderOpening => (self.wider_opening, String::new()),
+            Refusal::NotOpen => (self.not_open, String::new()),
+            Refusal::NoEnd => (self.no_end, String::new()),
             Refusal::FilterFailed(error) => (self.filter_failed, error.clone()),
         };
         template.replace("{}", &detail)

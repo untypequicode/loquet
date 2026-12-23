@@ -41,6 +41,7 @@ in
     ./filter.nix
     ./groups.nix
     ./links.nix
+    ./notification.nix
   ];
 
   options.services.loquet = {
