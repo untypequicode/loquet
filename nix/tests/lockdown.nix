@@ -123,16 +123,22 @@ in
         t.assertFalse(any(group["active"] or group["openings"] for group in status["groups"]))
         return status["lockdown"]
 
-    def lift_on_tty(password):
-        """Lève la coupure dans la session de owner, sur une console sans bureau."""
+    def ask_on_tty(args, question):
+        """Tape la commande dans la session de owner, sur une console sans bureau."""
         pc.succeed("rm -f /tmp/output /tmp/code")
         pc.send_chars("clear\n")
         pc.wait_until_succeeds("! grep -qa assword /dev/vcs1")
-        pc.send_chars("LANG=fr_FR.UTF-8 loquet lockdown --lift 2>/tmp/output; echo $? >/tmp/code\n")
-        pc.wait_until_tty_matches("1", r"lever la coupure[\s\S]*(Password|Mot de passe) ?:")
+        pc.send_chars("LANG=fr_FR.UTF-8 loquet " + args + " 2>/tmp/output; echo $? >/tmp/code\n")
+        pc.wait_until_tty_matches("1", question + r"[\s\S]*(Password|Mot de passe) ?:")
+
+    def answer(password):
         pc.send_chars(f"{password}\n")
         pc.wait_until_succeeds("test -s /tmp/code", timeout=60)
         return int(pc.succeed("cat /tmp/code")), pc.succeed("cat /tmp/output")
+
+    def lift_on_tty(password):
+        ask_on_tty("lockdown --lift", "lever la coupure")
+        return answer(password)
 
     start_all()
     for machine in [server, alice, bob, neighbor, pc]:
@@ -145,6 +151,9 @@ in
         f"device add bob portable {BOB}",
         "permission add jeux in tcp 8080",
         "permission add jeux in tcp 3600",
+        "group add admin",
+        "member add admin bob",
+        "permission add admin in tcp 22",
         user="root",
     )
 
@@ -172,6 +181,8 @@ in
     with subtest("aucune ouverture n'est possible, et la commande dit pourquoi"):
         for args in ["open jeux", "open jeux --member bob in tcp 8080", "open friends"]:
             refused(args, "Coupure d'urgence en cours")
+        # Un accès sensible est refusé avant de demander le mot de passe.
+        refused("open admin", "Coupure d'urgence en cours")
         nothing_passes()
 
     with subtest("la coupure tient sans loquetd et quand le pare-feu est rechargé"):
@@ -244,6 +255,16 @@ in
         # Un pare-feu rechargé, ou un redémarrage, ne la remet pas.
         pc.succeed("systemctl reload nftables")
         alice.succeed(http(PC))
+
+    with subtest("couper l'emporte sur une ouverture qui attend son mot de passe"):
+        ask_on_tty("open admin", "ouvrir un accès sensible")
+        run("lockdown")
+        status, output = answer("secret")
+        t.assertEqual(status, 1, output)
+        t.assertIn("Coupure d'urgence en cours", output)
+        t.assertIs(is_locked_down(), True)
+        run("lockdown --lift", user="root")
+        t.assertIn("admin (éteint)\n", run("status"))
 
     with subtest("couper marche quand le lien est arrêté"):
         pc.succeed("systemctl stop loquet-link-wg-friends")
