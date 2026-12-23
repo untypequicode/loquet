@@ -1,7 +1,7 @@
 //! Le dessin. Seulement les couleurs du terminal : une couleur d'accent, et le rouge
 //! pour ce qui est coupé, sensible ou refusé. Chaque couleur double un mot ou un signe.
 
-use loquet::protocol::{Direction, Opening, Scope};
+use loquet::protocol::{Access, CatalogEntry, Direction, Opening, Origin, Scope};
 use ratatui::{
     Frame,
     buffer::Buffer,
@@ -12,8 +12,9 @@ use ratatui::{
 };
 
 use super::{
-    app::{App, Field, Modal, OpenForm, Purpose, Time},
+    app::{App, Field, Menu, Modal, OpenForm, Page, Purpose, Time},
     board::{Entry, State, reach_name, scope_name, target_name},
+    form::{Form, Input, Kind},
     text::fill,
 };
 
@@ -174,7 +175,21 @@ fn list(frame: &mut Frame, app: &App, area: Rect) {
         push_right(&mut line, right.into(), width - 3);
         lines.push(row(line, index == app.entry, !app.in_detail, width));
     }
-    scroll(frame, area, lines, app.entry + 1);
+    let mut selected = app.entry + 1;
+    if usize::from(area.height) > lines.len() + 2 {
+        lines.push(Line::default());
+        selected += usize::from(app.current().is_none());
+    }
+    for (index, name, count) in [
+        (0, texts.services_page, app.board.services.len()),
+        (1, texts.links_page, app.board.links.len()),
+    ] {
+        let mut line = Line::from(name);
+        push_right(&mut line, count.to_string().into(), width - 3);
+        let is_chosen = app.entry == app.board.entries.len() + index;
+        lines.push(row(line, is_chosen, !app.in_detail, width));
+    }
+    scroll(frame, area, lines, selected);
 }
 
 /// Le temps de l'ouverture du groupe entier, sinon de la première à se terminer.
@@ -193,6 +208,7 @@ fn soonest(app: &App, entry: &Entry) -> String {
 
 fn detail(frame: &mut Frame, app: &App, area: Rect) {
     let Some(entry) = app.current() else {
+        catalog(frame, app, area);
         return;
     };
     let (texts, messages) = (app.texts(), app.messages);
@@ -266,6 +282,78 @@ fn detail(frame: &mut Frame, app: &App, area: Rect) {
         lines.extend(more);
         scroll(frame, rest, lines, selected);
     }
+}
+
+/// Les services ou les liens.
+fn catalog(frame: &mut Frame, app: &App, area: Rect) {
+    let (texts, messages) = (app.texts(), app.messages);
+    let width = area.width as usize;
+    let origin = |origin: Origin| match origin {
+        Origin::Owner => texts.from_owner,
+        Origin::Nixos => texts.from_nixos,
+        Origin::Builtin => texts.from_loquet,
+    };
+    let mut lines = Vec::new();
+    let (title, note, none) = if app.page() == Page::Services {
+        let services = &app.board.services;
+        let names = services.iter().map(|entry| entry.service.name.as_str());
+        let names = column(names, 14, width / 3);
+        for CatalogEntry {
+            service,
+            origin: from,
+        } in services
+        {
+            let from = origin(*from);
+            let warning = if service.sensitive {
+                texts.sensitive
+            } else {
+                ""
+            };
+            let end = text_width(from) + 2 + text_width(texts.sensitive);
+            let room = width.saturating_sub(5 + names + end);
+            let ports = crate::describe_ranges(&service.tcp, &service.udp).join(", ");
+            let mut line = Line::from(vec![
+                pad(&service.name, names).into(),
+                clip(&ports, room).dim(),
+            ]);
+            push_right(
+                &mut line,
+                warning.fg(ALERT),
+                width.saturating_sub(5 + text_width(from)),
+            );
+            push_right(&mut line, from.dim(), width - 3);
+            lines.push(line);
+        }
+        (texts.services, texts.services_note, messages.nothing)
+    } else {
+        let links = &app.board.links;
+        let names = column(links.iter().map(|link| link.name.as_str()), 14, width / 3);
+        for link in links {
+            let from = if link.in_nixos {
+                texts.from_nixos
+            } else {
+                texts.imported
+            };
+            let room = width.saturating_sub(6 + names + text_width(from));
+            let details = format!("{} · {}", crate::join(&link.addresses), link.endpoint);
+            let mut line = Line::from(vec![
+                pad(&link.name, names).into(),
+                clip(&details, room).dim(),
+            ]);
+            push_right(&mut line, from.dim(), width - 3);
+            lines.push(line);
+        }
+        (texts.links, texts.links_note, messages.no_links)
+    };
+    if lines.is_empty() {
+        lines.push(Line::from(none).dim());
+    }
+    let lines = lines.into_iter().enumerate();
+    let mut all = vec![section(title, note, width)];
+    all.extend(
+        lines.map(|(index, line)| row(line, app.in_detail && app.row == index, true, width)),
+    );
+    scroll(frame, area, all, app.row + 1);
 }
 
 fn member_lines(app: &App, entry: &Entry, width: usize) -> (Vec<Line<'static>>, usize) {
@@ -518,13 +606,26 @@ fn footer(app: &App, width: usize, short: bool) -> Vec<Line<'static>> {
         } else {
             texts.cut_short
         };
-        let keys = [
+        let manage = [
+            ("a", texts.add),
+            ("m", texts.modify),
+            ("s", texts.remove),
+            ("t", texts.test),
+        ];
+        let mut keys = vec![
             ("o", texts.open),
             ("f", texts.close),
             ("!", cut),
             ("?", texts.help),
         ];
-        return vec![hints(&keys, "  ")];
+        // L'aide les donne aussi.
+        keys.splice(2..2, manage);
+        let mut line = hints(&keys, "  ");
+        if line.width() > width {
+            keys.drain(2..6);
+            line = hints(&keys, "  ");
+        }
+        return vec![line];
     }
     let scope = app.target();
     let entry = app.current().filter(|entry| !entry.is_own);
@@ -539,10 +640,7 @@ fn footer(app: &App, width: usize, short: bool) -> Vec<Line<'static>> {
         } else {
             texts.open
         };
-        fill(
-            texts.open_target,
-            &[verb, &clip(&target, width.min(80) / 2)],
-        )
+        fill(texts.open_target, &[verb, &clip(&target, 24)])
     });
     let mut first = Vec::new();
     if let Some(open) = &open
@@ -550,6 +648,12 @@ fn footer(app: &App, width: usize, short: bool) -> Vec<Line<'static>> {
     {
         first = vec![("o", open.as_str()), ("f", texts.close)];
     }
+    first.extend([
+        ("a", texts.add),
+        ("m", texts.modify),
+        ("s", texts.remove),
+        ("t", texts.test),
+    ]);
     let movement = if app.in_detail {
         [("↑↓", texts.choose), ("←", texts.to_groups)]
     } else {
@@ -557,13 +661,22 @@ fn footer(app: &App, width: usize, short: bool) -> Vec<Line<'static>> {
     };
     let cut = if locked { texts.lift } else { texts.cut_all };
     let mut second = vec![("!", cut), ("?", texts.help), ("q", texts.quit)];
-    if width >= 100 {
-        first.extend(movement);
-        first.append(&mut second);
-        return vec![hints(&first, "   ")];
-    }
     second.splice(0..0, movement.into_iter().filter(|_| width >= 70));
-    vec![hints(&first, "   "), hints(&second, "   ")]
+    let mut lines = wrap_hints(&first, width);
+    lines.extend(wrap_hints(&second, width));
+    lines
+}
+
+fn wrap_hints(keys: &[(&str, &str)], width: usize) -> Vec<Line<'static>> {
+    let mut lines = Vec::new();
+    let mut start = 0;
+    for end in 1..=keys.len() {
+        if end == keys.len() || hints(&keys[start..=end], "   ").width() > width {
+            lines.push(hints(&keys[start..end], "   "));
+            start = end;
+        }
+    }
+    lines
 }
 
 fn hints(keys: &[(&str, &str)], gap: &'static str) -> Line<'static> {
@@ -613,15 +726,45 @@ fn dialog(frame: &mut Frame, app: &App, modal: &Modal) {
             let mut lines = plain(texts.cut_question);
             lines.push(Line::default());
             lines.extend(plain(texts.cut_consequences));
-            (
-                texts.cut_title.to_owned(),
-                lines,
-                vec![
-                    (texts.key_enter, texts.cut_everything),
-                    (texts.key_escape, texts.cancel),
-                ],
-            )
+            let mut keys = vec![
+                (texts.key_enter, texts.cut_everything),
+                (texts.key_escape, texts.cancel),
+            ];
+            if app.takes_text() {
+                keys.push(("Tab", texts.write_bang));
+            }
+            (texts.cut_title.to_owned(), lines, keys)
         }
+        Modal::Menu(menu) => (
+            menu.title.clone(),
+            menu_lines(menu, texts.sensitive, inner, screen.height as usize - 4),
+            vec![
+                (texts.key_enter, texts.choose_this),
+                ("↑↓", texts.change),
+                (texts.key_escape, texts.cancel),
+            ],
+        ),
+        Modal::Form(form) => {
+            let mut keys = vec![(texts.key_enter, texts.validate)];
+            if form.fields.len() > 1 {
+                keys.push(("Tab", texts.next_field));
+            }
+            keys.push((texts.key_escape, texts.cancel));
+            (form.title.clone(), form_lines(app, form, inner), keys)
+        }
+        Modal::Confirm(confirm) => (
+            confirm.title.clone(),
+            confirm.lines.iter().flat_map(|line| plain(line)).collect(),
+            vec![
+                (texts.key_enter, confirm.verb),
+                (texts.key_escape, texts.cancel),
+            ],
+        ),
+        Modal::Message { title, lines } => (
+            title.clone(),
+            lines.iter().flat_map(|line| plain(line)).collect(),
+            vec![(texts.key_enter, texts.understood)],
+        ),
         Modal::Help => {
             let mut lines: Vec<Line> = texts
                 .help_keys
@@ -663,6 +806,7 @@ fn dialog(frame: &mut Frame, app: &App, modal: &Modal) {
     if lines.len() > room {
         let kept = room - keys.len().div_ceil(per_line);
         lines.drain(kept..kept + lines.len() - room);
+        lines[kept - 1] = Line::from("…");
     }
     let height = lines.len() as u16 + 2;
     let area = Rect {
@@ -675,11 +819,148 @@ fn dialog(frame: &mut Frame, app: &App, modal: &Modal) {
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(if is_alert { ALERT } else { ACCENT })
-        .title(Line::from(format!(" {title} ")).bold());
+        .title(Line::from(format!(" {} ", clip(&title, inner))).bold());
     let content = inset(block.inner(area));
     frame.render_widget(Clear, area);
     frame.render_widget(block, area);
     frame.render_widget(Paragraph::new(lines), content);
+}
+
+fn menu_lines(
+    menu: &Menu,
+    sensitive: &'static str,
+    width: usize,
+    height: usize,
+) -> Vec<Line<'static>> {
+    let mut lines: Vec<Line> = menu
+        .notes
+        .iter()
+        .flat_map(|note| wrap(note, width))
+        .map(Line::from)
+        .collect();
+    if !lines.is_empty() {
+        lines.push(Line::default());
+    }
+    // Un long catalogue défile autour du choix.
+    let room = height.saturating_sub(lines.len()).max(1);
+    let first = (menu.at + 1).saturating_sub(room);
+    let labels = column(
+        menu.items.iter().map(|item| item.label.as_str()),
+        14,
+        width / 2,
+    );
+    let items = menu.items.iter().enumerate().skip(first).take(room);
+    lines.extend(items.map(|(index, item)| {
+        let mut line = if item.detail.is_empty() {
+            Line::from(clip(&item.label, width - 2))
+        } else {
+            let end = if item.is_sensitive {
+                text_width(sensitive) + 1
+            } else {
+                0
+            };
+            Line::from(vec![
+                pad(&item.label, labels).into(),
+                clip(&item.detail, width.saturating_sub(2 + labels + end)).dim(),
+            ])
+        };
+        if item.is_sensitive {
+            push_right(&mut line, sensitive.fg(ALERT), width - 2);
+        }
+        row(line, index == menu.at, true, width)
+    }));
+    lines
+}
+
+fn form_lines(app: &App, form: &Form, width: usize) -> Vec<Line<'static>> {
+    let texts = app.texts();
+    let labels = column(form.fields.iter().map(|field| field.label), 8, 16);
+    let room = width.saturating_sub(2 + labels);
+    let mut lines = Vec::new();
+    for (index, field) in form.fields.iter().enumerate() {
+        let is_active = index == form.at;
+        let mark = if is_active { "▸ " } else { "  " };
+        let mut label = Span::from(pad(field.label, labels));
+        if is_active {
+            label = label.bold();
+        }
+        let mut spans = vec![mark.fg(ACCENT).bold(), label];
+        match &field.input {
+            Input::Choice { options, at } => {
+                let text = clip(&options[*at], room.saturating_sub(4));
+                spans.extend(["‹ ".fg(ACCENT), text.into(), " ›".fg(ACCENT)]);
+            }
+            Input::Text(line) => {
+                let (before, after) = line.parts();
+                if is_active {
+                    // La fin du texte reste visible pendant qu'on l'écrit.
+                    let mut shown = before;
+                    while text_width(shown) + 1 > room {
+                        let mut letters = shown.chars();
+                        letters.next();
+                        shown = letters.as_str();
+                    }
+                    let mut after = after.chars();
+                    let under = after.next().map_or(" ".to_owned(), String::from);
+                    let left = room.saturating_sub(text_width(shown) + text_width(&under));
+                    spans.push(shown.to_owned().into());
+                    spans.push(under.reversed());
+                    if before.is_empty() && line.parts().1.is_empty() {
+                        spans.push(format!(" {}", clip(field.hint, left.saturating_sub(1))).dim());
+                    } else if left > 0 {
+                        spans.push(clip(after.as_str(), left).into());
+                    }
+                } else if before.is_empty() && after.is_empty() {
+                    spans.push(clip(field.hint, room).dim());
+                } else {
+                    spans.push(clip(&format!("{before}{after}"), room).into());
+                }
+            }
+        }
+        lines.push(Line::from(spans));
+    }
+
+    let mut notes = form.notes.clone();
+    if let Kind::Permission { group, .. } = &form.kind
+        && !form.fields.is_empty()
+        && form.direction() == Direction::Outgoing
+        && form.only_member().is_none()
+        && let Some(entry) = app.entry_named(group)
+        && entry.group.outgoing == Access::All
+    {
+        notes.push(texts.first_outgoing.to_owned());
+    }
+    let preview = form.preview.as_ref();
+    if preview.is_some_and(|preview| preview.password) {
+        notes.push(texts.password_will_be_asked.to_owned());
+    }
+    let mut paragraph = |text: &str, style: Style| {
+        let wrapped = wrap(text, width).into_iter();
+        lines.extend(wrapped.map(|line| Line::from(line).style(style)));
+    };
+    paragraph("", Style::new());
+    // Le plus important d'abord : une petite fenêtre coupe la fin.
+    if let Some(error) = &form.error {
+        paragraph(&format!("✗ {error}"), Style::from(ALERT).bold());
+    }
+    if let Some(preview) = preview
+        && !preview.sensitive.is_empty()
+    {
+        let names = preview.sensitive.join(", ");
+        paragraph(&fill(texts.sensitive_found, &[&names]), ALERT.into());
+    }
+    for note in &notes {
+        paragraph(note, Style::new());
+    }
+    if form.takes_text() {
+        let hint = if app.board.lockdown {
+            texts.bang_hint_locked
+        } else {
+            texts.bang_hint
+        };
+        paragraph(hint, Style::new().dim());
+    }
+    lines
 }
 
 fn open_form(app: &App, entry: &Entry, form: &OpenForm, width: usize) -> Vec<Line<'static>> {
@@ -917,6 +1198,23 @@ fn wrap(text: &str, width: usize) -> Vec<String> {
         .replace(" ?", "\u{a0}?");
     let mut lines = vec![String::new()];
     for word in text.split([' ', '\n']) {
+        // Un chemin peut être plus long qu'une ligne.
+        let mut word = word;
+        while text_width(word) > width.max(2) {
+            let mut end = 0;
+            for (at, letter) in word.char_indices() {
+                let next = at + letter.len_utf8();
+                if text_width(&word[..next]) > width.max(2) {
+                    break;
+                }
+                end = next;
+            }
+            if lines.last().is_some_and(String::is_empty) {
+                lines.pop();
+            }
+            lines.push(word[..end].to_owned());
+            word = &word[end..];
+        }
         let last = lines.last_mut().expect("there is always a last line");
         if last.is_empty() {
             last.push_str(word);

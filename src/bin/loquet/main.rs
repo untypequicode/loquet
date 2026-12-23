@@ -19,8 +19,8 @@ use std::{
 };
 
 use loquet::protocol::{
-    Access, Connection, Device, Direction, Group, Member, Opening, PortRange, Ports, Reach,
-    Request, Response, SOCKET_PATH, Service, Status, Target,
+    Access, CatalogEntry, Connection, Device, Direction, Group, LinkInfo, Member, Opening,
+    PortRange, Ports, Reach, Request, Response, SOCKET_PATH, Service, Status, Target,
 };
 
 use agent::Agent;
@@ -48,7 +48,10 @@ fn main() -> ExitCode {
             }
         }),
         Ok(Command::Check { question, json }) => return check::run(question, json, messages),
-        Ok(Command::Services) => fetch_services(messages),
+        Ok(Command::Services) => {
+            fetch_services(messages).map(|catalog| describe_catalog(&catalog, messages))
+        }
+        Ok(Command::Links) => fetch_links(messages).map(|links| describe_links(&links, messages)),
         Ok(Command::ExportNix { group }) => export_nix(group, messages),
         Ok(Command::Change(change)) => apply(Request::Change(change), messages),
         Ok(Command::Open {
@@ -146,13 +149,24 @@ fn fetch_status(messages: &Messages) -> Result<Status, String> {
     }
 }
 
-fn fetch_services(messages: &Messages) -> Result<String, String> {
-    let Response::Services(services) = ask(&Request::Services, messages)? else {
-        return Err(messages.version_mismatch.to_owned());
-    };
+fn fetch_services(messages: &Messages) -> Result<Vec<CatalogEntry>, String> {
+    match ask(&Request::Services, messages)? {
+        Response::Services(services) => Ok(services),
+        _ => Err(messages.version_mismatch.to_owned()),
+    }
+}
+
+fn fetch_links(messages: &Messages) -> Result<Vec<LinkInfo>, String> {
+    match ask(&Request::Links, messages)? {
+        Response::Links(links) => Ok(links),
+        _ => Err(messages.version_mismatch.to_owned()),
+    }
+}
+
+fn describe_catalog(services: &[CatalogEntry], messages: &Messages) -> String {
     let lines: Vec<String> = services
         .iter()
-        .map(|service| {
+        .map(|CatalogEntry { service, .. }| {
             let mut line = describe_service(service);
             if service.sensitive {
                 line += &format!(", {}", messages.sensitive);
@@ -160,7 +174,30 @@ fn fetch_services(messages: &Messages) -> Result<String, String> {
             line
         })
         .collect();
-    Ok(lines.join("\n"))
+    lines.join("\n")
+}
+
+/// `lq-freebox (10.90.0.2, box.example:51820)`
+fn describe_links(links: &[LinkInfo], messages: &Messages) -> String {
+    if links.is_empty() {
+        return messages.no_links.to_owned();
+    }
+    let lines: Vec<String> = links
+        .iter()
+        .map(|link| {
+            let mut line = format!(
+                "{} ({}, {})",
+                link.name,
+                join(&link.addresses),
+                link.endpoint
+            );
+            if link.in_nixos {
+                line += ", NixOS";
+            }
+            line
+        })
+        .collect();
+    lines.join("\n")
 }
 
 /// Le code Nix du groupe. Les alertes y sont, et aussi sur la sortie d'erreur, au cas
