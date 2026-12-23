@@ -46,7 +46,7 @@ use loquet::{
     check::Question,
     protocol::{
         Change, Connection, Direction, Group, Lasting, OPENINGS_CHANGED_PATH, Refusal,
-        RemovedMember, Request, Response, SOCKET_PATH, Scope, Status,
+        RemovedMember, Request, Response, SOCKET_PATH, Scope, SensitivePermission, Status,
     },
     wireguard::{WireguardConfig, link_name},
 };
@@ -60,6 +60,7 @@ use approval::{Approval, Snapshot};
 use declared::Declared;
 use network::Network;
 use openings::{Openings, find, is_declared_twice, now};
+use polkit::Answer;
 use serde::Deserialize;
 use services::Catalog;
 use store::Store;
@@ -335,8 +336,13 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
         Ok(Request::Check(question)) => service.check(&question),
         Ok(Request::Close { group, scope }) => service.close(&group, &scope),
         Ok(Request::Lockdown) => service.lockdown(),
-        Ok(Request::Refresh) => service.update(|_| Ok(Vec::new())),
         Ok(Request::Export { group }) => service.export(&group),
+        Ok(Request::Refresh) => {
+            let response = service.update(|_| Ok(Vec::new()));
+            // Le réseau a pu changer, et avec lui les conflits d'adresses.
+            signal_change();
+            response
+        }
         Ok(Request::ReadyForPassword) => Response::BadRequest,
         Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
         Err(error) => return Err(error),
@@ -366,8 +372,9 @@ fn ask_password(
             client.restart_timeout(READY_TIMEOUT);
             let response = match client.receive()? {
                 Request::ReadyForPassword => match caller.may(needed.action(), client.stream()) {
-                    Ok(true) => service.request_approved(&request, &needed),
-                    Ok(false) => Response::Refused(Refusal::NotAuthorized),
+                    Ok(Answer::Approved) => service.request_approved(&request, &needed),
+                    Ok(Answer::Refused) => Response::Refused(Refusal::NotAuthorized),
+                    Ok(Answer::NoAgent) => Response::Refused(Refusal::NoAgent),
                     Err(error) => {
                         eprintln!("pkcheck: {error}");
                         Response::Refused(Refusal::NotAuthorized)
@@ -426,6 +433,7 @@ impl Service {
         for group in &mut groups {
             group.openings = openings.describe(group, now);
             group.sensitive = catalog.sensitive_names(&incoming_ports(group, &Scope::default()));
+            group.sensitive_permissions = sensitive_permissions(group, &catalog);
             group.active =
                 !locked && (!openings.is_restricted_now(group) || !group.openings.is_empty());
         }
@@ -706,7 +714,7 @@ impl Service {
         if let Err(error) = self.enforce(&state) {
             eprintln!("cannot forget the openings: {error}");
         }
-        signal_openings();
+        signal_change();
         match (cut, saved) {
             (Err(error), _) => {
                 eprintln!("cannot apply the lockdown: {error}");
@@ -764,8 +772,8 @@ impl Service {
             }
             return Response::Refused(refusal);
         }
-        if changed.openings != state.openings {
-            signal_openings();
+        if must_save || changed.openings != state.openings || changed.locked != state.locked {
+            signal_change();
         }
         *state = changed;
         Response::Changed {
@@ -795,9 +803,20 @@ impl Service {
     }
 }
 
-/// Fait relire les ouvertures par `loquet notify`. Personne n'est peut-être là pour
+fn sensitive_permissions(group: &Group, catalog: &Catalog) -> Vec<SensitivePermission> {
+    let permissions = group.permissions().into_iter();
+    permissions
+        .map(|scope| SensitivePermission {
+            services: catalog.sensitive_names(&incoming_ports(group, &scope)),
+            scope,
+        })
+        .filter(|permission| !permission.services.is_empty())
+        .collect()
+}
+
+/// Fait relire l'état par l'interface et `loquet notify`. Personne n'est peut-être là pour
 /// l'entendre : un échec n'annule rien.
-fn signal_openings() {
+fn signal_change() {
     if let Err(error) = File::options().write(true).open(OPENINGS_CHANGED_PATH) {
         eprintln!("{OPENINGS_CHANGED_PATH}: {error}");
     }
