@@ -11,7 +11,7 @@ use std::{
 };
 
 use lexopt::prelude::*;
-use loquet::protocol::{Connection, Request, Response, SOCKET_PATH, Status};
+use loquet::protocol::{Access, Connection, Group, Member, Request, Response, SOCKET_PATH, Status};
 
 use messages::Messages;
 
@@ -126,10 +126,62 @@ fn describe(status: &Status, messages: &Messages) -> String {
     if status.groups.is_empty() {
         return messages.no_groups.to_owned();
     }
-    let names: Vec<&str> = status
+    let groups: Vec<String> = status
         .groups
         .iter()
-        .map(|group| group.name.as_str())
+        .map(|group| describe_group(group, messages))
         .collect();
-    names.join("\n")
+    groups.join("\n\n")
+}
+
+fn describe_group(group: &Group, messages: &Messages) -> String {
+    let mut lines = vec![group.name.clone()];
+    if group.permanent {
+        lines[0] += &format!(" ({})", messages.permanent);
+    }
+
+    let members = group.members.iter().map(describe_member).collect();
+    for (title, details) in [
+        (messages.members, members),
+        (
+            messages.incoming,
+            describe_access(&group.incoming, messages),
+        ),
+        (
+            messages.outgoing,
+            describe_access(&group.outgoing, messages),
+        ),
+    ] {
+        lines.push(format!("  {title}"));
+        if details.is_empty() {
+            lines.push(format!("    {}", messages.nothing));
+        }
+        lines.extend(details.iter().map(|detail| format!("    {detail}")));
+    }
+    lines.join("\n")
+}
+
+fn describe_member(member: &Member) -> String {
+    let devices: Vec<String> = member
+        .devices
+        .iter()
+        .map(|device| format!("{} ({})", device.name, join(&device.addresses)))
+        .collect();
+    format!("{}: {}", member.name, devices.join(", "))
+}
+
+fn describe_access(access: &Access, messages: &Messages) -> Vec<String> {
+    match access {
+        Access::All => vec![messages.everything.to_owned()],
+        Access::Only(ports) => [("TCP", &ports.tcp), ("UDP", &ports.udp)]
+            .into_iter()
+            .filter(|(_, ranges)| !ranges.is_empty())
+            .map(|(protocol, ranges)| format!("{protocol} {}", join(ranges)))
+            .collect(),
+    }
+}
+
+fn join(items: &[impl ToString]) -> String {
+    let items: Vec<String> = items.iter().map(ToString::to_string).collect();
+    items.join(", ")
 }

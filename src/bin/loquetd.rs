@@ -3,16 +3,17 @@
 use std::{
     env,
     error::Error,
-    io,
+    fs, io,
     os::{
         fd::{FromRawFd, OwnedFd},
         unix::net::UnixListener,
     },
+    path::Path,
     process,
     time::Duration,
 };
 
-use loquet::protocol::{Connection, Request, Response, Status};
+use loquet::protocol::{Connection, Group, Request, Response, Status};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::retry_on_intr,
@@ -29,14 +30,27 @@ const IDLE_TIMEOUT: Timespec = Timespec {
 };
 
 fn main() -> Result<(), Box<dyn Error>> {
+    let groups_file = env::args_os()
+        .nth(1)
+        .ok_or("usage: loquetd <permanent groups file>")?;
+    let groups = permanent_groups(groups_file.as_ref())
+        .map_err(|error| format!("{}: {error}", groups_file.display()))?;
+    // La seule réponse possible pour l'instant : rien ne change pendant l'exécution.
+    let status_response = Response::Status(Status { groups });
+
     let listener = systemd_listener()?;
     while has_client(&listener)? {
         let (stream, _) = listener.accept()?;
-        if let Err(error) = answer(Connection::new(stream, CLIENT_TIMEOUT)) {
+        if let Err(error) = answer(Connection::new(stream, CLIENT_TIMEOUT), &status_response) {
             eprintln!("client: {error}");
         }
     }
     Ok(())
+}
+
+/// Les groupes déclarés dans NixOS, écrits par son module.
+fn permanent_groups(path: &Path) -> io::Result<Vec<Group>> {
+    Ok(serde_json::from_slice(&fs::read(path)?)?)
 }
 
 /// Attend un client. Faux si personne n'est venu avant [`IDLE_TIMEOUT`].
@@ -46,13 +60,14 @@ fn has_client(listener: &UnixListener) -> io::Result<bool> {
     Ok(ready > 0)
 }
 
-fn answer(mut client: Connection) -> io::Result<()> {
-    let response = match client.receive() {
-        Ok(Request::Status) => Response::Status(Status::default()),
-        Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
-        Err(error) => return Err(error),
-    };
-    client.send(&response)
+fn answer(mut client: Connection, status_response: &Response) -> io::Result<()> {
+    match client.receive() {
+        Ok(Request::Status) => client.send(status_response),
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
+            client.send(&Response::BadRequest)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 /// Le socket que systemd a ouvert pour nous (voir `sd_listen_fds(3)`).
