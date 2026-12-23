@@ -1,9 +1,39 @@
-{ config, lib, ... }:
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.services.loquet;
+
+  # Les groupes au format de `src/protocol.rs`.
+  groupsFile = pkgs.writeText "loquet-groups.json" (
+    builtins.toJSON (
+      lib.mapAttrsToList (name: group: {
+        inherit name;
+        permanent = true;
+        members = lib.mapAttrsToList (name: member: {
+          inherit name;
+          devices = lib.mapAttrsToList (name: device: {
+            inherit name;
+            inherit (device) addresses;
+          }) member.devices;
+        }) group.members;
+        incoming.only = group.incoming;
+        outgoing = if group.outgoing == null then "all" else { only = group.outgoing; };
+      }) cfg.groups
+    )
+  );
 in
 {
+  imports = [
+    ./filter.nix
+    ./groups.nix
+    ./links.nix
+  ];
+
   options.services.loquet = {
     enable = lib.mkEnableOption "Loquet, qui décide des accès par les liens privés";
 
@@ -38,7 +68,7 @@ in
     systemd.services.loquetd = {
       description = "Service de Loquet";
       serviceConfig = {
-        ExecStart = lib.getExe' cfg.package "loquetd";
+        ExecStart = "${lib.getExe' cfg.package "loquetd"} ${groupsFile}";
 
         # Le strict nécessaire. À élargir quand loquetd gérera le pare-feu.
         CapabilityBoundingSet = "";
