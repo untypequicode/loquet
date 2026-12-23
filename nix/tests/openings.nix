@@ -180,6 +180,7 @@ in
         run("open jeux --member bob in tcp 8080 --until-reboot")
         bob.succeed(http(PC, 8080))
         bob.fail(http(PC, 3500))
+        bob.fail(f"ping -c1 -W2 {PC}")
         pc.fail(http(BOB, 80))
         alice.fail(http(PC, 8080))
         t.assertIsNone(seconds_left("jeux"))
