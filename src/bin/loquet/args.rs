@@ -3,12 +3,25 @@
 use std::{ffi::OsString, net::IpAddr};
 
 use lexopt::prelude::*;
-use loquet::protocol::{Change, Direction, Permission, PortRange, Protocol, Target};
+use loquet::protocol::{
+    Change, Direction, Lasting, Permission, PortRange, Protocol, Reach, Scope, Target,
+};
 
 pub enum Command {
     Help,
-    Status { json: bool },
+    Status {
+        json: bool,
+    },
     Change(Change),
+    Open {
+        group: String,
+        scope: Scope,
+        lasting: Lasting,
+    },
+    Close {
+        group: String,
+        scope: Scope,
+    },
 }
 
 pub enum UsageError {
@@ -18,6 +31,7 @@ pub enum UsageError {
     UnexpectedArgument(String),
     InvalidAddress(String),
     InvalidPort(String),
+    InvalidDuration(String),
 }
 
 impl From<lexopt::Error> for UsageError {
@@ -38,13 +52,21 @@ pub fn parse() -> Result<Command, UsageError> {
     let mut words = Vec::new();
     let mut json = false;
     let mut member = None;
+    let mut lasting = None;
 
     let mut parser = lexopt::Parser::from_env();
     while let Some(argument) = parser.next()? {
+        let command = words.first().map(String::as_str);
         match argument {
             Short('h') | Long("help") => return Ok(Command::Help),
-            Long("json") if words.first().is_some_and(|word| word == "status") => json = true,
-            Long("member") if words.first().is_some_and(|word| word == "permission") => {
+            Long("json") if command == Some("status") => json = true,
+            Long("for") if command == Some("open") && lasting.is_none() => {
+                lasting = Some(Lasting::Seconds(duration(text(parser.value()?)?)?));
+            }
+            Long("until-reboot") if command == Some("open") && lasting.is_none() => {
+                lasting = Some(Lasting::UntilReboot);
+            }
+            Long("member") if matches!(command, Some("permission" | "open" | "close")) => {
                 member = Some(text(parser.value()?)?);
             }
             Value(value) => words.push(text(value)?),
@@ -58,6 +80,26 @@ pub fn parse() -> Result<Command, UsageError> {
         words.end()?;
         return Ok(Command::Status { json });
     }
+    if ["open", "close"].contains(&command.as_str()) {
+        let group = words.next()?;
+        let permission = if words.0.as_slice().is_empty() {
+            None
+        } else {
+            Some(words.reach()?)
+        };
+        words.end()?;
+        let scope = Scope { member, permission };
+        return Ok(if command == "open" {
+            let lasting = lasting.unwrap_or(Lasting::Default);
+            Command::Open {
+                group,
+                scope,
+                lasting,
+            }
+        } else {
+            Command::Close { group, scope }
+        });
+    }
     if !["group", "member", "device", "permission"].contains(&command.as_str()) {
         return Err(UsageError::UnknownCommand(command));
     }
@@ -70,6 +112,10 @@ pub fn parse() -> Result<Command, UsageError> {
         ("group", "rename") => Change::GroupRename {
             group: words.next()?,
             new_name: words.next()?,
+        },
+        ("group", "link") => Change::GroupLink {
+            group: words.next()?,
+            link: words.next()?,
         },
         ("group", "remove") => Change::GroupRemove {
             group: words.next()?,
@@ -140,6 +186,20 @@ impl Words {
     /// `<groupe> in|out tcp|udp <port>`, ou `<groupe> out all`.
     fn permission(&mut self, member: Option<String>) -> Result<Permission, UsageError> {
         let group = self.next()?;
+        let Reach { direction, target } = self.reach()?;
+        if target == Target::All && member.is_some() {
+            return Err(UsageError::UnexpectedArgument("all".to_owned()));
+        }
+        Ok(Permission {
+            group,
+            member,
+            direction,
+            target,
+        })
+    }
+
+    /// `in|out tcp|udp <port>`, ou `out all`.
+    fn reach(&mut self) -> Result<Reach, UsageError> {
         let direction = self.next()?;
         let direction = match direction.as_str() {
             "in" => Direction::Incoming,
@@ -148,7 +208,7 @@ impl Words {
         };
         let protocol = self.next()?;
         let protocol = match protocol.as_str() {
-            "all" if direction == Direction::Outgoing && member.is_none() => None,
+            "all" if direction == Direction::Outgoing => None,
             "tcp" => Some(Protocol::Tcp),
             "udp" => Some(Protocol::Udp),
             _ => return Err(UsageError::UnexpectedArgument(protocol)),
@@ -157,12 +217,44 @@ impl Words {
             Some(protocol) => Target::Ports(protocol, port_range(self.next()?)?),
             None => Target::All,
         };
-        Ok(Permission {
-            group,
-            member,
-            direction,
-            target,
-        })
+        Ok(Reach { direction, target })
+    }
+}
+
+/// `45s`, `30min`, `2h`, `1h30` ou `1j`, en secondes.
+fn duration(word: String) -> Result<u64, UsageError> {
+    const MAX: u64 = 365 * 24 * 3600;
+
+    let invalid = || UsageError::InvalidDuration(word.clone());
+    let (mut total, mut after_hours) = (0_u64, false);
+    let mut rest = word.as_str();
+    while !rest.is_empty() {
+        let digits = rest.find(|c: char| !c.is_ascii_digit());
+        let (number, after) = rest.split_at(digits.unwrap_or(rest.len()));
+        let letters = after.find(|c: char| c.is_ascii_digit());
+        let (unit, after) = after.split_at(letters.unwrap_or(after.len()));
+        let unit_seconds = match unit {
+            "s" => 1,
+            "m" | "min" => 60,
+            // `1h30`
+            "" if after_hours => 60,
+            "h" => 3600,
+            "d" | "j" => 24 * 3600,
+            _ => return Err(invalid()),
+        };
+        total = number
+            .parse::<u64>()
+            .ok()
+            .and_then(|number| number.checked_mul(unit_seconds))
+            .and_then(|seconds| seconds.checked_add(total))
+            .ok_or_else(invalid)?;
+        after_hours = unit == "h";
+        rest = after;
+    }
+    if (1..=MAX).contains(&total) {
+        Ok(total)
+    } else {
+        Err(invalid())
     }
 }
 

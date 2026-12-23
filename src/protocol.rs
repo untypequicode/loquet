@@ -23,6 +23,20 @@ const MAX_MESSAGE_BYTES: u64 = 1024 * 1024;
 pub enum Request {
     Status,
     Change(Change),
+    /// Ouvre un groupe, ou une partie, maintenant et pour une durée.
+    Open {
+        group: String,
+        scope: Scope,
+        lasting: Lasting,
+    },
+    /// Ferme les ouvertures comprises dans cette partie du groupe. Un groupe
+    /// permanent reste fermé jusqu'à sa réouverture ou au redémarrage.
+    Close {
+        group: String,
+        scope: Scope,
+    },
+    /// Remet le pare-feu et les liens en accord avec les ouvertures.
+    Refresh,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -53,6 +67,12 @@ pub struct Group {
     pub permanent: bool,
     /// Éteint, un groupe ne laisse rien passer.
     pub active: bool,
+    /// Le lien par lequel on joint les membres. Absent s'il n'est pas choisi alors
+    /// qu'il n'y en a pas exactement un.
+    pub link: Option<String>,
+    /// Les ouvertures en cours. Aucune pour un groupe permanent qui n'a pas été fermé.
+    #[serde(default)]
+    pub openings: Vec<Opening>,
     pub members: Vec<Member>,
     pub incoming: Access,
     pub outgoing: Access,
@@ -75,6 +95,40 @@ pub struct Device {
     pub addresses: Vec<IpAddr>,
 }
 
+/// La partie d'un groupe concernée par une ouverture ou une fermeture.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Scope {
+    /// Un seul membre, ou tous.
+    pub member: Option<String>,
+    /// Une seule autorisation, ou toutes.
+    pub permission: Option<Reach>,
+}
+
+/// Ce qu'une autorisation permet de joindre.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reach {
+    pub direction: Direction,
+    pub target: Target,
+}
+
+/// Jusqu'à quand ouvrir.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Lasting {
+    /// La durée habituelle, ou sans fin pour rouvrir un groupe permanent.
+    Default,
+    Seconds(u64),
+    UntilReboot,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Opening {
+    #[serde(flatten)]
+    pub scope: Scope,
+    /// Absent si l'ouverture dure jusqu'au redémarrage.
+    pub seconds_left: Option<u64>,
+}
+
 /// Un changement des groupes limités.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -85,6 +139,11 @@ pub enum Change {
     GroupRename {
         group: String,
         new_name: String,
+    },
+    /// Choisit le lien par lequel on joint les membres.
+    GroupLink {
+        group: String,
+        link: String,
     },
     GroupRemove {
         group: String,
@@ -130,7 +189,7 @@ pub enum Direction {
     Outgoing,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Target {
     /// Tout, ce qui n'existe que pour le sortant d'un groupe.
@@ -138,7 +197,7 @@ pub enum Target {
     Ports(Protocol, PortRange),
 }
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Protocol {
     Tcp,
@@ -176,6 +235,14 @@ pub enum Refusal {
     /// Trop de demandes attendent un mot de passe.
     Busy,
     SaveFailed(String),
+    UnknownLink(String),
+    /// Le groupe n'a pas de lien choisi, et il n'y en a pas exactement un.
+    NoLink(String),
+    /// Le groupe permanent n'a pas été fermé.
+    AlwaysOpen(String),
+    /// Ce qui est à fermer est ouvert avec davantage.
+    WiderOpening,
+    FilterFailed(String),
 }
 
 /// Ce que les autorisations laissent passer dans un sens.
@@ -191,6 +258,15 @@ pub enum Access {
 pub struct Ports {
     pub tcp: Vec<PortRange>,
     pub udp: Vec<PortRange>,
+}
+
+impl fmt::Display for Protocol {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Tcp => "TCP",
+            Self::Udp => "UDP",
+        })
+    }
 }
 
 /// Les deux bornes sont comprises. Un port seul est une plage d'un port.

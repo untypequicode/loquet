@@ -8,10 +8,18 @@
 let
   cfg = config.services.loquet;
 
-  # Les groupes au format de `src/protocol.rs`.
-  groupsFile = pkgs.writeText "loquet-groups.json" (
-    builtins.toJSON (
-      lib.mapAttrsToList (name: group: {
+  # Pour loquetd, avec les groupes au format de `src/protocol.rs`.
+  configFile = pkgs.writeText "loquet-config.json" (
+    builtins.toJSON {
+      links = lib.mapAttrs (_: link: {
+        inherit (link) addresses;
+        public_key = link.server.publicKey;
+      }) cfg.links;
+      chains = lib.mapAttrs (
+        name: _: "group_${builtins.substring 0 16 (builtins.hashString "sha256" name)}"
+      ) cfg.groups;
+      groups = lib.mapAttrsToList (name: group: {
+        inherit (group) link;
         inherit name;
         permanent = true;
         active = true;
@@ -24,8 +32,8 @@ let
         }) group.members;
         incoming.only = group.incoming;
         outgoing = if group.outgoing == null then "all" else { only = group.outgoing; };
-      }) cfg.groups
-    )
+      }) cfg.groups;
+    }
   );
 in
 {
@@ -41,6 +49,14 @@ in
     package = lib.mkOption {
       type = lib.types.package;
       description = "Le paquet Loquet à utiliser.";
+    };
+
+    configFile = lib.mkOption {
+      type = lib.types.package;
+      internal = true;
+      readOnly = true;
+      default = configFile;
+      description = "Ce que loquetd doit savoir de cette configuration.";
     };
 
     users = lib.mkOption {
@@ -71,20 +87,29 @@ in
 
     systemd.services.loquetd = {
       description = "Service de Loquet";
-      path = [ config.security.polkit.package ];
+      path = [
+        config.security.polkit.package
+        pkgs.iproute2
+        pkgs.nftables
+        pkgs.wireguard-tools
+      ];
       serviceConfig = {
-        ExecStart = "${lib.getExe' cfg.package "loquetd"} ${groupsFile} /var/lib/loquet/groups.json";
+        ExecStart = "${lib.getExe' cfg.package "loquetd"} ${configFile} /var/lib/loquet/groups.json";
         # Les groupes limités.
         StateDirectory = "loquet";
         StateDirectoryMode = "0700";
 
-        # Le strict nécessaire. À élargir quand loquetd gérera le pare-feu.
-        CapabilityBoundingSet = "";
+        # Les ouvertures : elles survivent à l'arrêt du service, pas au redémarrage.
+        RuntimeDirectory = "loquetd";
+        RuntimeDirectoryMode = "0700";
+        RuntimeDirectoryPreserve = true;
+
+        # Le strict nécessaire pour régler le pare-feu et les liens.
+        CapabilityBoundingSet = "CAP_NET_ADMIN";
         LockPersonality = true;
         MemoryDenyWriteExecute = true;
         NoNewPrivileges = true;
         PrivateDevices = true;
-        PrivateNetwork = true;
         PrivateTmp = true;
         ProtectClock = true;
         ProtectControlGroups = true;
@@ -94,7 +119,7 @@ in
         ProtectKernelModules = true;
         ProtectKernelTunables = true;
         ProtectSystem = "strict";
-        RestrictAddressFamilies = "AF_UNIX";
+        RestrictAddressFamilies = "AF_UNIX AF_NETLINK";
         RestrictNamespaces = true;
         RestrictRealtime = true;
         RestrictSUIDSGID = true;
@@ -102,6 +127,28 @@ in
         SystemCallFilter = [ "@system-service" ];
         UMask = "0077";
       };
+    };
+
+    # Une ouverture est mesurée depuis le démarrage, mais le noyau compare l'heure.
+    # On refait le calcul quand elle est réglée, et quand la configuration change.
+    systemd.services.loquet-refresh = {
+      description = "Mise à jour des ouvertures de Loquet";
+      after = [
+        "loquetd.socket"
+        "nftables.service"
+      ];
+      requires = [ "loquetd.socket" ];
+      wantedBy = [ "multi-user.target" ];
+      unitConfig.ConditionPathExists = "/run/loquetd/openings.json";
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${lib.getExe' cfg.package "loquetd"} refresh";
+      };
+    };
+    systemd.timers.loquet-refresh = {
+      description = "Heure réglée, à prendre en compte par Loquet";
+      wantedBy = [ "timers.target" ];
+      timerConfig.OnClockChange = true;
     };
   };
 }

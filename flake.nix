@@ -44,6 +44,7 @@
             inherit (lib) nixosSystem;
             loquetModule = self.nixosModules.loquet;
           };
+          openings = vmTest ./nix/tests/openings.nix;
           permanent-group = vmTest ./nix/tests/permanent-group.nix;
           restricted-group = vmTest ./nix/tests/restricted-group.nix;
           status = vmTest ./nix/tests/status.nix;
