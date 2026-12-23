@@ -83,6 +83,19 @@ pub struct Messages {
     pub wireguard_server: &'static str,
     pub dns_server: &'static str,
     pub unreadable_network: &'static str,
+    /// `{}` : le groupe.
+    pub declared_twice: &'static str,
+    pub also_in_nixos: &'static str,
+    pub export_header: &'static str,
+    pub export_declared_twice: &'static str,
+    /// `{}` : les services ou les adresses.
+    pub export_sensitive: &'static str,
+    pub export_unreachable: &'static str,
+    pub export_lost_services: &'static str,
+    /// `{}` : le lien.
+    pub export_link: &'static str,
+    pub export_private_key: &'static str,
+    pub to_fill: &'static str,
 }
 
 const FRENCH: Messages = Messages {
@@ -112,6 +125,8 @@ Utilisation :
   loquet service remove <service> [tcp|udp <port>...]
   loquet service mark <service>                       Le traite comme un accès sensible
   loquet service unmark <service>                     Demande le mot de passe
+
+  loquet export-nix <groupe>                          Écrit le code NixOS qui le rend permanent
 
 <durée> : 30min, 2h, 1h30... 2 h par défaut. Un groupe permanent fermé se rouvre sans limite.
 <autorisation> : une seule des autorisations, écrite comme dans « permission add ».
@@ -205,6 +220,28 @@ Quand l'accès est ouvert, le lien l'emporte pour cette seule adresse.",
     wireguard_server: "c'est l'adresse d'un serveur WireGuard, joint hors du lien",
     dns_server: "c'est l'adresse du serveur DNS du réseau local",
     unreadable_network: "Loquet n'a pas pu lire l'état du réseau de ce PC",
+    declared_twice: "La config NixOS déclare aussi un groupe « {} », qui resterait ouvert. \
+Supprime d'abord celui de Loquet avec « loquet group remove <groupe> », puis recommence. \
+Rien n'a changé.",
+    also_in_nixos: "Aussi déclaré dans la config NixOS, qui le garde actif. \
+Pour ne garder que celui de NixOS : « loquet group remove <groupe> ».",
+    export_header: "Groupe « {} » de Loquet. Importe ce fichier dans ta config NixOS et reconstruis \
+le système : le groupe devient permanent, actif dès le démarrage. Supprime ensuite celui de Loquet \
+avec « loquet group remove <groupe> ».",
+    export_declared_twice: "Attention, la config NixOS déclare déjà un groupe « {} ». S'il vient \
+de ce code, il ne reste qu'à supprimer celui de Loquet avec « loquet group remove <groupe> ». \
+Sinon, n'importe pas ce code sans renommer l'un des deux : leurs autorisations s'additionneraient.",
+    export_sensitive: "Attention, accès sensible : {}. Dans NixOS, il devient permanent : \
+ouvert dès le démarrage, sans mot de passe ni limite de durée.",
+    export_unreachable: "Adresses retirées, car ce PC n'a pas d'adresse de la même famille, \
+IPv4 ou IPv6, sur le lien : {}.",
+    export_lost_services: "Services retirés, car ils n'existent plus : {}.",
+    export_link: "Le lien « {} » n'est pas dans la config NixOS : remplis ce qui suit, \
+ou retire-le si tu le déclares ailleurs.",
+    export_private_key: "Loquet n'exporte jamais la clé privée. Mets-la dans un fichier secret, \
+hors du Nix store, et donne ici son chemin. Avec agenix, « age.secrets.{}.file = ./{}.age; » \
+crée celui-ci. S'il y a une clé partagée, fais de même avec server.presharedKeyFile.",
+    to_fill: "à remplir",
 };
 
 const ENGLISH: Messages = Messages {
@@ -234,6 +271,8 @@ Usage:
   loquet service remove <service> [tcp|udp <port>...]
   loquet service mark <service>                     Treat it as a sensitive access
   loquet service unmark <service>                   Asks for the password
+
+  loquet export-nix <group>                         Write the NixOS code that makes it permanent
 
 <duration>: 30min, 2h, 1h30... 2 h by default. A closed permanent group reopens with no limit.
 <permission>: a single one of the permissions, written as in \"permission add\".
@@ -327,6 +366,28 @@ While access is open, the link wins for this address only.",
     wireguard_server: "it is the address of a WireGuard server, reached outside the link",
     dns_server: "it is the address of the local network's DNS server",
     unreadable_network: "Loquet could not read the network state of this PC",
+    declared_twice: "The NixOS config also declares a group \"{}\", which would stay open. \
+First remove the one in Loquet with \"loquet group remove <group>\", then try again. \
+Nothing changed.",
+    also_in_nixos: "Also declared in the NixOS config, which keeps it active. \
+To keep only the one in NixOS: \"loquet group remove <group>\".",
+    export_header: "Group \"{}\" from Loquet. Import this file in your NixOS config and rebuild \
+the system: the group becomes permanent, active from boot. Then remove the one in Loquet \
+with \"loquet group remove <group>\".",
+    export_declared_twice: "Warning, the NixOS config already declares a group \"{}\". If it comes \
+from this code, just remove the one in Loquet with \"loquet group remove <group>\". \
+Otherwise, do not import this code without renaming one of them: their permissions would add up.",
+    export_sensitive: "Warning, sensitive access: {}. In NixOS it becomes permanent: \
+open from boot, with no password and no time limit.",
+    export_unreachable: "Addresses left out, because this PC has no address of the same family, \
+IPv4 or IPv6, on the link: {}.",
+    export_lost_services: "Services left out, because they no longer exist: {}.",
+    export_link: "The link \"{}\" is not in the NixOS config: fill in what follows, \
+or remove it if you declare it elsewhere.",
+    export_private_key: "Loquet never exports the private key. Put it in a secret file, \
+outside the Nix store, and give its path here. With agenix, \"age.secrets.{}.file = ./{}.age;\" \
+creates this one. If there is a preshared key, do the same with server.presharedKeyFile.",
+    to_fill: "to fill in",
 };
 
 impl Messages {
@@ -368,6 +429,7 @@ impl Messages {
             Refusal::UnknownLink(name) => (self.unknown_link, name.clone()),
             Refusal::NoLink(name) => (self.no_link, name.clone()),
             Refusal::AlwaysOpen(name) => (self.always_open, name.clone()),
+            Refusal::DeclaredTwice(name) => (self.declared_twice, name.clone()),
             Refusal::WiderOpening => (self.wider_opening, String::new()),
             Refusal::UnknownService(name) => {
                 (self.unknown_service, name.escape_debug().to_string())
