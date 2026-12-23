@@ -61,6 +61,7 @@ pub fn grants(config: &Config) -> Vec<Grant> {
             incoming: Access::All,
             outgoing: Access::All,
             ping: true,
+            stays_on_link: true,
             until: None,
         })
         .collect()
@@ -98,6 +99,8 @@ pub fn carried(config: &Config) -> Vec<Grant> {
                     },
                 )),
                 ping: false,
+                // Déjà chiffré, il peut continuer par un autre tunnel qui a la même adresse.
+                stays_on_link: false,
                 until: None,
             });
             if !needed.contains(&carrier.as_str()) {

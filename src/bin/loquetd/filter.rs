@@ -194,11 +194,16 @@ fn rules(config: &Config, grants: &[Grant], side: Side) -> String {
                     format!("oifname \"{name}\" {family} saddr {own} {family} daddr {devices}")
                 }
             } + &deadline;
+            let verdict = if grant.stays_on_link {
+                ACCEPT
+            } else {
+                "accept"
+            };
             for accepted in accept("original", "dport", requests)
                 .into_iter()
                 .chain(accept("reply", "sport", replies))
             {
-                _ = writeln!(text, "{matches} {accepted} {ACCEPT}");
+                _ = writeln!(text, "{matches} {accepted} {verdict}");
             }
             _ = writeln!(text, "{matches} jump icmp_errors");
             if grant.ping {
