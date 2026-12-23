@@ -58,7 +58,8 @@ in
       bindsTo = [ "nftables.service" ];
       after = [
         "nftables.service"
-        "network-pre.target"
+        # Pour la même raison que les liens de NixOS.
+        "network.target"
       ];
 
       # Le réseau ou le DNS du serveur peuvent manquer un moment.

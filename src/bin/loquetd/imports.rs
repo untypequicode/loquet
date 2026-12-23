@@ -13,10 +13,11 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use loquet::wireguard::{Key, LINK_PREFIX, Mtu, WireguardConfig};
+use loquet::wireguard::{Endpoint, Key, LINK_PREFIX, Mtu, WireguardConfig};
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    Link,
     links::{self, run},
     openings::now,
     store::{Store, replace_durably},
@@ -29,8 +30,9 @@ const CREDENTIAL: &str = "wireguard";
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Imported {
     /// Les adresses de ce PC.
-    pub addresses: Vec<IpAddr>,
-    pub server_key: Key,
+    addresses: Vec<IpAddr>,
+    server_key: Key,
+    endpoint: Endpoint,
     mtu: Option<Mtu>,
 }
 
@@ -41,7 +43,18 @@ impl From<&WireguardConfig> for Imported {
         Self {
             addresses: config.addresses.clone(),
             server_key: config.server_key.clone(),
+            endpoint: config.endpoint.clone(),
             mtu: config.mtu,
+        }
+    }
+}
+
+impl From<&Imported> for Link {
+    fn from(link: &Imported) -> Self {
+        Self {
+            addresses: link.addresses.clone(),
+            public_key: link.server_key.to_string(),
+            endpoint: link.endpoint.to_string(),
         }
     }
 }

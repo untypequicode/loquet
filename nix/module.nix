@@ -14,6 +14,7 @@ let
       links = lib.mapAttrs (_: link: {
         inherit (link) addresses;
         public_key = link.server.publicKey;
+        inherit (link.server) endpoint;
       }) cfg.links;
       chains = lib.mapAttrs (
         name: _: "group_${builtins.substring 0 16 (builtins.hashString "sha256" name)}"
@@ -42,6 +43,7 @@ in
     ./groups.nix
     ./imports.nix
     ./links.nix
+    ./network.nix
   ];
 
   options.services.loquet = {
