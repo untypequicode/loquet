@@ -91,6 +91,10 @@ let
         n'en a qu'un.
       '';
     };
+
+    # Les autorisations de ce seul membre, ajoutées à celles du groupe.
+    incoming = permissions;
+    outgoing = permissions;
   };
 
   group =
