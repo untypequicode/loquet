@@ -18,7 +18,12 @@ let
   ports = lib.genAttrs [ "tcp" "udp" ] (
     protocol:
     lib.mkOption {
-      type = lib.types.listOf (lib.types.either lib.types.port portRange);
+      type = lib.types.listOf (
+        lib.types.coercedTo lib.types.port (port: {
+          from = port;
+          to = port;
+        }) portRange
+      );
       default = [ ];
       example = [
         443
@@ -90,9 +95,29 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    assertions = lib.mapAttrsToList (name: group: {
-      assertion = cfg.links ? ${group.link};
-      message = "services.loquet.groups.${name}.link : le lien « ${group.link} » n'existe pas dans services.loquet.links.";
-    }) cfg.groups;
+    assertions = lib.concatLists (
+      lib.mapAttrsToList (
+        name: group:
+        let
+          ownAddresses = cfg.links.${group.link}.addresses or [ ];
+          unreachable = builtins.filter (
+            member: !lib.any (own: address.isIPv6 own == address.isIPv6 member) ownAddresses
+          ) group.addresses;
+        in
+        [
+          {
+            assertion = cfg.links ? ${group.link};
+            message = "services.loquet.groups.${name}.link : le lien « ${group.link} » n'existe pas dans services.loquet.links.";
+          }
+          {
+            assertion = !(cfg.links ? ${group.link}) || unreachable == [ ];
+            message = ''
+              services.loquet.groups.${name} : ${lib.concatStringsSep ", " unreachable} est injoignable par le lien
+              « ${group.link} ». Ce PC doit y avoir une adresse de la même famille, IPv4 ou IPv6.
+            '';
+          }
+        ]
+      ) cfg.groups
+    );
   };
 }
