@@ -179,7 +179,10 @@ in
         };
 
         specialisation = {
-          nftables-backend.configuration.virtualisation.docker.daemon.settings.firewall-backend = "nftables";
+          nftables-backend.configuration.virtualisation.docker = {
+            daemon.settings.firewall-backend = "nftables";
+            extraPackages = [ pkgs.nftables ];
+          };
           filter-forward.configuration.networking.firewall.filterForward = true;
         };
       };
@@ -220,17 +223,25 @@ in
         for port in [8081, 8082, 8083]:
             pc.wait_until_succeeds(http("localhost", port), timeout=120)
 
+    def all_fail(machine, *commands):
+        """À la fois, car chaque essai bloqué attend son délai."""
+        attempts = "".join(f"({command}) >/dev/null 2>&1 && echo 'joint : {name}' &\n"
+                           for name, command in enumerate(commands))
+        t.assertEqual(machine.succeed(attempts + "wait"), "", commands)
+
     def ports_are_filtered():
         for host in [PC, PC6]:
             for port in [8081, 8083]:
                 alice.wait_until_succeeds(http(host, port), timeout=60)
             alice.succeed(udp(host, 5005))
-            alice.fail(http(host, 8082))
-            alice.fail(udp(host, 5006))
-            bob.fail(http(host, 8081))
-        for host in PRIVATE:
-            alice.fail(http(host))
-            alice.fail(f"ping -c1 -W2 {host.strip('[]')}")
+        all_fail(
+            alice,
+            *[http(host, 8082) for host in [PC, PC6]],
+            *[udp(host, 5006) for host in [PC, PC6]],
+            *[http(host) for host in PRIVATE],
+            *[f"ping -c1 -W2 {host.strip('[]')}" for host in PRIVATE],
+        )
+        all_fail(bob, *[http(host, 8081) for host in [PC, PC6]])
 
     def containers_reach_internet():
         for container in ["web", "proxied"]:
@@ -254,10 +265,10 @@ in
         "docker network create --ipv6 --subnet ${containers} --subnet ${containers6}"
         " -o com.docker.network.bridge.gateway_mode_ipv4=nat-unprotected"
         " -o com.docker.network.bridge.gateway_mode_ipv6=nat-unprotected open",
-        "docker run -d --restart always --name web --network open --ip 172.30.0.10 --ip6 fd91::10"
+        "docker run -d --init --restart always --name web --network open --ip 172.30.0.10 --ip6 fd91::10"
         " -p 8081:80 -p 8082:80 -p 3601:3600 -p 5005:5000/udp -p 5006:5000/udp web:test",
         # Ce réseau n'a pas d'IPv6 : Docker la relaie par un programme de ce PC.
-        "docker run -d --restart always --name proxied -p 8083:80 web:test",
+        "docker run -d --init --restart always --name proxied -p 8083:80 web:test",
     )
     wait_for_docker()
     for host in PRIVATE:

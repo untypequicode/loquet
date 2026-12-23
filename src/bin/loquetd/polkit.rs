@@ -9,8 +9,24 @@ use rustix::{
 
 use rustix::net::sockopt::socket_peercred;
 
-/// La même action que dans `polkit/`.
-const ADD_MEMBER: &str = "io.github.untypequicode.loquet.add-member";
+/// Ce que polkit annonce en demandant le mot de passe. Les mêmes actions que dans
+/// `polkit/`.
+#[derive(Clone, Copy)]
+pub enum Action {
+    AddMember,
+    OpenSensitive,
+    UnmarkSensitive,
+}
+
+impl Action {
+    fn id(self) -> &'static str {
+        match self {
+            Self::AddMember => "io.github.untypequicode.loquet.add-member",
+            Self::OpenSensitive => "io.github.untypequicode.loquet.open-sensitive",
+            Self::UnmarkSensitive => "io.github.untypequicode.loquet.unmark-sensitive",
+        }
+    }
+}
 
 /// Le programme au bout du socket, désigné d'une façon qu'un autre processus ne
 /// peut pas reprendre.
@@ -35,9 +51,9 @@ pub fn caller(stream: &UnixStream) -> io::Result<Caller> {
 impl Caller {
     /// Attend la réponse de la personne. Faux si elle refuse, se trompe, si
     /// personne ne peut lui poser la question, ou si `client` abandonne.
-    pub fn may_add_member(&self, client: &UnixStream) -> io::Result<bool> {
+    pub fn may(&self, action: Action, client: &UnixStream) -> io::Result<bool> {
         let mut check = Command::new("pkcheck")
-            .args(["--action-id", ADD_MEMBER, "--process", &self.0])
+            .args(["--action-id", action.id(), "--process", &self.0])
             .arg("--allow-user-interaction")
             .spawn()?;
         loop {
