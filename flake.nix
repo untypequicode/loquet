@@ -26,14 +26,28 @@
         default = loquet;
       };
 
-      checks = forAllSystems (pkgs: {
-        status = pkgs.testers.runNixOSTest (
-          import ./nix/tests/status.nix {
-            inherit lib;
+      checks = forAllSystems (
+        pkgs:
+        let
+          vmTest =
+            file:
+            pkgs.testers.runNixOSTest (
+              import file {
+                inherit lib;
+                loquetModule = self.nixosModules.loquet;
+              }
+            );
+        in
+        {
+          module = import ./nix/tests/module.nix {
+            inherit lib pkgs;
+            inherit (lib) nixosSystem;
             loquetModule = self.nixosModules.loquet;
-          }
-        );
-      });
+          };
+          permanent-group = vmTest ./nix/tests/permanent-group.nix;
+          status = vmTest ./nix/tests/status.nix;
+        }
+      );
 
       devShells = forAllSystems (pkgs: {
         default = pkgs.mkShell {
