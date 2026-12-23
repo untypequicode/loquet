@@ -10,6 +10,7 @@ mod imports;
 mod links;
 mod listening;
 mod lockdown;
+mod names;
 mod network;
 mod openings;
 mod own_devices;
@@ -45,7 +46,7 @@ use loquet::{
     check::Question,
     protocol::{
         Change, Connection, Direction, Group, Lasting, OPENINGS_CHANGED_PATH, Refusal,
-        RemovedMember, Request, Response, SOCKET_PATH, Scope, Status,
+        RemovedMember, Request, Response, SOCKET_PATH, Scope, SensitivePermission, Status,
     },
     wireguard::{WireguardConfig, link_name},
 };
@@ -59,6 +60,7 @@ use approval::{Approval, Snapshot};
 use declared::Declared;
 use network::Network;
 use openings::{Openings, find, is_declared_twice, now};
+use polkit::Answer;
 use serde::Deserialize;
 use services::Catalog;
 use store::Store;
@@ -88,6 +90,8 @@ struct ConfigFile {
     links: BTreeMap<String, Link>,
     chains: BTreeMap<String, String>,
     tailscale: bool,
+    hosts: PathBuf,
+    primaries: BTreeMap<String, String>,
     #[serde(flatten)]
     declared: Declared,
 }
@@ -102,6 +106,10 @@ struct Config {
     chains: BTreeMap<String, String>,
     /// Tailscale est là, et Mes PC avec lui.
     tailscale: bool,
+    /// Les hôtes déclarés dans NixOS, au format de `/etc/hosts`.
+    hosts: PathBuf,
+    /// Les appareils principaux choisis dans NixOS, par membre.
+    primaries: BTreeMap<String, String>,
     /// Les services de Loquet et de NixOS.
     services: Catalog,
 }
@@ -163,6 +171,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             );
             Ok(())
         }
+        [command, config_file, store_file] if command == "write-hosts" => {
+            names::write_at_boot(&read_config(config_file.as_ref())?, store_file.as_ref())
+        }
         [command, store_file, link] if command == "up" => {
             let link = link.to_str().ok_or("unknown link")?;
             imports::up(store_file.as_ref(), link)
@@ -172,6 +183,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "usage: loquetd <config> <restricted groups> | rules <config> | refresh \
                    | restore-own-devices | follow-own-devices \
                    | usable | network-changed <config> <restricted groups> \
+                  | write-hosts <config> <restricted groups> \
                   | up <restricted groups> <link> | boot <lockdown>"
                 .into(),
         ),
@@ -283,6 +295,8 @@ fn read_config(path: &Path) -> Result<Config, Box<dyn Error>> {
         groups,
         chains: config.chains,
         tailscale: config.tailscale,
+        hosts: config.hosts,
+        primaries: config.primaries,
         services,
     })
 }
@@ -322,8 +336,13 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
         Ok(Request::Check(question)) => service.check(&question),
         Ok(Request::Close { group, scope }) => service.close(&group, &scope),
         Ok(Request::Lockdown) => service.lockdown(),
-        Ok(Request::Refresh) => service.update(|_| Ok(Vec::new())),
         Ok(Request::Export { group }) => service.export(&group),
+        Ok(Request::Refresh) => {
+            let response = service.update(|_| Ok(Vec::new()));
+            // Le réseau a pu changer, et avec lui les conflits d'adresses.
+            signal_change();
+            response
+        }
         Ok(Request::ReadyForPassword) => Response::BadRequest,
         Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
         Err(error) => return Err(error),
@@ -353,8 +372,9 @@ fn ask_password(
             client.restart_timeout(READY_TIMEOUT);
             let response = match client.receive()? {
                 Request::ReadyForPassword => match caller.may(needed.action(), client.stream()) {
-                    Ok(true) => service.request_approved(&request, &needed),
-                    Ok(false) => Response::Refused(Refusal::NotAuthorized),
+                    Ok(Answer::Approved) => service.request_approved(&request, &needed),
+                    Ok(Answer::Refused) => Response::Refused(Refusal::NotAuthorized),
+                    Ok(Answer::NoAgent) => Response::Refused(Refusal::NoAgent),
                     Err(error) => {
                         eprintln!("pkcheck: {error}");
                         Response::Refused(Refusal::NotAuthorized)
@@ -413,17 +433,24 @@ impl Service {
         for group in &mut groups {
             group.openings = openings.describe(group, now);
             group.sensitive = catalog.sensitive_names(&incoming_ports(group, &Scope::default()));
+            group.sensitive_permissions = sensitive_permissions(group, &catalog);
             group.active =
                 !locked && (!openings.is_restricted_now(group) || !group.openings.is_empty());
         }
         groups.sort_by(|a, b| a.name.cmp(&b.name));
         let own_devices = self.config.tailscale.then(own_devices::status);
-        let conflicts = Network::read(&self.config(store).links).conflicts(&groups);
+        let network = Network::read(&self.config(store).links);
+        let conflicts = network.conflicts(&groups);
+        let names = names::list(&self.config, store, &network).unwrap_or_else(|error| {
+            eprintln!("cannot list the names: {error}");
+            Vec::new()
+        });
         Response::Status(Status {
             own_devices,
             lockdown: locked,
             groups,
             conflicts,
+            names,
         })
     }
 
@@ -606,6 +633,7 @@ impl Service {
     }
 
     fn change(&self, state: &mut State, change: &Change) -> Result<Vec<RemovedMember>, Refusal> {
+        let before = state.store.clone();
         let (store, openings) = (&mut state.store, &mut state.openings);
         let removed = store.apply(change, &self.config.groups, &self.config.services)?;
         match change {
@@ -622,6 +650,7 @@ impl Service {
             Change::GroupRemove { group } => openings.forget(group),
             _ => {}
         }
+        names::check(&self.config, &before, store, change)?;
         Ok(removed)
     }
 
@@ -685,7 +714,7 @@ impl Service {
         if let Err(error) = self.enforce(&state) {
             eprintln!("cannot forget the openings: {error}");
         }
-        signal_openings();
+        signal_change();
         match (cut, saved) {
             (Err(error), _) => {
                 eprintln!("cannot apply the lockdown: {error}");
@@ -743,8 +772,8 @@ impl Service {
             }
             return Response::Refused(refusal);
         }
-        if changed.openings != state.openings {
-            signal_openings();
+        if must_save || changed.openings != state.openings || changed.locked != state.locked {
+            signal_change();
         }
         *state = changed;
         Response::Changed {
@@ -767,13 +796,27 @@ impl Service {
         if let Err(error) = updated.and_then(|()| network.remember()) {
             eprintln!("links: {error}");
         }
+        if let Err(error) = names::write(&self.config, store, &network) {
+            eprintln!("names: {error}");
+        }
         Ok(())
     }
 }
 
-/// Fait relire les ouvertures par `loquet notify`. Personne n'est peut-être là pour
+fn sensitive_permissions(group: &Group, catalog: &Catalog) -> Vec<SensitivePermission> {
+    let permissions = group.permissions().into_iter();
+    permissions
+        .map(|scope| SensitivePermission {
+            services: catalog.sensitive_names(&incoming_ports(group, &scope)),
+            scope,
+        })
+        .filter(|permission| !permission.services.is_empty())
+        .collect()
+}
+
+/// Fait relire l'état par l'interface et `loquet notify`. Personne n'est peut-être là pour
 /// l'entendre : un échec n'annule rien.
-fn signal_openings() {
+fn signal_change() {
     if let Err(error) = File::options().write(true).open(OPENINGS_CHANGED_PATH) {
         eprintln!("{OPENINGS_CHANGED_PATH}: {error}");
     }

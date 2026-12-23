@@ -358,7 +358,7 @@ in
             t.assertEqual((status, json.loads(output).get("reason")), (1 if reason else 0, reason), output)
 
         carol("no_address")
-        run("device add carol pc 10.95.0.3", user="root")
+        run("device add carol tour 10.95.0.3", user="root")
         carol("group_off")
         run("open boite")
         pc.wait_until_succeeds("ip link show up dev lq-box | grep .", timeout=30)

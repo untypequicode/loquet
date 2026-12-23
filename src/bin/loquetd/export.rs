@@ -54,6 +54,18 @@ pub fn export(
         member.devices.retain(|device| !device.addresses.is_empty());
     }
 
+    // Avec un seul appareil, le module n'a pas besoin de choix.
+    let several = group.members.iter().filter(|m| m.devices.len() > 1);
+    let primaries = several
+        .filter_map(|member| {
+            let primary = store.primary(&member.name)?;
+            let mut devices = member.devices.iter();
+            devices
+                .any(|device| device.name == *primary)
+                .then(|| (member.name.clone(), primary.clone()))
+        })
+        .collect();
+
     let (mut services, mut lost_services) = (Vec::new(), Vec::new());
     for ports in all_ports(&mut group) {
         ports.services.retain(|service| {
@@ -75,6 +87,7 @@ pub fn export(
         link,
         imported,
         services,
+        primaries,
         declared_twice,
         unreachable,
         lost_services,

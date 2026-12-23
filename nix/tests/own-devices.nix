@@ -108,6 +108,8 @@ in
         onTailscale
       ];
       environment.systemPackages = [ pkgs.dig ];
+      # Sans DNS habituel, Tailscale ne prend pas en charge ses noms.
+      networking.nameservers = [ serverAddress ];
       # Des règles qui ouvriraient Tailscale à tous sans Loquet.
       services.tailscale.openFirewall = true;
       networking.firewall.interfaces = lib.genAttrs [ "eth1" "tailscale0" ] (_: {
@@ -151,6 +153,13 @@ in
 
     def own_devices():
         return {d["name"]: d["addresses"] for d in json.loads(status("--json"))["own_devices"]}
+
+    def resolve(name):
+        return pc.succeed(f"getent ahostsv4 {name}").split()[0]
+
+    def problem(device):
+        [name] = [n for n in json.loads(status("--json"))["names"] if n["device"] == device]
+        return name["problem"]
 
     def headscale(args):
         return json.loads(server.succeed(f"headscale {args} -o json"))
@@ -292,6 +301,17 @@ in
             answer = pc.succeed(f"dig +short +time=3 @{server_address} laptop.tailnet A")
             t.assertEqual(answer.strip(), LAPTOP[0])
 
+    with subtest("Tailscale nomme Mes PC, et aucun membre ne prend ces noms"):
+        # L'appareil d'alice s'appelle aussi « laptop » : ce nom reste à Mes PC.
+        t.assertEqual(resolve("laptop"), LAPTOP[0])
+        t.assertEqual(problem("laptop"), {"taken": ["laptop", "own_device"]})
+        pc.succeed("loquet group add amis")
+        output = pc.fail("LANG=fr_FR.UTF-8 loquet member add amis Laptop 2>&1")
+        t.assertIn("déjà un appareil de Mes PC", output)
+        # Plus loin, « friend » rejoint le compte.
+        pc.succeed("loquet member add amis bob", "loquet device add bob friend 10.90.0.4")
+        t.assertEqual(resolve("friend"), "10.90.0.4")
+
     with subtest("le service qui suit la liste est au repos"):
         pid = pc.succeed("systemctl show -P MainPID loquet-own-devices.service").strip()
         memory = pc.succeed(f"grep -E '^(Rss|Pss|Private_Dirty):' /proc/{pid}/smaps_rollup")
@@ -338,7 +358,7 @@ in
         for args in [
             "group add jeux",
             "member add jeux carl",
-            "device add carl pc 10.77.0.5",
+            "device add carl tour 10.77.0.5",
         ]:
             pc.succeed(f"loquet {args}")
         t.assertNotIn("conflicts", json.loads(status("--json")))
@@ -348,6 +368,9 @@ in
         remove("friend")
         forget_identity(friend)
         FRIEND = join(friend, "owner")
+        pc.wait_until_succeeds(f"getent ahostsv4 friend | grep '^{FRIEND[0]} '", timeout=30)
+        t.assertEqual(problem("friend"), {"taken": ["friend", "own_device"]})
+        pc.succeed("loquet group remove amis")
         for address in PC:
             friend.wait_until_succeeds(http(address), timeout=60)
             reaches(friend, address)

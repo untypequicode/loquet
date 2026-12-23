@@ -294,7 +294,7 @@ in
             "group add boite",
             "group link boite lq-box",
             "member add boite carol",
-            "device add carol pc 10.95.0.3",
+            "device add carol tour 10.95.0.3",
             "permission add boite in tcp 8080",
             "open boite",
             user="root",
