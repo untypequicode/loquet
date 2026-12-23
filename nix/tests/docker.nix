@@ -111,7 +111,11 @@ in
           echo
         ];
         environment.etc."web.tar.gz".source = image;
-        networking.defaultGateway = serverAddress;
+        networking = {
+          defaultGateway = serverAddress;
+          # Comme avec Tailscale : ce n'est pas à NixOS d'arrêter une adresse usurpée.
+          firewall.checkReversePath = "loose";
+        };
         virtualisation.docker.enable = true;
         # Avec nftables, Docker ne l'active pas de lui-même.
         boot.kernel.sysctl."net.ipv6.conf.all.forwarding" = 1;
@@ -237,6 +241,8 @@ in
             pc.fail(wget + f"{ALICE}/")
         pc.succeed(http(ALICE))
 
+    without_loquet = "nft flush chain inet loquet forward"
+
     start_all()
     for machine in [server, alice, bob, neighbor, pc]:
         machine.wait_for_unit("multi-user.target")
@@ -269,11 +275,22 @@ in
             "nft 'add chain ip owner to_lan { type nat hook prerouting priority -110; }'",
             f"nft add rule ip owner to_lan tcp dport 8090 dnat to {NEIGHBOR}:80",
         )
-        without_loquet = "nft flush chain inet loquet forward"
         pc.succeed(without_loquet)
         alice.wait_until_succeeds(http(PC, 8090), timeout=10)
         pc.succeed("systemctl reload nftables")
         alice.fail(http(PC, 8090))
+
+    with subtest("une adresse de membre usurpée sur le réseau local ne lui fait rien envoyer"):
+        neighbor.succeed(f"ip address add {ALICE}/32 dev lo")
+        alice.execute("socat -u UDP-RECV:7777 CREATE:/tmp/spoofed >/dev/null 2>&1 &")
+        spoof = f"echo hello | socat -t1 - UDP:{PC}:5005,bind={ALICE}:7777"
+        neighbor.succeed(spoof)
+        alice.fail("grep hello /tmp/spoofed")
+        pc.succeed(without_loquet)
+        neighbor.succeed(spoof)
+        alice.succeed("grep hello /tmp/spoofed")
+        pc.succeed("systemctl reload nftables")
+        neighbor.succeed(f"ip address del {ALICE}/32 dev lo")
 
     with subtest("un groupe limité s'ouvre et se ferme, connexion en cours comprise"):
         run(
