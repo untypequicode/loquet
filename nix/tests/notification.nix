@@ -485,7 +485,12 @@ in
         for reopened in [False, True]:
             pc.succeed("rm -f /tmp/password /tmp/asked /tmp/output")
             run("open jeux in tcp 3600 --for 1h", user="root")
-            pc.execute(loquet("extend jeux in tcp 3600") + " >/tmp/output &")
+            # Depuis la session, pour que l'agent soit trouvé.
+            pc.succeed(
+                "systemd-run --user --machine=owner@.host --collect --setenv=LANG=fr_FR.UTF-8"
+                " --property=StandardError=file:/tmp/output"
+                " /run/current-system/sw/bin/loquet extend jeux in tcp 3600"
+            )
             pc.wait_until_succeeds("grep open-sensitive /tmp/asked", timeout=15)
             run("close jeux")
             if reopened:
