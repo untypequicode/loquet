@@ -2,7 +2,9 @@
 name = "loquet"
 version = "0.1.0"
 edition = "2024"
-license-file = "LICENSE"
+description = "Accès entre machines par WireGuard et Tailscale"
+repository = "https://github.com/untypequicode/loquet"
+license = "GPL-3.0-only"
 publish = false
 
 [dependencies]
