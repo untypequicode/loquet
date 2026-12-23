@@ -125,15 +125,20 @@ fn exchange(request: &Request, timeout: Duration) -> io::Result<Response> {
 
 fn describe(status: &Status, messages: &Messages) -> String {
     let own_devices = status.own_devices.iter();
-    let mut parts: Vec<String> = own_devices
+    let mut sections: Vec<String> = own_devices
         .map(|devices| own_devices::describe(devices, messages))
         .collect();
     if status.groups.is_empty() {
-        parts.push(messages.no_groups.to_owned());
+        sections.push(messages.no_groups.to_owned());
     }
     let groups = status.groups.iter();
-    parts.extend(groups.map(|group| describe_group(group, messages)));
-    parts.join("\n\n")
+    sections.extend(groups.map(|group| describe_group(group, messages)));
+    if !status.conflicts.is_empty() {
+        let conflicts = status.conflicts.iter();
+        let lines: Vec<String> = conflicts.map(|c| messages.conflict(c)).collect();
+        sections.push(format!("{}\n  {}", messages.conflicts, lines.join("\n  ")));
+    }
+    sections.join("\n\n")
 }
 
 fn describe_group(group: &Group, messages: &Messages) -> String {

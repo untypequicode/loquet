@@ -68,6 +68,7 @@ fn group_rules(config: &Config, group: &Group, side: Side) -> String {
 }
 
 /// Écrit l'état pour les prochains chargements du pare-feu, puis l'applique.
+/// `groups` : sans les adresses désactivées.
 pub fn enforce(config: &Config, groups: &[Group], openings: &Openings) -> io::Result<()> {
     let grants = openings.grants(groups);
     let opened: String = DIRECTIONS
@@ -81,7 +82,7 @@ pub fn enforce(config: &Config, groups: &[Group], openings: &Openings) -> io::Re
     let runtime = Path::new(RUNTIME_DIR);
     fs::create_dir_all(runtime.join("closed"))?;
     replace_file(&runtime.join("openings.nft"), opened.as_bytes())?;
-    for group in &config.groups {
+    for group in groups.iter().filter(|group| group.permanent) {
         let chain = &config.chains[&group.name];
         let closed = runtime.join(format!("closed/{chain}.nft"));
         if openings.is_restricted_now(group) {
@@ -106,7 +107,7 @@ pub fn enforce(config: &Config, groups: &[Group], openings: &Openings) -> io::Re
     let (mut create, mut flush, mut fill) = (String::new(), String::new(), opened);
     for side in DIRECTIONS {
         let suffix = side.suffix();
-        for group in &config.groups {
+        for group in groups.iter().filter(|group| group.permanent) {
             let chain = format!("{}_{suffix}", config.chains[&group.name]);
             create += &block(&chain, "");
             _ = writeln!(flush, "flush chain inet loquet {chain}");

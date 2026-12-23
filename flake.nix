@@ -45,6 +45,7 @@
             loquetModule = self.nixosModules.loquet;
           };
           own-devices = vmTest ./nix/tests/own-devices.nix;
+          address-conflicts = vmTest ./nix/tests/address-conflicts.nix;
           openings = vmTest ./nix/tests/openings.nix;
           permanent-group = vmTest ./nix/tests/permanent-group.nix;
           restricted-group = vmTest ./nix/tests/restricted-group.nix;

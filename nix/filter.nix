@@ -14,8 +14,10 @@ let
 
   toSet = elements: "{ ${lib.concatStringsSep ", " elements} }";
   inherit (config.services) tailscale;
-  interfaces = builtins.attrNames cfg.links ++ lib.optional tailscale.enable tailscale.interfaceName;
-  linkSet = toSet (map (name: ''"${name}"'') interfaces);
+  quote = map (name: ''"${name}"'');
+  wireguard = builtins.attrNames cfg.links;
+  interfaces = wireguard ++ lib.optional tailscale.enable tailscale.interfaceName;
+  linkSet = toSet (quote interfaces);
 
   # Les règles des groupes permanents, écrites par le même programme que celles des
   # ouvertures : les deux ne peuvent pas se contredire.
@@ -50,6 +52,10 @@ in
           # Avant tout le reste : une coupure d'urgence laisse passer Mes PC.
           ${lib.optionalString tailscale.enable ''iifname "${tailscale.interfaceName}" jump tailscale_in''}
           iifname @links goto from_link
+          # Une machine d'un autre réseau qui utilise l'adresse d'un membre : les
+          # réponses iraient au membre, par le lien. Pas Tailscale : avec un nœud de sortie,
+          # ses routes couvrent toutes les adresses.
+          ${lib.optionalString (wireguard != [ ]) "fib saddr oifname ${toSet (quote wireguard)} drop"}
         }
 
         chain output {
