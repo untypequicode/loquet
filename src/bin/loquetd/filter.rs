@@ -20,6 +20,7 @@ use loquet::protocol::{Access, Group, Ports, Scope};
 use crate::{
     Config,
     access::{Grant, grants},
+    lockdown,
     openings::{Openings, now},
     published,
 };
@@ -28,10 +29,10 @@ use crate::{
 pub const RUNTIME_DIR: &str = "/run/loquetd";
 
 /// Les règles d'un ensemble d'autorisations dans une chaîne.
-type Rules = fn(&Config, &[Grant]) -> String;
+pub type Rules = fn(&Config, &[Grant]) -> String;
 
 /// La fin du nom des chaînes, et ce qui les remplit.
-const CHAINS: [(&str, Rules); 3] = [
+pub const CHAINS: [(&str, Rules); 3] = [
     ("in", |config, grants| rules(config, grants, Side::In)),
     ("out", |config, grants| rules(config, grants, Side::Out)),
     ("forward", published::rules),
@@ -69,7 +70,12 @@ fn whole(group: &Group) -> Vec<Grant> {
 
 /// Écrit l'état pour les prochains chargements du pare-feu, puis l'applique.
 /// `groups` : sans les adresses désactivées.
-pub fn enforce(config: &Config, groups: &[Group], openings: &Openings) -> io::Result<()> {
+pub fn enforce(
+    config: &Config,
+    groups: &[Group],
+    openings: &Openings,
+    locked: bool,
+) -> io::Result<()> {
     let grants = openings.grants(groups);
     let opened: String = CHAINS
         .iter()
@@ -91,13 +97,10 @@ pub fn enforce(config: &Config, groups: &[Group], openings: &Openings) -> io::Re
         }
     }
 
+    lockdown::write_rules(locked)?;
+
     // Sans la table, le pare-feu est arrêté et les liens aussi.
-    let table = Command::new("nft")
-        .args(["list", "chain", "inet", "loquet", "openings_in"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?;
-    if !table.success() {
+    if !is_loaded()? {
         return Ok(());
     }
 
@@ -113,13 +116,23 @@ pub fn enforce(config: &Config, groups: &[Group], openings: &Openings) -> io::Re
         }
         _ = writeln!(flush, "flush chain inet loquet openings_{suffix}");
     }
+    let lockdown = lockdown::transaction(locked);
     load(&format!(
-        "table inet loquet {{\n{create}}}\n{flush}table inet loquet {{\n{fill}}}\n"
+        "table inet loquet {{\n{create}}}\n{flush}table inet loquet {{\n{fill}}}\n{lockdown}"
     ))
 }
 
+pub fn is_loaded() -> io::Result<bool> {
+    let table = Command::new("nft")
+        .args(["list", "chain", "inet", "loquet", "openings_in"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    Ok(table.success())
+}
+
 /// Une seule transaction : tout est appliqué, ou rien.
-fn load(commands: &str) -> io::Result<()> {
+pub fn load(commands: &str) -> io::Result<()> {
     let mut nft = Command::new("nft")
         .args(["-f", "-"])
         .stdin(Stdio::piped())
@@ -143,7 +156,7 @@ pub fn replace_file(path: &Path, content: &[u8]) -> io::Result<()> {
     fs::rename(temporary, path)
 }
 
-fn block(chain: &str, rules: &str) -> String {
+pub fn block(chain: &str, rules: &str) -> String {
     format!("chain {chain} {{\n{rules}}}\n")
 }
 
