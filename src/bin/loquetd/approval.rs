@@ -79,7 +79,8 @@ impl Approval {
             }
             // Le même groupe, sous un autre nom.
             Request::Change(Change::GroupRename { .. }) => {}
-            Request::Change(_) => {
+            // Un lien ajouté ou retiré peut devenir celui d'un groupe qui n'en a pas choisi.
+            Request::Change(_) | Request::Import { .. } | Request::LinkRemove { .. } => {
                 needed.exposed =
                     uncovered(after.exposures(&sensitive), &before.exposures(&sensitive));
                 let mut exposed = needed.exposed.iter();
