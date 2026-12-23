@@ -12,7 +12,10 @@ use std::{
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::wireguard::{Endpoint, Key, Mtu, WireguardConfig};
+use crate::{
+    check::{Check, Question},
+    wireguard::{Endpoint, Key, Mtu, WireguardConfig},
+};
 
 /// Le même chemin que dans le module NixOS.
 pub const SOCKET_PATH: &str = "/run/loquet/loquetd.sock";
@@ -66,6 +69,7 @@ pub enum Request {
     Refresh,
     /// Le catalogue des services.
     Services,
+    Check(Question),
     /// De quoi écrire un groupe limité en code Nix.
     Export {
         group: String,
@@ -98,6 +102,7 @@ pub enum Response {
         sensitive: Vec<String>,
     },
     Services(Vec<Service>),
+    Check(Check),
     Export(Box<Export>),
     /// Rien n'a changé.
     Refused(Refusal),
@@ -506,6 +511,7 @@ pub enum Refusal {
     AddressConflict(IpAddr, ConflictKind),
     /// Le nom demandé ne peut pas servir de nom simple.
     NameUnavailable(String, NameProblem),
+    CheckFailed(String),
 }
 
 /// Ce que les autorisations laissent passer dans un sens.

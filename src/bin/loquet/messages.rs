@@ -122,7 +122,7 @@ pub struct Messages {
     pub name_refused: &'static str,
     pub unusable_name: &'static str,
     pub no_primary: &'static str,
-    pub no_address: &'static str,
+    pub no_usable_address: &'static str,
     /// `{}` : le nom d'hôte.
     pub taken_by_this_pc: &'static str,
     pub taken_by_declared_host: &'static str,
@@ -132,6 +132,25 @@ pub struct Messages {
     pub taken_by_device: &'static str,
     /// `{}` : l'hôte déclaré dans NixOS.
     pub shares_address: &'static str,
+    /// `{member}` et `{port}` : la question.
+    pub check_yes: &'static str,
+    pub check_no: &'static str,
+    pub check_unknown: &'static str,
+    pub check_limit: &'static str,
+    pub yes: &'static str,
+    pub no: &'static str,
+    pub unknown: &'static str,
+    pub blocked_by_lockdown: &'static str,
+    pub no_address: &'static str,
+    pub link_stopped: &'static str,
+    pub group_off: &'static str,
+    pub opening_expired: &'static str,
+    pub not_permitted: &'static str,
+    pub not_listening: &'static str,
+    pub listens_locally: &'static str,
+    pub listens_elsewhere: &'static str,
+    pub redirected: &'static str,
+    pub check_failed: &'static str,
     /// `{}` : le groupe.
     pub declared_twice: &'static str,
     pub also_in_nixos: &'static str,
@@ -152,6 +171,7 @@ const FRENCH: Messages = Messages {
     usage: "\
 Utilisation :
   loquet status [--json]                              Affiche les groupes et leur état
+  loquet check <membre> [tcp|udp] <port> [--json]     Dit si le membre peut joindre ce port, et sinon pourquoi
 
   loquet open <groupe> [--member <membre>] [<autorisation>] [--for <durée> | --until-reboot]
   loquet extend <groupe> [--member <membre>] [<autorisation>] [--for <durée>]
@@ -199,7 +219,8 @@ in : ce que les membres peuvent joindre sur ce PC. out : ce que ce PC peut joind
 chez eux. Tout est permis en sortie jusqu'au premier port « out » du groupe, et
 « permission add <groupe> out all » rétablit cela.
 Un membre et un appareil se joignent aussi par leur nom (http://<appareil>:3000), sans
-accent, espace ni majuscule : « status » l'affiche.",
+accent, espace ni majuscule : « status » l'affiche.
+check : TCP par défaut. Rend 0 pour oui, 1 pour non, 2 sans réponse.",
     no_groups: "Aucun groupe.",
     own_devices: "Mes PC (toujours ouvert)",
     permanent: "permanent",
@@ -329,7 +350,7 @@ Quand l'accès est ouvert, le lien l'emporte pour cette seule adresse.",
 et rien qui se lise comme une adresse",
     no_primary: "choisis l'appareil principal avec « loquet member primary <membre> <appareil> », \
 ou primaryDevice dans la config NixOS",
-    no_address: "aucune adresse utilisable",
+    no_usable_address: "aucune adresse utilisable",
     taken_by_this_pc: "« {} » désigne déjà ce PC",
     taken_by_declared_host: "« {} » est déjà un hôte déclaré dans la config NixOS (networking.hosts)",
     taken_by_own_device: "« {} » est déjà un appareil de Mes PC, nommé par Tailscale",
@@ -337,6 +358,28 @@ ou primaryDevice dans la config NixOS",
     taken_by_device: "« {} » est déjà le nom de l'appareil « {device} » de « {member} »",
     shares_address: "peut aussi mener aux autres adresses de « {} », déclaré dans la config NixOS \
 avec la même adresse",
+    check_yes: "Oui : {member} peut joindre {port} sur ce PC.",
+    check_no: "Non : {member} ne peut pas joindre {port} sur ce PC.",
+    check_unknown: "Impossible à dire : {member} a l'autorisation de joindre {port} sur ce PC.",
+    check_limit: "Ce test ne voit pas les blocages sur la machine du membre.",
+    yes: "oui",
+    no: "non",
+    unknown: "impossible à dire",
+    blocked_by_lockdown: "La coupure d'urgence est en cours. Pour la lever : loquet lockdown --lift",
+    no_address: "Dans le groupe « {} », ce membre n'a aucune adresse que le lien peut joindre. \
+Ajoute-la avec « loquet device add ».",
+    link_stopped: "Le lien « {} » est arrêté. « systemctl status 'loquet-*link*' » dit pourquoi.",
+    group_off: "Le groupe « {} » est éteint, ou ouvert sans cet accès. Ouvre-le avec « loquet open ».",
+    opening_expired: "L'ouverture du groupe « {} » a expiré. Rouvre-le avec « loquet open ».",
+    not_permitted: "Aucune autorisation d'un groupe ouvert ne donne ce port. \
+Ajoute-la avec « loquet permission add ».",
+    not_listening: "L'accès est autorisé, mais aucun service n'écoute sur ce port.",
+    listens_locally: "L'accès est autorisé, mais le service n'écoute que sur ce PC ({}).",
+    listens_elsewhere: "L'accès est autorisé, mais le service n'écoute que sur {}, \
+pas sur l'adresse du lien.",
+    redirected: "Ce PC envoie ce port ailleurs, sans doute vers un conteneur Docker, \
+et Loquet ne voit pas si quelque chose y répond.",
+    check_failed: "Le test n'a pas pu être fait : {}",
     declared_twice: "La config NixOS déclare aussi un groupe « {} », qui resterait ouvert. \
 Supprime d'abord celui de Loquet avec « loquet group remove <groupe> », puis recommence. \
 Rien n'a changé.",
@@ -368,6 +411,7 @@ const ENGLISH: Messages = Messages {
     usage: "\
 Usage:
   loquet status [--json]                            Show the groups and their state
+  loquet check <member> [tcp|udp] <port> [--json]   Tell whether the member can reach this port, and if not why
 
   loquet open <group> [--member <member>] [<permission>] [--for <duration> | --until-reboot]
   loquet extend <group> [--member <member>] [<permission>] [--for <duration>]
@@ -415,7 +459,8 @@ in: what members can reach on this PC. out: what this PC can reach on their devi
 Everything is allowed out until the group gets its first \"out\" port, and
 \"permission add <group> out all\" restores that.
 A member and a device can also be reached by name (http://<device>:3000), with no accent,
-space or capital: \"status\" shows it.",
+space or capital: \"status\" shows it.
+check: TCP by default. Returns 0 for yes, 1 for no, 2 without an answer.",
     no_groups: "No groups.",
     own_devices: "Own devices (always open)",
     permanent: "permanent",
@@ -545,7 +590,7 @@ While access is open, the link wins for this address only.",
 and nothing that reads as an address",
     no_primary: "choose the primary device with \"loquet member primary <member> <device>\", \
 or primaryDevice in the NixOS config",
-    no_address: "no usable address",
+    no_usable_address: "no usable address",
     taken_by_this_pc: "\"{}\" already means this PC",
     taken_by_declared_host: "\"{}\" is already a host declared in the NixOS config (networking.hosts)",
     taken_by_own_device: "\"{}\" is already one of your own devices, named by Tailscale",
@@ -553,6 +598,28 @@ or primaryDevice in the NixOS config",
     taken_by_device: "\"{}\" is already the name of the device \"{device}\" of \"{member}\"",
     shares_address: "may also lead to the other addresses of \"{}\", declared in the NixOS config \
 with the same address",
+    check_yes: "Yes: {member} can reach {port} on this PC.",
+    check_no: "No: {member} cannot reach {port} on this PC.",
+    check_unknown: "Cannot tell: {member} is permitted to reach {port} on this PC.",
+    check_limit: "This test does not see what is blocked on the member's machine.",
+    yes: "yes",
+    no: "no",
+    unknown: "cannot tell",
+    blocked_by_lockdown: "A lockdown is in effect. To lift it: loquet lockdown --lift",
+    no_address: "In the group \"{}\", this member has no address that the link can reach. \
+Add it with \"loquet device add\".",
+    link_stopped: "The link \"{}\" is stopped. \"systemctl status 'loquet-*link*'\" tells why.",
+    group_off: "The group \"{}\" is off, or open without this access. Open it with \"loquet open\".",
+    opening_expired: "The opening of the group \"{}\" has expired. Reopen it with \"loquet open\".",
+    not_permitted: "No permission of an open group gives this port. \
+Add it with \"loquet permission add\".",
+    not_listening: "Access is permitted, but no service listens on this port.",
+    listens_locally: "Access is permitted, but the service only listens on this PC ({}).",
+    listens_elsewhere: "Access is permitted, but the service only listens on {}, \
+not on the address of the link.",
+    redirected: "This PC sends this port elsewhere, probably to a Docker container, \
+and Loquet does not see whether anything answers there.",
+    check_failed: "The test could not be done: {}",
     declared_twice: "The NixOS config also declares a group \"{}\", which would stay open. \
 First remove the one in Loquet with \"loquet group remove <group>\", then try again. \
 Nothing changed.",
@@ -642,6 +709,7 @@ impl Messages {
             Refusal::Lockdown => (self.no_opening_in_lockdown, String::new()),
             Refusal::NoLockdown => (self.no_lockdown, String::new()),
             Refusal::LockdownFailed(error) => (self.lockdown_failed, error.clone()),
+            Refusal::CheckFailed(error) => (self.check_failed, error.clone()),
             Refusal::AddressConflict(address, kind) => (
                 self.address_refused,
                 format!("{address}, {}", self.conflict_reason(kind)),
@@ -684,7 +752,7 @@ impl Messages {
         format!("{member}: {device} ({address}) {consequence}")
     }
 
-    fn conflict_reason<'a>(&self, kind: &'a ConflictKind) -> &'a str {
+    pub fn conflict_reason<'a>(&self, kind: &'a ConflictKind) -> &'a str {
         match kind {
             ConflictKind::LocalNetwork(interface) => interface,
             ConflictKind::OwnAddress => self.own_address,
