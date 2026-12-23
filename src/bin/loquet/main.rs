@@ -140,6 +140,11 @@ fn describe(status: &Status, messages: &Messages) -> String {
     }
     let groups = status.groups.iter();
     parts.extend(groups.map(|group| describe_group(group, messages)));
+    if !status.conflicts.is_empty() {
+        let conflicts = status.conflicts.iter();
+        let lines: Vec<String> = conflicts.map(|c| messages.conflict(c)).collect();
+        parts.push(format!("{}\n  {}", messages.conflicts, lines.join("\n  ")));
+    }
     parts.join("\n\n")
 }
 
