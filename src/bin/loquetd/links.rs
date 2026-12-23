@@ -14,7 +14,7 @@ use loquet::protocol::{Group, Scope};
 use crate::{
     Config, Link,
     access::grants,
-    filter::{RUNTIME_DIR, replace_file},
+    filter::{RUNTIME_DIR, has_interface, replace_file},
     openings::Openings,
 };
 
@@ -40,7 +40,7 @@ pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Res
             .collect();
         let prefixes: Vec<String> = addresses.iter().map(host_prefix).collect();
         replace_file(&directory.join(name), prefixes.join("\n").as_bytes())?;
-        if Path::new("/sys/class/net").join(name).exists() {
+        if has_interface(name) {
             route(name, link, &addresses, &prefixes)?;
         }
     }

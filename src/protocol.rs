@@ -35,6 +35,9 @@ pub enum Request {
         group: String,
         scope: Scope,
     },
+    /// Coupe tous les groupes, jusqu'à [`Request::LiftLockdown`].
+    Lockdown,
+    LiftLockdown,
     /// Remet le pare-feu et les liens en accord avec les ouvertures.
     Refresh,
 }
@@ -48,6 +51,11 @@ pub enum Response {
         /// Les membres retirés d'un groupe.
         removed: Vec<RemovedMember>,
     },
+    /// Tout est coupé.
+    LockedDown {
+        /// Pourquoi la coupure ne tiendra pas après un redémarrage.
+        not_saved: Option<String>,
+    },
     /// Rien n'a changé.
     Refused(Refusal),
     /// Demande illisible, par exemple après une mise à jour d'un seul des deux
@@ -57,6 +65,8 @@ pub enum Response {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Status {
+    /// La coupure d'urgence est en cours : aucun groupe n'est actif.
+    pub lockdown: bool,
     pub groups: Vec<Group>,
 }
 
@@ -246,6 +256,12 @@ pub enum Refusal {
     /// Ce qui est à fermer est ouvert avec davantage.
     WiderOpening,
     FilterFailed(String),
+    /// Rien ne s'ouvre pendant une coupure d'urgence.
+    Lockdown,
+    /// Il n'y a pas de coupure d'urgence à lever.
+    NoLockdown,
+    /// Le pare-feu n'a pas appliqué la coupure d'urgence.
+    LockdownFailed(String),
 }
 
 /// Ce que les autorisations laissent passer dans un sens.

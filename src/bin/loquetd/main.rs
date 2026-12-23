@@ -3,6 +3,7 @@
 mod access;
 mod filter;
 mod links;
+mod lockdown;
 mod openings;
 mod polkit;
 mod store;
@@ -79,6 +80,7 @@ struct Service {
     state: Mutex<State>,
     store_file: PathBuf,
     openings_file: PathBuf,
+    lockdown_file: PathBuf,
     pending_passwords: AtomicUsize,
 }
 
@@ -86,12 +88,17 @@ struct Service {
 struct State {
     store: Store,
     openings: Openings,
+    /// La coupure d'urgence est en cours : il n'y a alors aucune ouverture.
+    locked: bool,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
     match arguments.as_slice() {
         [command] if command == "refresh" => refresh(),
+        [command, lockdown_file] if command == "boot" => {
+            Ok(lockdown::boot(lockdown_file.as_ref())?)
+        }
         [command, config_file] if command == "rules" => {
             print!(
                 "{}",
@@ -100,7 +107,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             Ok(())
         }
         [config_file, store_file] => serve(config_file.as_ref(), store_file.as_ref()),
-        _ => Err("usage: loquetd <config> <restricted groups> | rules <config> | refresh".into()),
+        _ => Err("usage: loquetd <config> <restricted groups> \
+                  | rules <config> | boot <lockdown> | refresh"
+            .into()),
     }
 }
 
@@ -119,17 +128,31 @@ fn serve(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
     let openings_file = Path::new(filter::RUNTIME_DIR).join("openings.json");
     let store =
         Store::load(store_file).map_err(|error| format!("{}: {error}", store_file.display()))?;
-    let openings = match fs::read(&openings_file) {
+    let mut openings = match fs::read(&openings_file) {
         Ok(content) => serde_json::from_slice(&content)
             .map_err(|error| format!("{}: {error}", openings_file.display()))?,
         Err(error) if error.kind() == io::ErrorKind::NotFound => Openings::default(),
         Err(error) => return Err(error.into()),
     };
+    let lockdown_file = store_file.with_file_name("lockdown");
+    let locked = lockdown::is_on(&lockdown_file);
+    if locked {
+        openings.close_all();
+        // Le disque était peut-être plein la dernière fois.
+        if let Err(error) = lockdown::save(&lockdown_file) {
+            eprintln!("cannot save the lockdown: {error}");
+        }
+    }
     let service = Arc::new(Service {
         config: read_config(config_file)?,
-        state: Mutex::new(State { store, openings }),
+        state: Mutex::new(State {
+            store,
+            openings,
+            locked,
+        }),
         store_file: store_file.into(),
         openings_file,
+        lockdown_file,
         pending_passwords: AtomicUsize::new(0),
     });
     // Un arrêt brutal ou une nouvelle configuration ont pu laisser un écart.
@@ -183,6 +206,8 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
             lasting,
         }) => service.open(&group, &scope, lasting),
         Ok(Request::Close { group, scope }) => service.close(&group, &scope),
+        Ok(Request::Lockdown) => service.lockdown(),
+        Ok(Request::LiftLockdown) => return lift_lockdown(service, client),
         Ok(Request::Refresh) => service.update(|_| Ok(Vec::new())),
         Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
         Err(error) => return Err(error),
@@ -204,6 +229,32 @@ fn add_member(service: &Arc<Service>, mut client: Connection, change: Change) ->
     if let Err(refusal) = possible {
         return client.send(&Response::Refused(refusal));
     }
+    after_password(service, client, polkit::ADD_MEMBER, move |service| {
+        // Le mot de passe valait pour le groupe d'alors, pas pour un autre créé
+        // depuis sous le même nom.
+        service.change(&change, group_id.map(|id| (group.as_str(), id)))
+    })
+}
+
+fn lift_lockdown(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
+    if !service.state().locked {
+        return client.send(&Response::Refused(Refusal::NoLockdown));
+    }
+    after_password(
+        service,
+        client,
+        polkit::LIFT_LOCKDOWN,
+        Service::lift_lockdown,
+    )
+}
+
+/// Répond après avoir demandé le mot de passe, sans bloquer les autres clients.
+fn after_password(
+    service: &Arc<Service>,
+    mut client: Connection,
+    action: &'static str,
+    then: impl FnOnce(&Service) -> Response + Send + 'static,
+) -> io::Result<()> {
     if service.pending_passwords.load(Ordering::SeqCst) >= MAX_PENDING_PASSWORDS {
         return client.send(&Response::Refused(Refusal::Busy));
     }
@@ -212,10 +263,8 @@ fn add_member(service: &Arc<Service>, mut client: Connection, change: Change) ->
     service.pending_passwords.fetch_add(1, Ordering::SeqCst);
     let service = Arc::clone(service);
     thread::spawn(move || {
-        let response = match caller.may_add_member(client.stream()) {
-            // Le mot de passe valait pour le groupe d'alors, pas pour un autre
-            // créé depuis sous le même nom.
-            Ok(true) => service.change(&change, group_id.map(|id| (group.as_str(), id))),
+        let response = match caller.may(action, client.stream()) {
+            Ok(true) => then(&service),
             Ok(false) => Response::Refused(Refusal::NotAuthorized),
             Err(error) => {
                 eprintln!("pkcheck: {error}");
@@ -251,19 +300,28 @@ impl Service {
     }
 
     fn status(&self) -> Response {
-        let State { store, openings } = &*self.state();
+        let state = self.state();
+        let (store, openings, locked) = (&state.store, &state.openings, state.locked);
         let mut groups = self.groups(store);
         let now = now();
         for group in &mut groups {
             group.openings = openings.describe(group, now);
-            group.active = !openings.is_restricted_now(group) || !group.openings.is_empty();
+            group.active =
+                !locked && (!openings.is_restricted_now(group) || !group.openings.is_empty());
         }
         groups.sort_by(|a, b| a.name.cmp(&b.name));
-        Response::Status(Status { groups })
+        Response::Status(Status {
+            lockdown: locked,
+            groups,
+        })
     }
 
     fn open(&self, name: &str, scope: &Scope, lasting: Lasting) -> Response {
-        self.update(|State { store, openings }| {
+        self.update(|state| {
+            if state.locked {
+                return Err(Refusal::Lockdown);
+            }
+            let (store, openings) = (&mut state.store, &mut state.openings);
             let groups = self.groups(store);
             let group = find(&groups, name).ok_or_else(|| Refusal::UnknownGroup(name.into()))?;
             if let Some(link) = &group.link {
@@ -275,7 +333,8 @@ impl Service {
     }
 
     fn close(&self, name: &str, scope: &Scope) -> Response {
-        self.update(|State { store, openings }| {
+        self.update(|state| {
+            let (store, openings) = (&mut state.store, &mut state.openings);
             let groups = self.groups(store);
             let group = find(&groups, name).ok_or_else(|| Refusal::UnknownGroup(name.into()))?;
             openings.close(group, scope)?;
@@ -283,9 +342,48 @@ impl Service {
         })
     }
 
+    /// Chaque étape est tentée même si une autre échoue, et rien n'est annulé.
+    fn lockdown(&self) -> Response {
+        let mut state = self.state();
+        state.locked = true;
+        state.openings.close_all();
+        let cut = lockdown::cut(&self.config.links);
+        let saved = lockdown::save(&self.lockdown_file);
+        // Oublie aussi les ouvertures dans les fichiers et sur les liens.
+        if let Err(error) = self.enforce(&state) {
+            eprintln!("cannot forget the openings: {error}");
+        }
+        match (cut, saved) {
+            (Err(error), _) => {
+                eprintln!("cannot apply the lockdown: {error}");
+                Response::Refused(Refusal::LockdownFailed(error.to_string()))
+            }
+            (Ok(()), saved) => Response::LockedDown {
+                not_saved: saved
+                    .err()
+                    .map(|error| format!("{}: {error}", self.lockdown_file.display())),
+            },
+        }
+    }
+
+    fn lift_lockdown(&self) -> Response {
+        self.update(|state| {
+            if !state.locked {
+                return Err(Refusal::NoLockdown);
+            }
+            // Avant de rendre les groupes : sinon la coupure reviendrait plus tard.
+            lockdown::forget(&self.lockdown_file).map_err(|error| {
+                Refusal::SaveFailed(format!("{}: {error}", self.lockdown_file.display()))
+            })?;
+            state.locked = false;
+            Ok(Vec::new())
+        })
+    }
+
     /// `expected` : le nom et le numéro d'un groupe qui doit être encore le même.
     fn change(&self, change: &Change, expected: Option<(&str, u64)>) -> Response {
-        self.update(|State { store, openings }| {
+        self.update(|state| {
+            let (store, openings) = (&mut state.store, &mut state.openings);
             if let Some((name, id)) = expected
                 && store.group_id(name) != Some(id)
             {
@@ -338,6 +436,11 @@ impl Service {
             if let Err(error) = self.enforce(&state) {
                 eprintln!("cannot go back to the previous state: {error}");
             }
+            if state.locked
+                && let Err(error) = lockdown::save(&self.lockdown_file)
+            {
+                eprintln!("cannot save the lockdown: {error}");
+            }
             return Response::Refused(refusal);
         }
         *state = changed;
@@ -345,13 +448,14 @@ impl Service {
     }
 
     /// Fait suivre le pare-feu et les liens.
-    fn enforce(&self, State { store, openings }: &State) -> io::Result<()> {
+    fn enforce(&self, state: &State) -> io::Result<()> {
+        let (store, openings) = (&state.store, &state.openings);
         if self.config.links.is_empty() {
-            return Ok(());
+            return lockdown::write_rules(state.locked);
         }
         filter::replace_file(&self.openings_file, &serde_json::to_vec(openings)?)?;
         let groups = self.groups(store);
-        filter::enforce(&self.config, &groups, openings)?;
+        filter::enforce(&self.config, &groups, openings, state.locked)?;
         // Le filtrage est en place : un lien en panne ne doit pas empêcher de fermer.
         if let Err(error) = links::update(&self.config, &groups, openings) {
             eprintln!("links: {error}");

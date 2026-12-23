@@ -94,6 +94,11 @@ impl Openings {
         Ok(())
     }
 
+    /// Les groupes permanents fermés le restent.
+    pub fn close_all(&mut self) {
+        self.current.clear();
+    }
+
     pub fn rename(&mut self, group: &str, new_name: &str) {
         for current in &mut self.current {
             if current.group == group {
