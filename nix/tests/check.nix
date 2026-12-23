@@ -296,6 +296,7 @@ in
         def published():
             pc.wait_until_succeeds("curl -s -m 3 http://192.168.1.20:8090/", timeout=60)
             check(alice, 8090, "unknown", "redirected")
+            t.assertTrue(reaches(alice, ALICE, "tcp", 8090))
             # Ce conteneur n'a pas d'IPv6 : Docker la relaie par un programme de ce PC.
             t.assertEqual(check(bob, 8090, "yes")[BOB]["reason"], "redirected")
             # Publié pour ce PC seulement.

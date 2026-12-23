@@ -78,6 +78,20 @@ impl Approval {
                 // La durée est dans la demande : elle ne changera pas pendant l'attente.
                 needed.exposed = exposures(group, scope, None, &sensitive);
             }
+            // Comme une ouverture, mais la limite compte depuis le début.
+            Request::Extend { group, scope, .. } => {
+                let Some(group) = find(&after.groups, group) else {
+                    return Ok(needed);
+                };
+                needed.opened = common(&incoming_ports(group, scope), &sensitive);
+                if !group.permanent
+                    && !is_empty(&needed.opened)
+                    && after.openings.is_too_long_for_sensitive(&group.name, scope)
+                {
+                    return Err(Refusal::SensitiveTooLong(needed.names(&after.catalog)));
+                }
+                needed.exposed = exposures(group, scope, None, &sensitive);
+            }
             // Le même groupe, sous un autre nom.
             Request::Change(Change::GroupRename { .. }) => {}
             // Un lien ajouté ou retiré peut devenir celui d'un groupe qui n'en a pas choisi.
