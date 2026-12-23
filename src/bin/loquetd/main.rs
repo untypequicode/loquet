@@ -3,6 +3,7 @@
 mod access;
 mod approval;
 mod declared;
+mod export;
 mod filter;
 mod links;
 mod network;
@@ -45,7 +46,7 @@ use access::incoming_ports;
 use approval::{Approval, Snapshot};
 use declared::Declared;
 use network::Network;
-use openings::{Openings, find, now};
+use openings::{Openings, find, is_declared_twice, now};
 use serde::Deserialize;
 use services::Catalog;
 use store::Store;
@@ -251,6 +252,7 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
         }
         Ok(Request::Close { group, scope }) => service.close(&group, &scope),
         Ok(Request::Refresh) => service.update(|_| Ok(Vec::new())),
+        Ok(Request::Export { group }) => service.export(&group),
         Ok(Request::ReadyForPassword) => Response::BadRequest,
         Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
         Err(error) => return Err(error),
@@ -338,6 +340,15 @@ impl Service {
         Response::Status(Status { groups, conflicts })
     }
 
+    fn export(&self, name: &str) -> Response {
+        let store = &self.state().store;
+        let catalog = store.catalog(&self.config.services);
+        match export::export(&self.groups(store), name, &self.config, &catalog) {
+            Ok(export) => Response::Export(Box::new(export)),
+            Err(refusal) => Response::Refused(refusal),
+        }
+    }
+
     /// Fait ce qui est demandé, ou rend ce que le mot de passe doit encore approuver.
     fn request(&self, request: &Request, approved: &Approval) -> Result<Response, Box<Approval>> {
         let mut missing = None;
@@ -421,6 +432,9 @@ impl Service {
         self.update(|State { store, openings }| {
             let groups = self.groups(store);
             let group = find(&groups, name).ok_or_else(|| Refusal::UnknownGroup(name.into()))?;
+            if is_declared_twice(&groups, group) {
+                return Err(Refusal::DeclaredTwice(name.to_owned()));
+            }
             openings.close(group, scope, &store.catalog(&self.config.services))?;
             Ok(Vec::new())
         })

@@ -14,6 +14,9 @@ pub enum Command {
         json: bool,
     },
     Services,
+    ExportNix {
+        group: String,
+    },
     Change(Change),
     Open {
         group: String,
@@ -85,6 +88,11 @@ pub fn parse() -> Result<Command, UsageError> {
     if command == "status" {
         words.end()?;
         return Ok(Command::Status { json });
+    }
+    if command == "export-nix" {
+        let group = words.next()?;
+        words.end()?;
+        return Ok(Command::ExportNix { group });
     }
     if ["open", "close"].contains(&command.as_str()) {
         let group = words.next()?;

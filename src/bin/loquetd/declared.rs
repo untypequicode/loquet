@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use loquet::protocol::{
-    Access, Exclusion, Group, Member, PortRange, Ports, Protocol, Refusal, Service,
+    Access, Device, Exclusion, Group, Member, PortRange, Ports, Protocol, Refusal, Service,
     is_valid_service_name,
 };
 use serde::Deserialize;
@@ -21,10 +21,18 @@ pub struct Declared {
 struct DeclaredGroup {
     name: String,
     link: String,
-    members: Vec<Member>,
+    members: Vec<DeclaredMember>,
     incoming: DeclaredPorts,
     /// Tout si absent.
     outgoing: Option<DeclaredPorts>,
+}
+
+#[derive(Deserialize)]
+struct DeclaredMember {
+    name: String,
+    devices: Vec<Device>,
+    incoming: DeclaredPorts,
+    outgoing: DeclaredPorts,
 }
 
 #[derive(Deserialize)]
@@ -60,12 +68,21 @@ impl Declared {
                 Some(ports) => Access::Only(ports.resolve(&catalog).map_err(explain)?),
                 None => Access::All,
             };
+            let mut members = Vec::new();
+            for member in group.members {
+                members.push(Member {
+                    name: member.name,
+                    devices: member.devices,
+                    incoming: member.incoming.resolve(&catalog).map_err(explain)?,
+                    outgoing: member.outgoing.resolve(&catalog).map_err(explain)?,
+                });
+            }
             let mut resolved = Group {
                 permanent: true,
                 active: true,
                 link: Some(group.link),
                 openings: Vec::new(),
-                members: group.members,
+                members,
                 incoming: Access::Only(group.incoming.resolve(&catalog).map_err(explain)?),
                 outgoing,
                 sensitive: Vec::new(),

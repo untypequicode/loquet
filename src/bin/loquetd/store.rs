@@ -166,9 +166,13 @@ impl Store {
             }
             Change::GroupRemove { group } => {
                 let members = self.take_group(group, permanent)?.members;
+                // Exporté dans NixOS, le groupe garde ses membres : pas de rappel.
+                let mut exported = permanent.iter().filter(|other| other.name == *group);
+                let kept = exported.next().map_or(&[][..], |group| &group.members);
                 removed = members
                     .into_keys()
                     .map(|name| self.forget_if_unused(name))
+                    .filter(|removed| !kept.iter().any(|member| member.name == removed.name))
                     .collect();
             }
             Change::MemberAdd { group, member } => {
