@@ -5,7 +5,9 @@ use std::net::IpAddr;
 
 use loquet::{
     check::Question,
-    protocol::{Change, Direction, Exclusion, Permission, PortRange, Protocol, Target},
+    protocol::{
+        Change, Direction, Exclusion, Permission, PortRange, Protocol, SharedDevice, Target,
+    },
 };
 
 use super::text::Texts;
@@ -59,6 +61,14 @@ pub enum Kind {
         group: String,
         member: Option<String>,
         target: Wanted,
+    },
+    /// Les appareils proposés, dans l'ordre du choix.
+    DeviceAttach {
+        shared: Vec<SharedDevice>,
+        /// Celui qui est choisi d'avance.
+        at: usize,
+        member: Option<String>,
+        device: String,
     },
     ServiceAdd,
     PortsAdd {
@@ -288,6 +298,14 @@ impl Form {
         Ok(ports)
     }
 
+    /// L'appareil partagé choisi.
+    pub fn shared(&self) -> Option<&SharedDevice> {
+        match &self.kind {
+            Kind::DeviceAttach { shared, .. } => shared.get(self.chosen(1)),
+            _ => None,
+        }
+    }
+
     /// Le sens choisi pour une autorisation.
     pub fn direction(&self) -> Direction {
         match self.kind {
@@ -337,6 +355,11 @@ impl Form {
                 member: member.clone(),
                 device: device.clone(),
                 addresses: self.addresses(0)?,
+            },
+            Kind::DeviceAttach { shared, .. } => Change::DeviceAttach {
+                member: self.written(0),
+                shared: shared[self.chosen(1)].id.clone(),
+                device: self.written(2),
             },
             Kind::DeviceRename { member, device } => Change::DeviceRename {
                 member: member.clone(),
@@ -424,6 +447,9 @@ pub fn plain_fields(kind: &Kind, texts: &Texts) -> Vec<Field> {
             Field::text(texts.file, texts.file_hint, ""),
             Field::text(texts.link_name, texts.link_name_hint, "").optional(),
         ],
-        Kind::GroupLink { .. } | Kind::Permission { .. } | Kind::Check => Vec::new(),
+        Kind::GroupLink { .. }
+        | Kind::DeviceAttach { .. }
+        | Kind::Permission { .. }
+        | Kind::Check => Vec::new(),
     }
 }

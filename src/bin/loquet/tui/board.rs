@@ -3,7 +3,7 @@
 
 use loquet::protocol::{
     Access, CatalogEntry, Device, Direction, Group, LinkInfo, Member, Name, Opening, Origin, Ports,
-    Reach, Scope, Status, Target,
+    Reach, Scope, SharedDevice, Status, Target,
 };
 
 use super::text::{Texts, fill};
@@ -25,6 +25,8 @@ pub struct Board {
     pub services: Vec<CatalogEntry>,
     /// Les liens importés, puis ceux de NixOS.
     pub links: Vec<LinkInfo>,
+    /// Ceux d'autres comptes Tailscale, qui ne sont à aucun membre.
+    pub shared: Vec<SharedDevice>,
 }
 
 pub struct Entry {
@@ -88,21 +90,21 @@ impl Board {
                 .map(|conflict| (conflict.member.clone(), messages.conflict(conflict)))
                 .collect(),
             names: status.names,
+            shared: status.shared_devices,
             services,
             links,
         }
     }
 
+    /// Les membres dont les appareils se gèrent ici.
+    pub fn own_members(&self) -> Vec<String> {
+        let entries = self.entries.iter();
+        members_of(entries.filter(|entry| !entry.is_own && !entry.group.permanent))
+    }
+
     /// Les noms de tous les membres, qu'ils viennent de Loquet ou de NixOS.
     pub fn members(&self) -> Vec<String> {
-        let groups = self.entries.iter().filter(|entry| !entry.is_own);
-        let mut names: Vec<String> = groups
-            .flat_map(|entry| &entry.group.members)
-            .map(|member| member.name.clone())
-            .collect();
-        names.sort();
-        names.dedup();
-        names
+        members_of(self.entries.iter().filter(|entry| !entry.is_own))
     }
 
     /// Retire ce temps aux ouvertures. Vrai si l'une d'elles vient de se terminer.
@@ -133,6 +135,16 @@ impl Board {
             entry.group.openings.clear();
         }
     }
+}
+
+fn members_of<'a>(entries: impl Iterator<Item = &'a Entry>) -> Vec<String> {
+    let mut names: Vec<String> = entries
+        .flat_map(|entry| &entry.group.members)
+        .map(|member| member.name.clone())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
 }
 
 impl Entry {
