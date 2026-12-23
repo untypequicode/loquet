@@ -223,6 +223,17 @@ in
         t.assertEqual(warnings, "")
         run("group", "remove", "vide")
 
+    with subtest("l'appareil principal est exporté"):
+        run("group", "add", "deux")
+        run("group", "link", "deux", "lq-friends")
+        run("member", "add", "deux", "dave", user="root")
+        run("device", "add", "dave", "fixe", "10.90.0.20")
+        run("device", "add", "dave", "tour", "10.90.0.21")
+        run("member", "primary", "dave", "tour")
+        code, warnings = export("deux")
+        t.assertIn("primaryDevice = \"tour\";\n", code)
+        run("group", "remove", "deux")
+
     for name, link in [("ancien", "wg-old"), ("autre", "lq-friends")]:
         run("group", "add", name)
         run("group", "link", name, link)

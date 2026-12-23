@@ -86,6 +86,7 @@ impl Declared {
                 incoming: Access::Only(group.incoming.resolve(&catalog).map_err(explain)?),
                 outgoing,
                 sensitive: Vec::new(),
+                sensitive_permissions: Vec::new(),
                 name: group.name,
             };
             catalog.fill(&mut resolved);

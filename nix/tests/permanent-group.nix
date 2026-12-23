@@ -210,9 +210,13 @@ in
             "  Sortant\n"
             "    tout\n"
             "  Accès sensibles\n"
-            "    Bureau à distance, MySQL, T3 Code\n",
+            "    Bureau à distance, MySQL, T3 Code\n\n"
+            "Noms simples, sur ce PC seulement\n"
+            "  alice: alice, laptop (${addresses.alice}, ${addresses6.alice})\n"
+            "  laptop: alice, laptop (${addresses.alice}, ${addresses6.alice})\n",
         )
         t.assertIn("  Outgoing\n    everything\n", pc.succeed(loquet("status", lang="en_US")))
+        ADDRESSES = ["${addresses.alice}", "${addresses6.alice}"]
         t.assertEqual(
             json.loads(pc.succeed(loquet("status --json"))),
             {"lockdown": False, "groups": [{
@@ -239,7 +243,18 @@ in
                 }},
                 "outgoing": "all",
                 "sensitive": ["Bureau à distance", "MySQL", "T3 Code"],
-            }]},
+                "sensitive_permissions": [{
+                    "member": None,
+                    "permission": {
+                        "direction": "incoming",
+                        "target": {"ports": ["tcp", {"from": 3000, "to": 3999}]},
+                    },
+                    "services": ["Bureau à distance", "MySQL", "T3 Code"],
+                }],
+            }], "names": [
+                {"member": "alice", "device": None, "primary": "laptop", "host": "alice", "addresses": ADDRESSES},
+                {"member": "alice", "device": "laptop", "host": "laptop", "addresses": ADDRESSES},
+            ]},
         )
 
     with subtest("le filtrage ne dépend pas de loquetd"):
