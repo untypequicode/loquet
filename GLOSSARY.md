@@ -9,7 +9,7 @@ Un ensemble de **Membres** qui partagent les mêmes **Autorisations**.
 _À éviter_ : réseau, équipe
 
 **Mes PC** (`Own devices`):
-Le **Groupe** toujours actif des machines du compte Tailscale du propriétaire, entre lesquelles tout est ouvert. Une machine partagée par quelqu'un d'autre n'en fait jamais partie.
+Le **Groupe** toujours actif des machines du propriétaire, entre lesquelles tout est ouvert : celles de son compte Tailscale, et celles que la configuration du système déclare sur un **Lien** WireGuard. Une machine partagée par quelqu'un d'autre n'en fait jamais partie.
 _À éviter_ : machines de confiance
 
 **Groupe limité** (`Restricted group`):
@@ -35,13 +35,13 @@ _À éviter_ : invité
 L'**Appareil** désigné par le nom de son **Membre**.
 
 **Nom simple** (`Name`):
-Ce qu'on tape à la place d'une adresse pour joindre un **Appareil**, sur ce PC seulement. Loquet le tire du nom de l'**Appareil** ou de son **Membre**. Il ne dit rien des **Autorisations**. Tailscale donne ceux de **Mes PC**.
+Ce qu'on tape à la place d'une adresse pour joindre un **Appareil**, sur ce PC seulement. Loquet le tire du nom de l'**Appareil** ou de son **Membre**. Il ne dit rien des **Autorisations**. Dans **Mes PC**, Tailscale donne ceux des machines de son compte.
 _À éviter_ : alias, nom de domaine
 
 ## Accès
 
 **Lien** (`Link`):
-Le réseau privé par lequel on joint un **Appareil** : WireGuard ou Tailscale.
+Le réseau privé par lequel on joint un **Appareil** : WireGuard ou Tailscale. Un **Lien** WireGuard mène à un serveur, ou directement à une autre machine, et peut passer dans un autre.
 _À éviter_ : connexion, tunnel, invitation
 
 **Lien préféré** (`Preferred link`):

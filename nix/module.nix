@@ -15,7 +15,13 @@ let
         inherit (link) addresses;
         public_key = link.server.publicKey;
         inherit (link.server) endpoint;
+        listen_port = link.listenPort;
+        auto_start = link.autoStart;
       }) cfg.links;
+      own_devices = lib.mapAttrsToList (name: device: {
+        inherit name;
+        inherit (device) link addresses;
+      }) cfg.ownDevices;
       chains = lib.mapAttrs (
         name: _: "group_${builtins.substring 0 16 (builtins.hashString "sha256" name)}"
       ) cfg.groups;
@@ -49,6 +55,7 @@ in
     ./tailscale.nix
     ./network.nix
     ./notification.nix
+    ./own-devices.nix
   ];
 
   options.services.loquet = {
@@ -67,6 +74,14 @@ in
       description = "Ce que loquetd doit savoir de cette configuration.";
     };
 
+    configPath = lib.mkOption {
+      type = lib.types.str;
+      internal = true;
+      readOnly = true;
+      default = "loquet/config.json";
+      description = "Le même fichier dans `/etc`, pour les services qu'un changement ne doit pas relancer.";
+    };
+
     users = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
@@ -77,6 +92,7 @@ in
 
   config = lib.mkIf cfg.enable {
     environment.systemPackages = [ cfg.package ];
+    environment.etc.${cfg.configPath}.source = configFile;
 
     users.groups.loquet.members = cfg.users;
 

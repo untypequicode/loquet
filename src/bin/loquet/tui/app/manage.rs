@@ -402,7 +402,7 @@ impl App {
         }
         let names = self.board.names.iter();
         let notes: Vec<String> = names
-            .filter(|name| name.member == member)
+            .filter(|name| !name.own_device && name.member == member)
             .map(|name| names::describe_name(name, self.messages))
             .collect();
         Menu {

@@ -19,17 +19,17 @@ use loquet::protocol::{Access, Group, Ports, Scope};
 
 use crate::{
     Config,
-    access::{Grant, Via, grants},
+    access::{Grant, grants},
     lockdown,
     openings::{Openings, now},
-    published,
+    own_devices, published,
 };
 
 /// Le même chemin que dans le module NixOS. Effacé au redémarrage.
 pub const RUNTIME_DIR: &str = "/run/loquetd";
 
-/// Dans `nix/filter.nix`.
-pub const ACCEPT_ON_TAILSCALE: &str = "goto accept_own_device";
+/// Accepte, et retient que l'échange passe par un lien. Dans `nix/filter.nix`.
+pub const ACCEPT: &str = "goto accept_own_device";
 
 /// Les règles d'un ensemble d'autorisations dans une chaîne.
 pub type Rules = fn(&Config, &[Grant]) -> String;
@@ -48,10 +48,14 @@ enum Side {
     Out,
 }
 
-/// Les règles des groupes permanents, à inclure dans la table de `nix/filter.nix`.
+/// Les règles des groupes permanents et celles de Mes PC par WireGuard, à inclure dans la
+/// table de `nix/filter.nix`. Rien ne modifie ces dernières ensuite.
 pub fn permanent_rules(config: &Config) -> String {
+    let mut own = own_devices::grants(config);
+    own.extend(own_devices::carried(config));
     let mut text = String::new();
     for (suffix, rules) in CHAINS {
+        text += &block(&format!("own_wireguard_{suffix}"), &rules(config, &own));
         let mut jumps = String::new();
         for group in &config.groups {
             let chain = &config.chains[&group.name];
@@ -125,14 +129,6 @@ pub fn enforce(
     ))
 }
 
-/// Tailscale : la table ne marque d'elle-même que ce qui passe par WireGuard.
-pub fn verdict(via: &Via) -> &'static str {
-    match via {
-        Via::Wireguard(_) => "accept",
-        Via::Tailscale => ACCEPT_ON_TAILSCALE,
-    }
-}
-
 pub fn is_loaded() -> io::Result<bool> {
     let table = Command::new("nft")
         .args(["list", "chain", "inet", "loquet", "openings_in"])
@@ -198,12 +194,11 @@ fn rules(config: &Config, grants: &[Grant], side: Side) -> String {
                     format!("oifname \"{name}\" {family} saddr {own} {family} daddr {devices}")
                 }
             } + &deadline;
-            let verdict = verdict(&grant.via);
             for accepted in accept("original", "dport", requests)
                 .into_iter()
                 .chain(accept("reply", "sport", replies))
             {
-                _ = writeln!(text, "{matches} {accepted} {verdict}");
+                _ = writeln!(text, "{matches} {accepted} {ACCEPT}");
             }
             _ = writeln!(text, "{matches} jump icmp_errors");
             if grant.ping {

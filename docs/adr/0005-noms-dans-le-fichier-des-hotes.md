@@ -15,7 +15,8 @@ L'essai (#3) a comparé quatre mécanismes. C'est le seul qui marche avec un DNS
 - Un nom de Loquet est libre, un nom d'hôte ne l'est pas. Loquet retire les accents, met en minuscules et remplace le reste par des tirets : « PC d'Éloïse » devient `pc-d-eloise`. Seul ce résultat est écrit dans le fichier. Un nom sans équivalent, ou qu'un navigateur lirait comme une adresse (`1234`), est refusé.
 - Un nom déjà pris est refusé à l'ajout. S'il est pris après coup par la configuration, l'hôte déclaré l'emporte. Entre deux noms de Loquet, aucun ne marche : mener chez quelqu'un d'autre serait pire que ne mener nulle part. `status` dit pourquoi.
 - Le premier appareil d'un membre est son appareil principal jusqu'à ce que le propriétaire en choisisse un autre. Si l'appareil principal est retiré et qu'il en reste plusieurs, le nom du membre ne mène nulle part en attendant un choix.
-- Tailscale nomme déjà les appareils de Mes PC (MagicDNS). Loquet ne les nomme pas une deuxième fois, car deux sources pourraient se contredire, mais aucun membre ne peut prendre leur nom.
+- Loquet nomme les appareils de Mes PC déclarés dans NixOS, et leur nom l'emporte sur celui d'un membre.
+- Tailscale nomme déjà les autres appareils de Mes PC (MagicDNS). Loquet ne les nomme pas une deuxième fois, car deux sources pourraient se contredire, mais aucun membre ne peut prendre leur nom.
 - Un nom ne dit rien de l'accès : il existe aussi quand le groupe est éteint. Une adresse désactivée par un conflit n'est pas nommée.
 
 ## Limites
