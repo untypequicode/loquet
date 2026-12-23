@@ -15,7 +15,7 @@ let
   cfg = config.services.loquet;
 in
 {
-  config = lib.mkIf (cfg.enable && cfg.links != { }) {
+  config = lib.mkIf cfg.enable {
     systemd.sockets.loquet-network = {
       description = "Changements de réseau suivis par Loquet";
       wantedBy = [ "sockets.target" ];
@@ -34,7 +34,7 @@ in
       startLimitIntervalSec = 0;
       serviceConfig = {
         Type = "oneshot";
-        ExecStart = "${lib.getExe' cfg.package "loquetd"} network-changed ${cfg.configFile}";
+        ExecStart = "${lib.getExe' cfg.package "loquetd"} network-changed ${cfg.configFile} /var/lib/loquet/groups.json";
         Restart = "on-failure";
         RestartSec = 10;
 

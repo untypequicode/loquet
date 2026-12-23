@@ -2,6 +2,7 @@
 
 mod agent;
 mod args;
+mod import;
 mod messages;
 mod notify;
 
@@ -69,6 +70,8 @@ fn main() -> ExitCode {
             messages,
         ),
         Ok(Command::Notify) => notify::run(messages).map(|()| String::new()),
+        Ok(Command::Import { file, name }) => import::import(&file, name.as_deref(), messages),
+        Ok(Command::LinkRemove { link }) => apply(Request::LinkRemove { link }, messages),
         Ok(Command::Close { group, scope }) => apply(Request::Close { group, scope }, messages),
         Err(error) => {
             if let Some(explanation) = messages.usage_error(&error) {
