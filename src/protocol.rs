@@ -171,6 +171,8 @@ pub enum Refusal {
     InvalidName(String),
     /// Le mot de passe n'a pas été donné.
     NotAuthorized,
+    /// Le groupe visé a disparu pendant l'attente du mot de passe.
+    GroupReplaced(String),
     /// Trop de demandes attendent un mot de passe.
     Busy,
     SaveFailed(String),

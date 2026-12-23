@@ -138,6 +138,26 @@ in
         status, output = answer("secret")
         t.assertEqual(status, 0, output)
 
+    with subtest("abandonner la demande l'annule pour de bon"):
+        on_tty("member add jeux dave")
+        pc.wait_until_succeeds("pgrep -x pkcheck")
+        pc.succeed("pkill -x loquet")
+        # Plus rien n'attend le mot de passe, même si l'agent est encore là.
+        pc.wait_until_fails("pgrep -x pkcheck", timeout=10)
+        pc.succeed("pkill -x pkttyagent || true", "stty -F /dev/tty1 sane")
+
+    with subtest("le mot de passe ne vaut pas pour un autre groupe du même nom"):
+        run("group add ephemere")
+        on_tty("member add ephemere dave")
+        pc.wait_until_tty_matches("1", r"ajouter un membre[\s\S]*(Password|Mot de passe) ?:")
+        run("group remove ephemere")
+        run("group add ephemere")
+        status, output = answer("secret")
+        t.assertEqual(status, 1, output)
+        t.assertIn("a été remplacé", output)
+        t.assertEqual(groups()["ephemere"]["members"], [])
+        run("group remove ephemere")
+
     with subtest("sans personne pour donner le mot de passe, rien ne change"):
         refused("member add jeux carol", "Mot de passe non donné ou refusé")
         t.assertEqual([m["name"] for m in groups()["jeux"]["members"]], ["alice", "bob"])
@@ -186,6 +206,13 @@ in
 
     def nothing_passes():
         alice.wait_until_succeeds(http(PC), timeout=60)
+        # Le lien ne connaît que les membres de NixOS. On y fait passer bob, pour
+        # que seul le filtrage puisse le bloquer.
+        pc.succeed(
+            "wg set wg-friends peer '${keys.server.public}'"
+            f" allowed-ips {ALICE}/32,{BOB}/32",
+            f"ip route replace {BOB} dev wg-friends",
+        )
         # bob est bien là, joignable par les autres membres.
         alice.wait_until_succeeds(http(BOB), timeout=60)
         for port in [80, 3500, 8080]:

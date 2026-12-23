@@ -39,6 +39,7 @@ pub struct Messages {
     pub unknown_permission: &'static str,
     pub invalid_name: &'static str,
     pub not_authorized: &'static str,
+    pub group_replaced: &'static str,
     pub busy: &'static str,
     pub save_failed: &'static str,
     pub delete_config: &'static str,
@@ -102,6 +103,7 @@ modifie services.loquet.groups, puis reconstruis le système.",
     invalid_name: "Nom refusé : « {} ». Il faut 1 à 63 caractères, \
 sans « - » au début ni espace au début ou à la fin.",
     not_authorized: "Mot de passe non donné ou refusé. Rien n'a changé.",
+    group_replaced: "Le groupe « {} » a été remplacé pendant l'attente. Rien n'a changé.",
     busy: "Trop de demandes attendent déjà un mot de passe. Réponds-y ou annule-les.",
     save_failed: "Impossible d'enregistrer le changement : {}",
     delete_config: "Pense à supprimer la config de « {} » sur le serveur WireGuard.",
@@ -165,6 +167,7 @@ edit services.loquet.groups, then rebuild the system.",
     invalid_name: "Name refused: \"{}\". It takes 1 to 63 characters, \
 with no leading \"-\" and no leading or trailing space.",
     not_authorized: "Password not given or refused. Nothing changed.",
+    group_replaced: "The group \"{}\" was replaced while waiting. Nothing changed.",
     busy: "Too many requests are already waiting for a password. Answer or cancel them.",
     save_failed: "Could not save the change: {}",
     delete_config: "Remember to delete the config of \"{}\" on the WireGuard server.",
@@ -201,6 +204,7 @@ impl Messages {
             // Le nom refusé peut contenir de quoi dérégler le terminal.
             Refusal::InvalidName(name) => (self.invalid_name, name.escape_debug().to_string()),
             Refusal::NotAuthorized => (self.not_authorized, String::new()),
+            Refusal::GroupReplaced(name) => (self.group_replaced, name.clone()),
             Refusal::Busy => (self.busy, String::new()),
             Refusal::SaveFailed(error) => (self.save_failed, error.clone()),
         };
