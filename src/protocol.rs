@@ -11,7 +11,10 @@ use std::{
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::wireguard::WireguardConfig;
+use crate::{
+    check::{Check, Question},
+    wireguard::WireguardConfig,
+};
 
 /// Le même chemin que dans le module NixOS.
 pub const SOCKET_PATH: &str = "/run/loquet/loquetd.sock";
@@ -53,6 +56,7 @@ pub enum Request {
     Refresh,
     /// Le catalogue des services.
     Services,
+    Check(Question),
     /// Après [`Response::PasswordNeeded`] : quelqu'un peut répondre à polkit.
     ReadyForPassword,
 }
@@ -81,6 +85,7 @@ pub enum Response {
         sensitive: Vec<String>,
     },
     Services(Vec<Service>),
+    Check(Check),
     /// Rien n'a changé.
     Refused(Refusal),
     /// Demande illisible, par exemple après une mise à jour d'un seul des deux
@@ -374,6 +379,7 @@ pub enum Refusal {
     /// Pendant l'attente du mot de passe, la demande s'est mise à ouvrir davantage.
     ChangedWhileWaiting,
     AddressConflict(IpAddr, ConflictKind),
+    CheckFailed(String),
 }
 
 /// Ce que les autorisations laissent passer dans un sens.

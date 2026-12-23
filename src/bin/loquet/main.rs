@@ -2,6 +2,7 @@
 
 mod agent;
 mod args;
+mod check;
 mod import;
 mod messages;
 
@@ -41,6 +42,7 @@ fn main() -> ExitCode {
                 describe(&status, messages)
             }
         }),
+        Ok(Command::Check { question, json }) => return check::run(question, json, messages),
         Ok(Command::Services) => fetch_services(messages),
         Ok(Command::Change(change)) => apply(Request::Change(change), messages),
         Ok(Command::Open {

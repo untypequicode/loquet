@@ -2,10 +2,12 @@
 
 mod access;
 mod approval;
+mod check;
 mod declared;
 mod filter;
 mod imports;
 mod links;
+mod listening;
 mod lockdown;
 mod network;
 mod openings;
@@ -35,6 +37,7 @@ use std::{
 };
 
 use loquet::{
+    check::Question,
     protocol::{
         Change, Connection, Direction, Group, Lasting, Refusal, RemovedMember, Request, Response,
         SOCKET_PATH, Scope, Status,
@@ -302,6 +305,7 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
                 Err(needed) => return ask_password(service, client, request, needed),
             }
         }
+        Ok(Request::Check(question)) => service.check(&question),
         Ok(Request::Close { group, scope }) => service.close(&group, &scope),
         Ok(Request::Lockdown) => service.lockdown(),
         Ok(Request::Refresh) => service.update(|_| Ok(Vec::new())),
@@ -404,6 +408,18 @@ impl Service {
             groups,
             conflicts,
         })
+    }
+
+    fn check(&self, question: &Question) -> Response {
+        let State {
+            store,
+            mut openings,
+            locked,
+        } = self.state().clone();
+        let groups = self.groups(&store);
+        openings.prune(&groups, now());
+        check::check(&self.config(&store), &groups, &openings, locked, question)
+            .map_or_else(Response::Refused, Response::Check)
     }
 
     /// Fait ce qui est demandé, ou rend ce que le mot de passe doit encore approuver.
