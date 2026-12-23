@@ -55,5 +55,5 @@ _À éviter_ : session, activation
 Un accès qui permettrait de prendre le contrôle du PC ou de lire ses données, comme SSH, T3 Code ou une base de données.
 
 **Coupure d'urgence** (`Lockdown`):
-L'arrêt immédiat de tous les accès, sauf ceux de **Mes PC**. Elle dure jusqu'à ce que le propriétaire la lève, même après un redémarrage.
+L'arrêt immédiat de tous les accès, sauf ceux de **Mes PC**. Elle dure jusqu'à ce que le propriétaire la lève, même après un redémarrage. Seuls les **Groupes permanents** reviennent alors, sauf ceux qui avaient été fermés ; les **Ouvertures** sont perdues.
 _À éviter_ : panique, kill switch

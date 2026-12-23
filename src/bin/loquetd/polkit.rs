@@ -9,8 +9,9 @@ use rustix::{
 
 use rustix::net::sockopt::socket_peercred;
 
-/// La même action que dans `polkit/`.
-const ADD_MEMBER: &str = "io.github.untypequicode.loquet.add-member";
+/// Les mêmes actions que dans `polkit/`.
+pub const ADD_MEMBER: &str = "io.github.untypequicode.loquet.add-member";
+pub const LIFT_LOCKDOWN: &str = "io.github.untypequicode.loquet.lift-lockdown";
 
 /// Le programme au bout du socket, désigné d'une façon qu'un autre processus ne
 /// peut pas reprendre.
@@ -35,9 +36,9 @@ pub fn caller(stream: &UnixStream) -> io::Result<Caller> {
 impl Caller {
     /// Attend la réponse de la personne. Faux si elle refuse, se trompe, si
     /// personne ne peut lui poser la question, ou si `client` abandonne.
-    pub fn may_add_member(&self, client: &UnixStream) -> io::Result<bool> {
+    pub fn may(&self, action: &str, client: &UnixStream) -> io::Result<bool> {
         let mut check = Command::new("pkcheck")
-            .args(["--action-id", ADD_MEMBER, "--process", &self.0])
+            .args(["--action-id", action, "--process", &self.0])
             .arg("--allow-user-interaction")
             .spawn()?;
         loop {
