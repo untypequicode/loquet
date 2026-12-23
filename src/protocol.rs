@@ -49,6 +49,10 @@ pub enum Request {
     },
     /// Remet le pare-feu et les liens en accord avec les ouvertures.
     Refresh,
+    /// Le catalogue des services.
+    Services,
+    /// Après [`Response::PasswordNeeded`] : quelqu'un peut répondre à polkit.
+    ReadyForPassword,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -59,7 +63,17 @@ pub enum Response {
     Changed {
         /// Les membres retirés d'un groupe.
         removed: Vec<RemovedMember>,
+        /// Les services sensibles que contient ce qui vient d'être ajouté.
+        #[serde(default)]
+        sensitive: Vec<String>,
     },
+    /// Le mot de passe est nécessaire. Le client répond
+    /// [`Request::ReadyForPassword`], puis reçoit la vraie réponse.
+    PasswordNeeded {
+        /// Les services sensibles concernés.
+        sensitive: Vec<String>,
+    },
+    Services(Vec<Service>),
     /// Rien n'a changé.
     Refused(Refusal),
     /// Demande illisible, par exemple après une mise à jour d'un seul des deux
@@ -115,6 +129,19 @@ pub struct Group {
     pub members: Vec<Member>,
     pub incoming: Access,
     pub outgoing: Access,
+    /// Les services sensibles que ce PC expose quand le groupe est actif.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sensitive: Vec<String>,
+}
+
+/// Un nom donné à des ports, commun à tous les groupes.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Service {
+    pub name: String,
+    pub tcp: Vec<PortRange>,
+    pub udp: Vec<PortRange>,
+    pub sensitive: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -165,8 +192,8 @@ pub enum Lasting {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Opening {
-    /// Change dès que l'échéance change : une demande faite pour l'ancienne ne vaut
-    /// plus.
+    /// Change aussi à chaque prolongation : une demande faite pour l'ancienne échéance
+    /// ne vaut plus.
     #[serde(default)]
     pub id: u64,
     #[serde(flatten)]
@@ -219,6 +246,22 @@ pub enum Change {
     },
     PermissionAdd(Permission),
     PermissionRemove(Permission),
+    /// Crée le service, ou lui ajoute des ports.
+    ServiceAdd {
+        service: String,
+        ports: Vec<(Protocol, PortRange)>,
+        except: Vec<Exclusion>,
+    },
+    /// Sans port, tout le service est retiré.
+    ServiceRemove {
+        service: String,
+        ports: Vec<(Protocol, PortRange)>,
+    },
+    /// Marque le service comme sensible, ou retire ce marqueur.
+    ServiceMark {
+        service: String,
+        sensitive: bool,
+    },
 }
 
 /// Le droit, pour un groupe ou l'un de ses membres, de joindre des ports dans un sens.
@@ -229,6 +272,17 @@ pub struct Permission {
     pub member: Option<String>,
     pub direction: Direction,
     pub target: Target,
+    /// Ce qu'il faut retirer d'une plage de ports.
+    #[serde(default)]
+    pub except: Vec<Exclusion>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Exclusion {
+    Ports(PortRange),
+    /// Les ports qu'a ce service au moment de la demande.
+    Service(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -244,6 +298,7 @@ pub enum Target {
     /// Tout, ce qui n'existe que pour le sortant d'un groupe.
     All,
     Ports(Protocol, PortRange),
+    Service(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -296,6 +351,21 @@ pub enum Refusal {
     NotOpen,
     /// L'ouverture à prolonger dure jusqu'au redémarrage.
     NoEnd,
+    UnknownService(String),
+    /// Le service est déclaré dans NixOS.
+    PermanentService(String),
+    /// Le service est fourni avec Loquet.
+    BuiltinService(String),
+    /// Le service est autorisé dans ces groupes.
+    ServiceInUse(Vec<String>),
+    /// Le service n'a pas exactement cette plage de ports.
+    UnknownPort(PortRange),
+    /// Les exclusions ne laissent aucun port.
+    NothingLeft,
+    /// Ces services sensibles seraient ouverts plus de 8 h.
+    SensitiveTooLong(Vec<String>),
+    /// Pendant l'attente du mot de passe, la demande s'est mise à ouvrir davantage.
+    ChangedWhileWaiting,
     AddressConflict(IpAddr, ConflictKind),
 }
 
@@ -312,6 +382,8 @@ pub enum Access {
 pub struct Ports {
     pub tcp: Vec<PortRange>,
     pub udp: Vec<PortRange>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub services: Vec<Service>,
 }
 
 impl fmt::Display for Protocol {
@@ -417,6 +489,13 @@ impl Write for Connection {
     fn flush(&mut self) -> io::Result<()> {
         self.stream.flush()
     }
+}
+
+/// Les mots que la ligne de commande lit autrement qu'un nom de service.
+const RESERVED_WORDS: [&str; 3] = ["tcp", "udp", "all"];
+
+pub fn is_valid_service_name(name: &str) -> bool {
+    is_valid_name(name) && !RESERVED_WORDS.contains(&name)
 }
 
 /// Faux si le nom ne peut pas être affiché ni retapé sans ambiguïté.
