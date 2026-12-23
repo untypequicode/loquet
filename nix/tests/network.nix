@@ -38,6 +38,11 @@ let
     alice = "10.90.0.3";
     bob = "10.90.0.4";
   };
+  addresses6 = {
+    pc = "fd90::2";
+    alice = "fd90::3";
+    bob = "fd90::4";
+  };
 
   port = 51820;
   serverAddress = "192.168.1.10";
@@ -73,7 +78,10 @@ let
   member = name: address: {
     imports = [ (publicInterface address) ];
     networking.wireguard.interfaces.wg0 = {
-      ips = [ "${addresses.${name}}/32" ];
+      ips = [
+        "${addresses.${name}}/32"
+        "${addresses6.${name}}/128"
+      ];
       privateKey = keys.${name}.private;
       peers = [
         {
@@ -81,6 +89,7 @@ let
           endpoint = "${serverAddress}:${toString port}";
           allowedIPs = [
             "10.90.0.0/24"
+            "fd90::/64"
             localNetwork
           ];
           persistentKeepalive = 5;
@@ -90,17 +99,20 @@ let
   };
 in
 {
-  inherit neighborAddress;
+  inherit neighborAddress serverAddress;
 
   wireguard = {
-    inherit addresses keys;
+    inherit addresses addresses6 keys;
     endpoint = "${serverAddress}:${toString port}";
   };
 
   nodes = {
     server = {
       imports = [ (publicInterface serverAddress) ];
-      boot.kernel.sysctl."net.ipv4.ip_forward" = 1;
+      boot.kernel.sysctl = {
+        "net.ipv4.ip_forward" = 1;
+        "net.ipv6.conf.all.forwarding" = 1;
+      };
       networking = {
         firewall.allowedUDPPorts = [ port ];
         wireguard.interfaces.wg0 = {
@@ -108,7 +120,11 @@ in
           privateKey = keys.server.private;
           peers = map (name: {
             publicKey = keys.${name}.public;
-            allowedIPs = [ "${addresses.${name}}/32" ] ++ lib.optional (name == "pc") localNetwork;
+            allowedIPs = [
+              "${addresses.${name}}/32"
+              "${addresses6.${name}}/128"
+            ]
+            ++ lib.optional (name == "pc") localNetwork;
           }) (builtins.attrNames addresses);
         };
       };
