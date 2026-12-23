@@ -5,6 +5,7 @@ mod args;
 mod import;
 mod messages;
 mod notify;
+mod own_devices;
 
 use std::{
     io::{self, Write},
@@ -14,8 +15,8 @@ use std::{
 };
 
 use loquet::protocol::{
-    Access, Connection, Direction, Group, Member, Opening, PortRange, Ports, Reach, Request,
-    Response, SOCKET_PATH, Service, Status, Target,
+    Access, Connection, Device, Direction, Group, Member, Opening, PortRange, Ports, Reach,
+    Request, Response, SOCKET_PATH, Service, Status, Target,
 };
 
 use agent::Agent;
@@ -180,21 +181,23 @@ fn exchange(request: &Request, messages: &Messages) -> io::Result<Response> {
 }
 
 fn describe(status: &Status, messages: &Messages) -> String {
-    let mut parts = Vec::new();
+    let mut sections = Vec::new();
     if status.lockdown {
-        parts.push(messages.lockdown.to_owned());
+        sections.push(messages.lockdown.to_owned());
     }
+    let own_devices = status.own_devices.iter();
+    sections.extend(own_devices.map(|devices| own_devices::describe(devices, messages)));
     if status.groups.is_empty() {
-        parts.push(messages.no_groups.to_owned());
+        sections.push(messages.no_groups.to_owned());
     }
     let groups = status.groups.iter();
-    parts.extend(groups.map(|group| describe_group(group, messages)));
+    sections.extend(groups.map(|group| describe_group(group, messages)));
     if !status.conflicts.is_empty() {
         let conflicts = status.conflicts.iter();
         let lines: Vec<String> = conflicts.map(|c| messages.conflict(c)).collect();
-        parts.push(format!("{}\n  {}", messages.conflicts, lines.join("\n  ")));
+        sections.push(format!("{}\n  {}", messages.conflicts, lines.join("\n  ")));
     }
-    parts.join("\n\n")
+    sections.join("\n\n")
 }
 
 fn describe_group(group: &Group, messages: &Messages) -> String {
@@ -305,11 +308,7 @@ fn describe_end(opening: &Opening, messages: &Messages) -> String {
 }
 
 fn describe_member(member: &Member, messages: &Messages) -> Vec<String> {
-    let devices: Vec<String> = member
-        .devices
-        .iter()
-        .map(|device| format!("{} ({})", device.name, join(&device.addresses)))
-        .collect();
+    let devices: Vec<String> = member.devices.iter().map(describe_device).collect();
     let devices = if devices.is_empty() {
         messages.no_devices.to_owned()
     } else {
@@ -326,6 +325,10 @@ fn describe_member(member: &Member, messages: &Messages) -> Vec<String> {
         }
     }
     lines
+}
+
+fn describe_device(device: &Device) -> String {
+    format!("{} ({})", device.name, join(&device.addresses))
 }
 
 fn describe_access(access: &Access, messages: &Messages) -> Vec<String> {

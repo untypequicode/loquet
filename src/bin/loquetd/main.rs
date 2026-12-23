@@ -9,11 +9,13 @@ mod links;
 mod lockdown;
 mod network;
 mod openings;
+mod own_devices;
 mod polkit;
 mod ports;
 mod published;
 mod services;
 mod store;
+mod tailscale;
 
 use std::{
     collections::BTreeMap,
@@ -81,6 +83,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(15);
 struct ConfigFile {
     links: BTreeMap<String, Link>,
     chains: BTreeMap<String, String>,
+    tailscale: bool,
     #[serde(flatten)]
     declared: Declared,
 }
@@ -93,6 +96,8 @@ struct Config {
     groups: Vec<Group>,
     /// Le début du nom des chaînes nftables de chaque groupe permanent.
     chains: BTreeMap<String, String>,
+    /// Tailscale est là, et Mes PC avec lui.
+    tailscale: bool,
     /// Les services de Loquet et de NixOS.
     services: Catalog,
 }
@@ -138,6 +143,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
     match arguments.as_slice() {
         [command] if command == "refresh" => refresh(),
+        [command] if command == "restore-own-devices" => own_devices::restore(),
+        [command] if command == "follow-own-devices" => own_devices::follow(),
         [command] if command == "usable" => print_usable(),
         [command, lockdown_file] if command == "boot" => {
             Ok(lockdown::boot(lockdown_file.as_ref())?)
@@ -159,7 +166,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         [config_file, store_file] => serve(config_file.as_ref(), store_file.as_ref()),
         _ => Err(
             "usage: loquetd <config> <restricted groups> | rules <config> | refresh \
-                  | usable | network-changed <config> <restricted groups> \
+                   | restore-own-devices | follow-own-devices \
+                   | usable | network-changed <config> <restricted groups> \
                   | up <restricted groups> <link> | boot <lockdown>"
                 .into(),
         ),
@@ -270,6 +278,7 @@ fn read_config(path: &Path) -> Result<Config, Box<dyn Error>> {
         links: config.links,
         groups,
         chains: config.chains,
+        tailscale: config.tailscale,
         services,
     })
 }
@@ -402,8 +411,10 @@ impl Service {
                 !locked && (!openings.is_restricted_now(group) || !group.openings.is_empty());
         }
         groups.sort_by(|a, b| a.name.cmp(&b.name));
+        let own_devices = self.config.tailscale.then(own_devices::status);
         let conflicts = Network::read(&self.config(store).links).conflicts(&groups);
         Response::Status(Status {
+            own_devices,
             lockdown: locked,
             groups,
             conflicts,
