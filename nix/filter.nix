@@ -15,9 +15,9 @@ let
   toSet = elements: "{ ${lib.concatStringsSep ", " elements} }";
   inherit (config.services) tailscale;
   quote = map (name: ''"${name}"'');
-  wireguard = builtins.attrNames cfg.links;
-  interfaces = wireguard ++ lib.optional tailscale.enable tailscale.interfaceName;
-  linkSet = toSet (quote interfaces);
+  # Les liens importés n'existent pas encore : leur préfixe les bloque d'avance.
+  wireguard = builtins.attrNames cfg.links ++ [ cfg.importedLinks ];
+  linkSet = toSet (quote (wireguard ++ lib.optional tailscale.enable tailscale.interfaceName));
 
   # Les règles des groupes permanents, écrites par le même programme que celles des
   # ouvertures : les deux ne peuvent pas se contredire.
@@ -26,7 +26,7 @@ let
   '';
 in
 {
-  config = lib.mkIf (cfg.enable && interfaces != [ ]) {
+  config = lib.mkIf cfg.enable {
     networking.nftables.enable = true;
 
     # Une acceptation dans une table n'empêche pas une autre de bloquer : le
@@ -44,6 +44,7 @@ in
       content = ''
         set links {
           type ifname
+          flags interval
           elements = ${linkSet}
         }
 
@@ -55,7 +56,7 @@ in
           # Une machine d'un autre réseau qui utilise l'adresse d'un membre : les
           # réponses iraient au membre, par le lien. Pas Tailscale : avec un nœud de sortie,
           # ses routes couvrent toutes les adresses.
-          ${lib.optionalString (wireguard != [ ]) "fib saddr oifname ${toSet (quote wireguard)} drop"}
+          fib saddr oifname ${toSet (quote wireguard)} drop
         }
 
         chain output {

@@ -14,7 +14,11 @@ use loquet::protocol::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{ports::single, services::Catalog};
+use crate::{
+    imports::{Imported, ImportedLinks},
+    ports::single,
+    services::Catalog,
+};
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Store {
@@ -29,6 +33,8 @@ pub struct Store {
     /// Les services fournis avec Loquet dont le propriétaire a changé le marqueur.
     #[serde(default)]
     markers: BTreeMap<String, bool>,
+    #[serde(default)]
+    links: ImportedLinks,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -75,7 +81,28 @@ impl Store {
     }
 
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        save_file(path, &serde_json::to_vec(self)?)
+        replace_durably(path, &serde_json::to_vec(self)?)
+    }
+
+    pub fn links(&self) -> &ImportedLinks {
+        &self.links
+    }
+
+    /// `only_link` : le lien des groupes qui n'en ont pas choisi, à garder pour eux.
+    pub fn add_link(&mut self, name: String, link: Imported, only_link: Option<String>) {
+        for group in self.groups.values_mut() {
+            if group.link.is_none() {
+                group.link.clone_from(&only_link);
+            }
+        }
+        self.links.insert(name, link);
+    }
+
+    pub fn remove_link(&mut self, name: &str) {
+        self.links.remove(name);
+        for group in self.groups.values_mut() {
+            group.link.take_if(|link| link == name);
+        }
     }
 
     pub fn group_id(&self, name: &str) -> Option<u64> {
@@ -426,7 +453,7 @@ impl Store {
 }
 
 /// Remplace le fichier d'un coup : une coupure de courant laisse l'ancien ou le nouveau.
-pub fn save_file(path: &Path, content: &[u8]) -> io::Result<()> {
+pub fn replace_durably(path: &Path, content: &[u8]) -> io::Result<()> {
     let temporary = path.with_extension("tmp");
     let mut file = File::create(&temporary)?;
     file.write_all(content)?;
