@@ -61,6 +61,33 @@ pub struct Status {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub own_devices: Option<Vec<Device>>,
     pub groups: Vec<Group>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conflicts: Vec<Conflict>,
+}
+
+/// L'adresse d'un membre qui sert déjà sur le réseau de ce PC.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Conflict {
+    pub member: String,
+    pub device: String,
+    pub address: IpAddr,
+    pub kind: ConflictKind,
+}
+
+/// Sauf pour [`ConflictKind::LocalNetwork`], l'adresse est refusée, ou désactivée tant
+/// que le conflit dure.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictKind {
+    /// Dans la plage de cette interface : le lien l'emporte pour cette seule adresse.
+    LocalNetwork(String),
+    OwnAddress,
+    Gateway,
+    WireguardServer,
+    /// Seulement s'il est sur le réseau local.
+    DnsServer,
+    /// Dans le doute, rien ne passe.
+    UnreadableNetwork,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -249,6 +276,7 @@ pub enum Refusal {
     /// Ce qui est à fermer est ouvert avec davantage.
     WiderOpening,
     FilterFailed(String),
+    AddressConflict(IpAddr, ConflictKind),
 }
 
 /// Ce que les autorisations laissent passer dans un sens.

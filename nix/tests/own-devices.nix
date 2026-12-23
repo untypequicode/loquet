@@ -7,7 +7,7 @@
 
 let
   network = import ./network.nix { inherit lib loquetModule; };
-  inherit (network) serverAddress;
+  inherit (network) serverAddress wireguard;
 
   echo = import ./echo.nix;
 
@@ -34,7 +34,10 @@ let
       node
       onTailscale
     ];
-    networking.firewall.trustedInterfaces = [ "tailscale0" ];
+    networking.firewall.trustedInterfaces = [
+      "eth1"
+      "tailscale0"
+    ];
   };
 in
 {
@@ -90,7 +93,22 @@ in
       environment.systemPackages = [ pkgs.dig ];
       # Des règles qui ouvriraient Tailscale à tous sans Loquet.
       services.tailscale.openFirewall = true;
-      networking.firewall.interfaces.tailscale0.allowedTCPPorts = [ 80 ];
+      networking.firewall.interfaces = lib.genAttrs [ "eth1" "tailscale0" ] (_: {
+        allowedTCPPorts = [ 80 ];
+      });
+      services.loquet.links.wg-friends = {
+        addresses = [ wireguard.addresses.pc ];
+        # Une clé de test : un vrai secret n'irait pas dans le Nix store.
+        privateKeyFile = "/etc/wg-friends.key";
+        server = {
+          publicKey = wireguard.keys.server.public;
+          inherit (wireguard) endpoint;
+        };
+      };
+      environment.etc."wg-friends.key" = {
+        text = wireguard.keys.pc.private;
+        mode = "0400";
+      };
       # Pour vérifier ce que donne la seule liste conservée.
       systemd.services.loquet-own-devices.unitConfig.ConditionPathExists = "!/var/lib/not-followed";
     };
@@ -232,6 +250,30 @@ in
         for address in PC:
             reaches(laptop, address)
             blocked(friend, address)
+
+    with subtest("les routes de Tailscale ne dérangent pas le réseau local"):
+        [node] = [n["id"] for n in headscale("nodes list") if n["given_name"] == "laptop"]
+        laptop.succeed("tailscale set --advertise-routes 10.77.0.0/24 --advertise-exit-node")
+        server.succeed(f"headscale nodes approve-routes -i {node} -r 10.77.0.0/24,0.0.0.0/0,::/0")
+        pc.wait_until_succeeds(
+            "tailscale set --accept-routes --exit-node laptop --exit-node-allow-lan-access",
+            timeout=60,
+        )
+        pc.wait_until_succeeds("ip route show table 52 | grep 10.77.0.0/24", timeout=60)
+        pc.wait_until_succeeds("ip route show table 52 | grep default", timeout=60)
+        friend.succeed(http("192.168.1.20"))
+        pc.succeed(http("192.168.1.40"))
+        reaches(laptop, PC[0])
+        blocked(friend, PC[0])
+        # Une adresse de membre dans une de ces routes n'est pas sur le réseau local.
+        for args in [
+            "group add jeux",
+            "member add jeux carl",
+            "device add carl pc 10.77.0.5",
+        ]:
+            pc.succeed(f"loquet {args}")
+        t.assertNotIn("conflicts", json.loads(status("--json")))
+        pc.succeed("loquet group remove jeux", "tailscale set --accept-routes=false --exit-node=")
 
     with subtest("un nouvel appareil du compte entre tout seul"):
         remove("friend")
