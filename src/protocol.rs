@@ -70,6 +70,9 @@ pub enum Request {
     Refresh,
     /// Le catalogue des services.
     Services,
+    Links,
+    /// Ce que donnerait ce changement, sans le faire.
+    Preview(Change),
     Check(Question),
     /// De quoi écrire un groupe limité en code Nix.
     Export {
@@ -102,7 +105,15 @@ pub enum Response {
         /// Les services sensibles concernés.
         sensitive: Vec<String>,
     },
-    Services(Vec<Service>),
+    Services(Vec<CatalogEntry>),
+    Links(Vec<LinkInfo>),
+    /// Le changement est possible.
+    Preview {
+        /// Les services sensibles que contient ce qu'il ajoute.
+        sensitive: Vec<String>,
+        /// Le mot de passe sera demandé.
+        password: bool,
+    },
     Check(Check),
     Export(Box<Export>),
     /// Rien n'a changé.
@@ -310,6 +321,37 @@ pub struct Service {
     pub tcp: Vec<PortRange>,
     pub udp: Vec<PortRange>,
     pub sensitive: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CatalogEntry {
+    #[serde(flatten)]
+    pub service: Service,
+    pub origin: Origin,
+}
+
+/// D'où vient un service, et donc qui peut le changer.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Origin {
+    /// Ajouté par le propriétaire.
+    Owner,
+    /// Déclaré dans NixOS.
+    Nixos,
+    /// Fourni avec Loquet.
+    Builtin,
+}
+
+/// Un lien, sans ses clés.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LinkInfo {
+    pub name: String,
+    /// Déclaré dans NixOS, sinon importé.
+    pub in_nixos: bool,
+    /// Les adresses de ce PC.
+    pub addresses: Vec<IpAddr>,
+    /// Le serveur et son port.
+    pub endpoint: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

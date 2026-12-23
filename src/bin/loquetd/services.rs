@@ -4,7 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use loquet::protocol::{
-    Access, Exclusion, Group, Permission, PortRange, Ports, Refusal, Service, Target,
+    Access, CatalogEntry, Exclusion, Group, Origin, Permission, PortRange, Ports, Refusal, Service,
+    Target,
 };
 
 use crate::{
@@ -126,6 +127,22 @@ impl Catalog {
 
     pub fn get(&self, name: &str) -> Option<&Service> {
         self.services.get(name)
+    }
+
+    /// Chaque service et d'où il vient, à partir du même catalogue sans ceux du
+    /// propriétaire.
+    pub fn entries(&self, fixed: &Self) -> Vec<CatalogEntry> {
+        let entry = |service: &Service| CatalogEntry {
+            origin: if self.in_nixos.contains(&service.name) {
+                Origin::Nixos
+            } else if fixed.get(&service.name).is_some() {
+                Origin::Builtin
+            } else {
+                Origin::Owner
+            },
+            service: service.clone(),
+        };
+        self.all().map(entry).collect()
     }
 
     /// Aucun si le service n'existe pas.

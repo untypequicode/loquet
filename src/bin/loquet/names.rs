@@ -11,7 +11,7 @@ pub fn describe(names: &[Name], messages: &Messages) -> String {
 }
 
 /// `portable: bob, portable (10.90.0.4)`
-fn describe_name(name: &Name, messages: &Messages) -> String {
+pub fn describe_name(name: &Name, messages: &Messages) -> String {
     let host = name.host.as_deref().unwrap_or(messages.no_name);
     let mut line = format!("{host}: {}", name.member);
     if let Some(device) = name.device.as_ref().or(name.primary.as_ref()) {
