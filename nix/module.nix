@@ -33,6 +33,7 @@ let
         incoming.only = group.incoming;
         outgoing = if group.outgoing == null then "all" else { only = group.outgoing; };
       }) cfg.groups;
+      tailscale = config.services.tailscale.enable;
     }
   );
 in
@@ -41,6 +42,7 @@ in
     ./filter.nix
     ./groups.nix
     ./links.nix
+    ./tailscale.nix
   ];
 
   options.services.loquet = {

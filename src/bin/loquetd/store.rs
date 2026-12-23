@@ -66,21 +66,8 @@ impl Store {
         }
     }
 
-    /// Remplace le fichier d'un coup : une coupure de courant laisse l'ancien ou le nouveau.
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        let temporary = path.with_extension("tmp");
-        let mut file = File::create(&temporary)?;
-        file.write_all(&serde_json::to_vec(self)?)?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)?;
-        // Le nouveau fichier est en place : échouer ici ferait annoncer un refus
-        // pour un changement qui sera là au prochain démarrage.
-        if let Some(directory) = path.parent()
-            && let Err(error) = File::open(directory).and_then(|directory| directory.sync_all())
-        {
-            eprintln!("{}: {error}", directory.display());
-        }
-        Ok(())
+        save_file(path, &serde_json::to_vec(self)?)
     }
 
     pub fn group_id(&self, name: &str) -> Option<u64> {
@@ -328,6 +315,23 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// Remplace le fichier d'un coup : une coupure de courant laisse l'ancien ou le nouveau.
+pub fn save_file(path: &Path, content: &[u8]) -> io::Result<()> {
+    let temporary = path.with_extension("tmp");
+    let mut file = File::create(&temporary)?;
+    file.write_all(content)?;
+    file.sync_all()?;
+    fs::rename(&temporary, path)?;
+    // Le nouveau fichier est en place : échouer ici ferait annoncer un refus
+    // pour un changement qui sera là au prochain démarrage.
+    if let Some(directory) = path.parent()
+        && let Err(error) = File::open(directory).and_then(|directory| directory.sync_all())
+    {
+        eprintln!("{}: {error}", directory.display());
+    }
+    Ok(())
 }
 
 fn check_name(name: &str) -> Result<(), Refusal> {
