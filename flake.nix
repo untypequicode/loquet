@@ -46,6 +46,7 @@
             inherit (lib) nixosSystem;
             loquetModule = self.nixosModules.loquet;
           };
+          check = vmTest ./nix/tests/check.nix;
           own-devices = vmTest ./nix/tests/own-devices.nix;
           address-conflicts = vmTest ./nix/tests/address-conflicts.nix;
           export-nix = vmTest ./nix/tests/export-nix.nix;
