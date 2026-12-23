@@ -13,8 +13,8 @@ use std::{
 };
 
 use loquet::protocol::{
-    Access, Change, Connection, Direction, Group, Member, Opening, Ports, Reach, Request, Response,
-    SOCKET_PATH, Status, Target,
+    Access, Connection, Direction, Group, Member, Opening, PortRange, Ports, Reach, Request,
+    Response, SOCKET_PATH, Service, Status, Target,
 };
 
 use agent::Agent;
@@ -41,6 +41,7 @@ fn main() -> ExitCode {
                 describe(&status, messages)
             }
         }),
+        Ok(Command::Services) => fetch_services(messages),
         Ok(Command::Change(change)) => apply(Request::Change(change), messages),
         Ok(Command::Open {
             group,
@@ -84,44 +85,76 @@ fn main() -> ExitCode {
 
 /// Fait faire le changement. Ce qu'il faut afficher ensuite, souvent rien.
 fn apply(request: Request, messages: &Messages) -> Result<String, String> {
-    let (_agent, timeout) = match request {
-        Request::Change(Change::MemberAdd { .. }) => (Agent::start(), PASSWORD_TIMEOUT),
-        _ => (None, SERVICE_TIMEOUT),
-    };
-    match ask(&request, timeout, messages)? {
-        Response::Changed { removed } => {
-            let reminders: Vec<String> = removed
+    match ask(&request, messages)? {
+        Response::Changed { removed, sensitive } => {
+            let mut notes: Vec<String> = removed
                 .iter()
                 .map(|member| messages.reminder(member))
                 .collect();
-            Ok(reminders.join("\n"))
+            if !sensitive.is_empty() {
+                notes.push(
+                    messages
+                        .sensitive_added
+                        .replace("{}", &sensitive.join(", ")),
+                );
+            }
+            Ok(notes.join("\n"))
         }
         Response::Refused(refusal) => Err(messages.refusal(&refusal)),
-        Response::Status(_) | Response::BadRequest => Err(messages.version_mismatch.to_owned()),
+        _ => Err(messages.version_mismatch.to_owned()),
     }
 }
 
 /// L'état donné par `loquetd`, ou l'explication à afficher.
 fn fetch_status(messages: &Messages) -> Result<Status, String> {
-    match ask(&Request::Status, SERVICE_TIMEOUT, messages)? {
+    match ask(&Request::Status, messages)? {
         Response::Status(status) => Ok(status),
         _ => Err(messages.version_mismatch.to_owned()),
     }
 }
 
+fn fetch_services(messages: &Messages) -> Result<String, String> {
+    let Response::Services(services) = ask(&Request::Services, messages)? else {
+        return Err(messages.version_mismatch.to_owned());
+    };
+    let lines: Vec<String> = services
+        .iter()
+        .map(|service| {
+            let mut line = describe_service(service);
+            if service.sensitive {
+                line += &format!(", {}", messages.sensitive);
+            }
+            line
+        })
+        .collect();
+    Ok(lines.join("\n"))
+}
+
 /// La réponse de `loquetd`, ou pourquoi il n'y en a pas.
-fn ask(request: &Request, timeout: Duration, messages: &Messages) -> Result<Response, String> {
-    exchange(request, timeout).map_err(|error| match error.kind() {
+fn ask(request: &Request, messages: &Messages) -> Result<Response, String> {
+    exchange(request, messages).map_err(|error| match error.kind() {
         io::ErrorKind::InvalidData => messages.version_mismatch.to_owned(),
         io::ErrorKind::PermissionDenied => messages.not_allowed.to_owned(),
         _ => format!("{} ({error})", messages.service_unavailable),
     })
 }
 
-fn exchange(request: &Request, timeout: Duration) -> io::Result<Response> {
+fn exchange(request: &Request, messages: &Messages) -> io::Result<Response> {
     let stream = UnixStream::connect(SOCKET_PATH)?;
-    let mut service = Connection::new(stream, timeout);
+    let mut service = Connection::new(stream, SERVICE_TIMEOUT);
     service.send(request)?;
+    let response = service.receive()?;
+    let Response::PasswordNeeded { sensitive } = response else {
+        return Ok(response);
+    };
+    // Avant la question : c'est elle que l'alerte explique.
+    if !sensitive.is_empty() {
+        let names = sensitive.join(", ");
+        eprintln!("{}", messages.password_for_sensitive.replace("{}", &names));
+    }
+    let _agent = Agent::start();
+    service.restart_timeout(PASSWORD_TIMEOUT);
+    service.send(&Request::ReadyForPassword)?;
     service.receive()
 }
 
@@ -177,6 +210,10 @@ fn describe_group(group: &Group, messages: &Messages) -> String {
         }
         lines.extend(details.iter().map(|detail| format!("    {detail}")));
     }
+    if !group.sensitive.is_empty() {
+        lines.push(format!("  {}", messages.sensitive_accesses));
+        lines.push(format!("    {}", group.sensitive.join(", ")));
+    }
     lines.join("\n")
 }
 
@@ -218,6 +255,7 @@ fn describe_opening(opening: &Opening, messages: &Messages) -> String {
         let target = match target {
             Target::All => messages.everything.to_owned(),
             Target::Ports(protocol, range) => format!("{protocol} {range}"),
+            Target::Service(name) => name.clone(),
         };
         parts.push(format!("{direction} {target}"));
     }
@@ -276,7 +314,23 @@ fn describe_access(access: &Access, messages: &Messages) -> Vec<String> {
 }
 
 fn describe_ports(ports: &Ports) -> Vec<String> {
-    [("TCP", &ports.tcp), ("UDP", &ports.udp)]
+    let mut lines = describe_ranges(&ports.tcp, &ports.udp);
+    lines.extend(ports.services.iter().map(describe_service));
+    lines
+}
+
+/// Le nom, puis les ports entre parenthèses. Le nom seul si le service a disparu.
+fn describe_service(service: &Service) -> String {
+    let ports = describe_ranges(&service.tcp, &service.udp);
+    if ports.is_empty() {
+        service.name.clone()
+    } else {
+        format!("{} ({})", service.name, ports.join(", "))
+    }
+}
+
+fn describe_ranges(tcp: &[PortRange], udp: &[PortRange]) -> Vec<String> {
+    [("TCP", tcp), ("UDP", udp)]
         .into_iter()
         .filter(|(_, ranges)| !ranges.is_empty())
         .map(|(protocol, ranges)| format!("{protocol} {}", join(ranges)))

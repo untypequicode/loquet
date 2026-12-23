@@ -4,7 +4,8 @@ use std::{ffi::OsString, net::IpAddr};
 
 use lexopt::prelude::*;
 use loquet::protocol::{
-    Change, Direction, Lasting, MAX_SECONDS, Permission, PortRange, Protocol, Reach, Scope, Target,
+    Change, Direction, Exclusion, Lasting, MAX_SECONDS, Permission, PortRange, Protocol, Reach,
+    Scope, Target,
 };
 
 pub enum Command {
@@ -12,6 +13,7 @@ pub enum Command {
     Status {
         json: bool,
     },
+    Services,
     Change(Change),
     Open {
         group: String,
@@ -62,6 +64,7 @@ pub fn parse() -> Result<Command, UsageError> {
     let mut member = None;
     let mut lasting = None;
     let mut name = None;
+    let mut except = Vec::new();
 
     let mut parser = lexopt::Parser::from_env();
     while let Some(argument) = parser.next()? {
@@ -79,6 +82,9 @@ pub fn parse() -> Result<Command, UsageError> {
                 member = Some(text(parser.value()?)?);
             }
             Long("name") if command == Some("import") => name = Some(text(parser.value()?)?),
+            Long("except") if matches!(command, Some("permission" | "service")) => {
+                except.push(exclusion(text(parser.value()?)?));
+            }
             Value(value) => words.push(text(value)?),
             _ => return Err(argument.unexpected().into()),
         }
@@ -115,11 +121,22 @@ pub fn parse() -> Result<Command, UsageError> {
             Command::Close { group, scope }
         });
     }
-    if !["group", "member", "device", "permission", "link"].contains(&command.as_str()) {
+    if !["group", "member", "device", "permission", "service", "link"].contains(&command.as_str()) {
         return Err(UsageError::UnknownCommand(command));
     }
 
     let action = words.next()?;
+    let takes_except = matches!(
+        (command.as_str(), action.as_str()),
+        ("permission", _) | ("service", "add")
+    );
+    if !except.is_empty() && !takes_except {
+        return Err(UsageError::UnexpectedArgument("--except".to_owned()));
+    }
+    if command == "service" && action == "list" {
+        words.end()?;
+        return Ok(Command::Services);
+    }
     if (command.as_str(), action.as_str()) == ("link", "remove") {
         let link = words.next()?;
         words.end()?;
@@ -164,8 +181,27 @@ pub fn parse() -> Result<Command, UsageError> {
             device: words.next()?,
             addresses: words.addresses()?,
         },
-        ("permission", "add") => Change::PermissionAdd(words.permission(member)?),
-        ("permission", "remove") => Change::PermissionRemove(words.permission(member)?),
+        ("permission", "add") => Change::PermissionAdd(words.permission(member, except)?),
+        ("permission", "remove") => Change::PermissionRemove(words.permission(member, except)?),
+        ("service", "add") => Change::ServiceAdd {
+            service: words.next()?,
+            ports: {
+                let ports = words.ports()?;
+                if ports.is_empty() {
+                    return Err(UsageError::MissingArgument);
+                }
+                ports
+            },
+            except,
+        },
+        ("service", "remove") => Change::ServiceRemove {
+            service: words.next()?,
+            ports: words.ports()?,
+        },
+        ("service", "mark" | "unmark") => Change::ServiceMark {
+            service: words.next()?,
+            sensitive: action == "mark",
+        },
         _ => return Err(UsageError::UnknownCommand(format!("{command} {action}"))),
     };
     words.end()?;
@@ -203,22 +239,44 @@ impl Words {
             .collect()
     }
 
-    /// `<groupe> in|out tcp|udp <port>`, ou `<groupe> out all`.
-    fn permission(&mut self, member: Option<String>) -> Result<Permission, UsageError> {
+    /// `tcp|udp <port>`, autant de fois que voulu.
+    fn ports(&mut self) -> Result<Vec<(Protocol, PortRange)>, UsageError> {
+        let mut ports = Vec::new();
+        while let Some(word) = self.0.next() {
+            let protocol = match word.as_str() {
+                "tcp" => Protocol::Tcp,
+                "udp" => Protocol::Udp,
+                _ => return Err(UsageError::UnexpectedArgument(word)),
+            };
+            ports.push((protocol, port_range(self.next()?)?));
+        }
+        Ok(ports)
+    }
+
+    /// `<groupe>`, puis comme [`Self::reach`].
+    fn permission(
+        &mut self,
+        member: Option<String>,
+        except: Vec<Exclusion>,
+    ) -> Result<Permission, UsageError> {
         let group = self.next()?;
         let Reach { direction, target } = self.reach()?;
         if target == Target::All && member.is_some() {
             return Err(UsageError::UnexpectedArgument("all".to_owned()));
+        }
+        if !except.is_empty() && !matches!(target, Target::Ports(..)) {
+            return Err(UsageError::UnexpectedArgument("--except".to_owned()));
         }
         Ok(Permission {
             group,
             member,
             direction,
             target,
+            except,
         })
     }
 
-    /// `in|out tcp|udp <port>`, ou `out all`.
+    /// `in|out tcp|udp <port>`, `in|out <service>` ou `out all`.
     fn reach(&mut self) -> Result<Reach, UsageError> {
         let direction = self.next()?;
         let direction = match direction.as_str() {
@@ -226,16 +284,13 @@ impl Words {
             "out" => Direction::Outgoing,
             _ => return Err(UsageError::UnexpectedArgument(direction)),
         };
-        let protocol = self.next()?;
-        let protocol = match protocol.as_str() {
-            "all" if direction == Direction::Outgoing => None,
-            "tcp" => Some(Protocol::Tcp),
-            "udp" => Some(Protocol::Udp),
-            _ => return Err(UsageError::UnexpectedArgument(protocol)),
-        };
-        let target = match protocol {
-            Some(protocol) => Target::Ports(protocol, port_range(self.next()?)?),
-            None => Target::All,
+        let word = self.next()?;
+        let target = match word.as_str() {
+            "tcp" => Target::Ports(Protocol::Tcp, port_range(self.next()?)?),
+            "udp" => Target::Ports(Protocol::Udp, port_range(self.next()?)?),
+            "all" if direction == Direction::Outgoing => Target::All,
+            "all" => return Err(UsageError::UnexpectedArgument(word)),
+            _ => Target::Service(word),
         };
         Ok(Reach { direction, target })
     }
@@ -273,6 +328,14 @@ fn duration(word: String) -> Result<u64, UsageError> {
         Ok(total)
     } else {
         Err(invalid())
+    }
+}
+
+/// Un port ou une plage, sinon le nom d'un service.
+fn exclusion(word: String) -> Exclusion {
+    match port_range(word.clone()) {
+        Ok(range) => Exclusion::Ports(range),
+        Err(_) => Exclusion::Service(word),
     }
 }
 

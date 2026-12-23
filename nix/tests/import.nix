@@ -302,6 +302,12 @@ in
         tunnel_is(up=False)
         t.assertIn("lq-garde", pc.succeed("ip link"))
 
+    with subtest("un accès sensible par un lien importé demande le mot de passe"):
+        run("close jeux", "permission add jeux in tcp 22")
+        refused("open jeux", "Mot de passe non donné")
+        tunnel_is(up=False)
+        run("permission remove jeux in tcp 22", "open jeux")
+
     with subtest("retirer un lien ferme les groupes qui l'utilisent"):
         output = run("link remove lq-garde")
         pc.wait_until_fails("ip link show dev lq-garde", timeout=30)
