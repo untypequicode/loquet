@@ -191,7 +191,7 @@ pub enum Event {
 }
 
 /// Le temps depuis le démarrage, veille comprise.
-fn now() -> Duration {
+pub fn now() -> Duration {
     let time = clock_gettime(ClockId::Boottime);
     Duration::new(time.tv_sec.unsigned_abs(), time.tv_nsec as u32)
 }
@@ -287,24 +287,12 @@ impl App {
         }
     }
 
-    /// L'heure dans ce nombre de secondes, avec le jour si ce n'est pas aujourd'hui.
-    pub fn until(&self, seconds: u64) -> String {
-        let texts = self.texts();
-        let now = jiff::ZonedDateTime::now();
-        let then = now.saturating_add(jiff::SignedDuration::from_secs(seconds as i64));
-        if now.date() == then.date() {
-            fill(texts.until, &[&then.strftime("%H:%M").to_string()])
-        } else {
-            fill(texts.until_day, &[&then.strftime(texts.day).to_string()])
-        }
-    }
-
     /// La fin que donnerait cette fenêtre, si la durée écrite est valide.
     pub fn end(&self, form: &OpenForm) -> Option<String> {
         let entry = self.entry_named(&form.group);
         let extended = entry.and_then(|entry| entry.opening(form.extends?)?.seconds_left);
         match form.lasting().ok()? {
-            Lasting::Seconds(seconds) => Some(self.until(extended.unwrap_or(0) + seconds)),
+            Lasting::Seconds(seconds) => Some(self.texts().until(extended.unwrap_or(0) + seconds)),
             _ => Some(self.messages.until_reboot.to_owned()),
         }
     }

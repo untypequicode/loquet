@@ -9,6 +9,7 @@ mod messages;
 mod names;
 mod notify;
 mod own_devices;
+mod tray;
 mod tui;
 
 use std::{
@@ -20,7 +21,7 @@ use std::{
 
 use loquet::protocol::{
     Access, CatalogEntry, Connection, Device, Direction, Group, LinkInfo, Member, Opening,
-    PortRange, Ports, Reach, Request, Response, SOCKET_PATH, Service, Status, Target,
+    PortRange, Ports, Reach, Request, Response, SOCKET_PATH, Scope, Service, Status, Target,
 };
 
 use agent::Agent;
@@ -80,6 +81,7 @@ fn main() -> ExitCode {
             messages,
         ),
         Ok(Command::Notify) => notify::run(messages).map(|()| String::new()),
+        Ok(Command::Tray { terminal }) => tray::run(terminal, messages).map(|()| String::new()),
         Ok(Command::Import { file, name }) => import::import(&file, name.as_deref(), messages),
         Ok(Command::LinkRemove { link }) => apply(Request::LinkRemove { link }, messages),
         Ok(Command::Close { group, scope }) => apply(Request::Close { group, scope }, messages),
@@ -359,9 +361,15 @@ fn describe_state(group: &Group, messages: &Messages) -> String {
 
 /// Le membre, l'autorisation et la fin.
 fn describe_opening(opening: &Opening, messages: &Messages) -> String {
-    let member = opening.scope.member.as_deref();
+    let scope = describe_scope(&opening.scope, messages);
+    format!("{scope}, {}", describe_end(opening, messages))
+}
+
+/// Le membre et l'autorisation.
+fn describe_scope(scope: &Scope, messages: &Messages) -> String {
+    let member = scope.member.as_deref();
     let mut parts = vec![member.unwrap_or(messages.whole_group).to_owned()];
-    if let Some(Reach { direction, target }) = &opening.scope.permission {
+    if let Some(Reach { direction, target }) = &scope.permission {
         let direction = match direction {
             Direction::Incoming => messages.incoming,
             Direction::Outgoing => messages.outgoing,
@@ -373,7 +381,6 @@ fn describe_opening(opening: &Opening, messages: &Messages) -> String {
         };
         parts.push(format!("{direction} {target}"));
     }
-    parts.push(describe_end(opening, messages));
     parts.join(", ")
 }
 

@@ -49,6 +49,7 @@ in
     ./tailscale.nix
     ./network.nix
     ./notification.nix
+    ./tray.nix
   ];
 
   options.services.loquet = {
@@ -90,6 +91,8 @@ in
         ListenStream = "/run/loquet/loquetd.sock";
         SocketGroup = "loquet";
         SocketMode = "0660";
+        # L'icône de la barre voit ainsi l'arrêt sans rien demander.
+        RemoveOnStop = true;
       };
     };
 

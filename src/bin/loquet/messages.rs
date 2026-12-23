@@ -8,7 +8,7 @@ use loquet::protocol::{Conflict, ConflictKind, LinkKind, Refusal, RemovedMember}
 use crate::{
     args::UsageError,
     import::ConfigError,
-    names,
+    names, tray,
     tui::text::{self, Texts},
 };
 
@@ -191,6 +191,7 @@ pub struct Messages {
     /// `{}` : le groupe.
     pub only_tailscale: &'static str,
     /// Ce que seule l'interface affiche.
+    pub tray: tray::text::Texts,
     pub tui: Texts,
 }
 
@@ -464,6 +465,7 @@ Retire-le d'abord avec « loquet device detach ».",
     no_tailscale: "« {} » n'est associé à aucun appareil Tailscale. Rien n'a changé.",
     only_tailscale: "Le groupe « {} » n'est joignable que par Tailscale, et un groupe déclaré dans NixOS \
 ne l'est que par WireGuard. Il ne peut pas être exporté.",
+    tray: tray::text::FRENCH,
     tui: text::FRENCH,
 };
 
@@ -737,6 +739,7 @@ First remove it with \"loquet device detach\".",
     no_tailscale: "\"{}\" is not attached to any Tailscale device. Nothing changed.",
     only_tailscale: "The group \"{}\" can only be reached through Tailscale, and a group declared in NixOS \
 only through WireGuard. It cannot be exported.",
+    tray: tray::text::ENGLISH,
     tui: text::ENGLISH,
 };
 
