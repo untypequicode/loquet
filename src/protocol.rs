@@ -16,6 +16,10 @@ use crate::wireguard::WireguardConfig;
 /// Le même chemin que dans le module NixOS.
 pub const SOCKET_PATH: &str = "/run/loquet/loquetd.sock";
 
+/// `loquetd` le réécrit, vide, quand les ouvertures changent : `loquet notify` et
+/// systemd le surveillent. Le même chemin que dans le module NixOS.
+pub const OPENINGS_CHANGED_PATH: &str = "/run/loquet/openings-changed";
+
 /// Au-delà, le message est refusé : `loquetd` tourne en root et ne doit pas
 /// pouvoir être saturé.
 const MAX_MESSAGE_BYTES: u64 = 1024 * 1024;
@@ -30,6 +34,14 @@ pub enum Request {
         group: String,
         scope: Scope,
         lasting: Lasting,
+    },
+    /// Ajoute du temps à une ouverture en cours, sans jamais rien rouvrir.
+    Extend {
+        group: String,
+        scope: Scope,
+        seconds: u64,
+        /// Le numéro de l'ouverture qui doit être encore celle-là.
+        opening: Option<u64>,
     },
     /// Ferme les ouvertures comprises dans cette partie du groupe. Un groupe
     /// permanent reste fermé jusqu'à sa réouverture ou au redémarrage.
@@ -201,10 +213,17 @@ pub enum Lasting {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Opening {
+    /// Change aussi à chaque prolongation : une demande faite pour l'ancienne échéance
+    /// ne vaut plus.
+    #[serde(default)]
+    pub id: u64,
     #[serde(flatten)]
     pub scope: Scope,
     /// Absent si l'ouverture dure jusqu'au redémarrage.
     pub seconds_left: Option<u64>,
+    /// Ce que valait `seconds_left` à l'ouverture ou à la dernière prolongation.
+    #[serde(default)]
+    pub seconds_given: Option<u64>,
 }
 
 /// Un changement des groupes limités.
@@ -352,6 +371,10 @@ pub enum Refusal {
     /// Ce qui est à fermer est ouvert avec davantage.
     WiderOpening,
     FilterFailed(String),
+    /// L'ouverture à prolonger n'est pas, ou n'est plus, en cours.
+    NotOpen,
+    /// L'ouverture à prolonger dure jusqu'au redémarrage.
+    NoEnd,
     /// Rien ne s'ouvre pendant une coupure d'urgence.
     Lockdown,
     /// Il n'y a pas de coupure d'urgence à lever.

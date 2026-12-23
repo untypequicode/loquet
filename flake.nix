@@ -47,6 +47,7 @@
             loquetModule = self.nixosModules.loquet;
           };
           address-conflicts = vmTest ./nix/tests/address-conflicts.nix;
+          notification = vmTest ./nix/tests/notification.nix;
           import = vmTest ./nix/tests/import.nix;
           openings = vmTest ./nix/tests/openings.nix;
           permanent-group = vmTest ./nix/tests/permanent-group.nix;
