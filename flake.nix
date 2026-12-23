@@ -39,6 +39,7 @@
             );
         in
         {
+          lockdown = vmTest ./nix/tests/lockdown.nix;
           module = import ./nix/tests/module.nix {
             inherit lib pkgs;
             inherit (lib) nixosSystem;
