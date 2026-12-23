@@ -17,4 +17,28 @@
       <allow_active>auth_admin</allow_active>
     </defaults>
   </action>
+
+  <action id="io.github.untypequicode.loquet.open-sensitive">
+    <description>Open a sensitive access with Loquet</description>
+    <description xml:lang="fr">Ouvrir un accès sensible avec Loquet</description>
+    <message>Authentication is required to open a sensitive access with Loquet</message>
+    <message xml:lang="fr">Ton mot de passe est demandé pour ouvrir un accès sensible avec Loquet</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+
+  <action id="io.github.untypequicode.loquet.unmark-sensitive">
+    <description>Stop treating a Loquet service as sensitive</description>
+    <description xml:lang="fr">Ne plus traiter un service Loquet comme sensible</description>
+    <message>Authentication is required to stop treating a Loquet service as sensitive</message>
+    <message xml:lang="fr">Ton mot de passe est demandé pour ne plus traiter un service Loquet comme sensible</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
 </policyconfig>
