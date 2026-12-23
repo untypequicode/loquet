@@ -198,8 +198,6 @@ in
       }
     ]) (builtins.attrNames cfg.links);
 
-    boot.kernelModules = [ "wireguard" ];
-
     systemd.services = lib.mapAttrs' (
       name: link: lib.nameValuePair "loquet-link-${name}" (linkService name link)
     ) cfg.links;

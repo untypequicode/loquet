@@ -11,6 +11,8 @@ use std::{
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+use crate::wireguard::WireguardConfig;
+
 /// Le même chemin que dans le module NixOS.
 pub const SOCKET_PATH: &str = "/run/loquet/loquetd.sock";
 
@@ -46,6 +48,15 @@ pub enum Request {
     Close {
         group: String,
         scope: Scope,
+    },
+    /// Crée un lien à partir d'une config WireGuard.
+    Import {
+        link: String,
+        config: WireguardConfig,
+    },
+    /// Oublie un lien importé et sa clé. Ferme les groupes qui l'utilisent.
+    LinkRemove {
+        link: String,
     },
     /// Remet le pare-feu et les liens en accord avec les ouvertures.
     Refresh,
@@ -340,6 +351,9 @@ pub enum Refusal {
     Busy,
     SaveFailed(String),
     UnknownLink(String),
+    LinkExists(String),
+    /// Le lien est déclaré dans NixOS.
+    PermanentLink(String),
     /// Le groupe n'a pas de lien choisi, et il n'y en a pas exactement un.
     NoLink(String),
     /// Le groupe permanent n'a pas été fermé.

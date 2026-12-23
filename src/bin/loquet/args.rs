@@ -34,6 +34,14 @@ pub enum Command {
         group: String,
         scope: Scope,
     },
+    Import {
+        file: String,
+        /// Le nom du lien, sinon tiré de celui du fichier.
+        name: Option<String>,
+    },
+    LinkRemove {
+        link: String,
+    },
 }
 
 pub enum UsageError {
@@ -65,6 +73,7 @@ pub fn parse() -> Result<Command, UsageError> {
     let mut json = false;
     let mut member = None;
     let mut lasting = None;
+    let mut name = None;
     let mut except = Vec::new();
 
     let mut parser = lexopt::Parser::from_env();
@@ -84,6 +93,7 @@ pub fn parse() -> Result<Command, UsageError> {
             {
                 member = Some(text(parser.value()?)?);
             }
+            Long("name") if command == Some("import") => name = Some(text(parser.value()?)?),
             Long("except") if matches!(command, Some("permission" | "service")) => {
                 except.push(exclusion(text(parser.value()?)?));
             }
@@ -101,6 +111,11 @@ pub fn parse() -> Result<Command, UsageError> {
     if command == "notify" {
         words.end()?;
         return Ok(Command::Notify);
+    }
+    if command == "import" {
+        let file = words.next()?;
+        words.end()?;
+        return Ok(Command::Import { file, name });
     }
     if ["open", "extend", "close"].contains(&command.as_str()) {
         let group = words.next()?;
@@ -128,7 +143,7 @@ pub fn parse() -> Result<Command, UsageError> {
             _ => Command::Close { group, scope },
         });
     }
-    if !["group", "member", "device", "permission", "service"].contains(&command.as_str()) {
+    if !["group", "member", "device", "permission", "service", "link"].contains(&command.as_str()) {
         return Err(UsageError::UnknownCommand(command));
     }
 
@@ -143,6 +158,11 @@ pub fn parse() -> Result<Command, UsageError> {
     if command == "service" && action == "list" {
         words.end()?;
         return Ok(Command::Services);
+    }
+    if (command.as_str(), action.as_str()) == ("link", "remove") {
+        let link = words.next()?;
+        words.end()?;
+        return Ok(Command::LinkRemove { link });
     }
     let change = match (command.as_str(), action.as_str()) {
         ("group", "add") => Change::GroupAdd {
