@@ -5,6 +5,7 @@ mod filter;
 mod links;
 mod openings;
 mod polkit;
+mod published;
 mod store;
 
 use std::{
