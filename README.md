@@ -1,0 +1,142 @@
+# Loquet
+
+**Decide who can reach what on your NixOS machine, through WireGuard and Tailscale.**
+
+[Français](README.fr.md)
+
+You want to show a friend the site you are building, host a game for the evening, or lend SSH for an hour, without leaving a port open for months. With Loquet, a group of people gets exactly the ports you chose, for the time you chose, and the access closes by itself.
+
+![Opening a group for two hours, closing it, then cutting everything](docs/images/demo.en.gif)
+
+## What it does
+
+- **Closed by default.** Nothing passes through your private links except what a group allows, in both directions.
+- **Openings with an end.** Open a group, one member or a single port for 30 minutes, 2 hours or as long as you like. When time is up, connections in progress are cut too, even if Loquet itself is stopped. Time spent asleep counts.
+- **An emergency cut.** `!` in the interface, or `loquet lockdown`, cuts every group at once. It survives a reboot, until you lift it with your password.
+- **Sensitive access is flagged.** SSH, databases, remote desktop and the like ask for your password every time, and last 8 hours at most, whatever name or port range you use.
+- **An answer when it does not work.** `loquet check bob 3000` says whether Bob can reach that port and, if not, why.
+- **Names instead of addresses.** `http://bob-desktop:3000` just works, on this PC only.
+- **Your own machines stay connected.** The devices of your Tailscale account reach each other freely, even during an emergency cut.
+
+It also filters the ports published by Docker, warns you with a notification 5 minutes before an opening ends, imports existing WireGuard configs, and exports a group as Nix code.
+
+| Opening a sensitive access | The emergency cut |
+|---|---|
+| ![The opening window warns that SSH is sensitive](docs/images/open.en.png) | ![Every group is shown as cut](docs/images/lockdown.en.png) |
+
+## Install
+
+Loquet is a NixOS module, distributed as a flake.
+
+```nix
+{
+  inputs.loquet.url = "github:untypequicode/loquet";
+
+  outputs = { nixpkgs, loquet, ... }: {
+    nixosConfigurations.my-pc = nixpkgs.lib.nixosSystem {
+      modules = [
+        ./configuration.nix
+        loquet.nixosModules.default
+        {
+          services.loquet = {
+            enable = true;
+            users = [ "alice" ]; # accounts allowed to use the `loquet` command
+          };
+        }
+      ];
+    };
+  };
+}
+```
+
+Rebuild, then **log out and back in**, so that your account joins the `loquet` group.
+
+Loquet turns on nftables. It refuses to build if one of its links is also in `networking.firewall.trustedInterfaces`: only one of the two can decide.
+
+## Use
+
+Run `loquet` to open the interface. Everything is also available from the command line:
+
+```sh
+# A link: import the WireGuard config you were given. Its key is encrypted for this
+# machine, its DNS and commands are ignored.
+loquet import ~/friends.conf
+
+# A group, its members and what they may reach here
+loquet group add games
+loquet member add games bob                    # asks for your password
+loquet device add bob bob-desktop 10.90.0.4
+loquet permission add games in Minecraft       # a known service, or: in tcp 25565
+
+# Tonight
+loquet open games                              # 2 hours by default
+loquet extend games --for 1h
+loquet close games
+```
+
+`loquet status` shows everything and `loquet --help` lists every command. For scripts, `status` and `check` take `--json`.
+
+### Groups declared in NixOS
+
+A group can also live in your configuration. It is then active from boot and read-only in the interface, but you can still close it.
+
+```nix
+services.loquet = {
+  links.wg-friends = {
+    addresses = [ "10.90.0.2" ];
+    privateKeyFile = config.age.secrets.wg-friends.path; # any file outside the Nix store
+    server = {
+      publicKey = "…";
+      endpoint = "vpn.example.org:51820";
+    };
+  };
+
+  groups.web = {
+    link = "wg-friends";
+    members.bob.devices.bob-desktop.addresses = [ "10.90.0.4" ];
+    incoming.tcp = [ 80 443 { from = 3000; to = 3999; except = [ "T3 Code" ]; } ];
+  };
+};
+```
+
+`loquet export-nix games` prints this code for a group you created by hand.
+
+### Tailscale
+
+With `services.tailscale.enable`, the devices of your account are recognised by themselves. A device that someone shares with you can be attached to a member with `loquet device attach`, and then follows the same rules as over WireGuard.
+
+## How it works
+
+```mermaid
+flowchart LR
+  you([You]) --> loquet["loquet<br>interface and commands, no root"]
+  loquet -- socket --> loquetd["loquetd<br>root, started on demand"]
+  loquetd --> nft["nftables<br>checks every packet"]
+  loquetd --> links["WireGuard links and routes"]
+  members([Members]) <--> nft
+```
+
+The rules live in the kernel, with their end time: once they are set, no Loquet program needs to run. `loquetd` stops after 30 seconds without a request. The design decisions are recorded in [docs/adr](docs/adr) (in French).
+
+## Good to know
+
+- **NixOS only**, and still young: read the limits below before relying on it.
+- The password protects you from mistakes, not from malware: an account in the `docker` group already has the equivalent of root.
+- Loquet protects this PC only. It does not know what is blocked on the member's side.
+- `tailscale ssh`, `serve`, `funnel` and Taildrop are handled by Tailscale before the firewall: Loquet does not see them.
+- A PC running Loquet cannot be a Tailscale subnet router or exit node, nor use another one's.
+- Rootless Docker, Swarm and Podman are not tested.
+
+## Develop
+
+```sh
+nix develop                 # cargo, clippy, rustfmt
+nix build                   # the package
+nix build .#checks.x86_64-linux.openings   # one test
+```
+
+Every feature is tested through the `loquet` command, in virtual machines, with real traffic: see [nix/tests](nix/tests). Code comments, issues and design documents are in French; [GLOSSARY.md](GLOSSARY.md) gives the matching terms used in the code.
+
+## License
+
+[GPL-3.0](LICENSE)
