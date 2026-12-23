@@ -14,6 +14,8 @@
       packages = forAllSystems (pkgs: rec {
         loquet = pkgs.callPackage ./nix/package.nix { };
         default = loquet;
+        # Maquette jetable (#4). Rien n'en dépend.
+        tui-mockup = pkgs.callPackage ./prototypes/tui/package.nix { };
       });
 
       nixosModules = rec {
