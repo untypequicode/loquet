@@ -80,7 +80,7 @@ impl OwnDevices {
             .collect();
         filter::load(&format!("{flush}table inet loquet {{\n{rules}}}\n"))?;
         // En dernier : un disque plein ne doit pas empêcher de retirer un appareil.
-        store::save_file(Path::new(SAVED), &serde_json::to_vec(self)?)
+        store::replace_durably(Path::new(SAVED), &serde_json::to_vec(self)?)
     }
 }
 
