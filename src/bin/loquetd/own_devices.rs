@@ -2,7 +2,7 @@
 //!
 //! La liste est suivie par un service à part (`loquet-own-devices`), pour que
 //! `loquetd` s'arrête quand il est inactif. Ses règles ont leurs propres chaînes,
-//! que rien d'autre ne modifie : ni une ouverture, ni une coupure d'urgence.
+//! que rien d'autre ne modifie : ni une ouverture, ni la coupure d'urgence.
 
 use std::{
     error::Error,
@@ -19,14 +19,17 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     filter::{self, RUNTIME_DIR},
-    store,
+    published, store,
     tailscale::{self, Changes},
 };
 
 /// La dernière liste connue, dans le même dossier que dans le module NixOS.
 const SAVED: &str = "/var/lib/loquet/own-devices.json";
 
-const CHAINS: [&str; 2] = ["own_devices_in", "own_devices_out"];
+const CHAINS: [&str; 3] = ["own_devices_in", "own_devices_out", "own_devices_forward"];
+
+/// Dans `nix/filter.nix`.
+const ACCEPT: &str = "goto accept_own_device";
 
 #[derive(Default, PartialEq, Serialize, Deserialize)]
 pub struct OwnDevices {
@@ -51,7 +54,7 @@ impl OwnDevices {
             .iter()
             .flat_map(|d| d.addresses.clone())
             .collect();
-        let (mut incoming, mut outgoing) = (String::new(), String::new());
+        let mut rules = CHAINS.map(|_| String::new());
         for family in ["ip", "ip6"] {
             let (Some(pc), Some(devices)) = (
                 filter::addresses(&self.pc, family),
@@ -59,16 +62,18 @@ impl OwnDevices {
             ) else {
                 continue;
             };
-            _ = writeln!(
-                incoming,
-                "{family} saddr {devices} {family} daddr {pc} accept"
-            );
-            _ = writeln!(
-                outgoing,
-                "{family} saddr {pc} {family} daddr {devices} accept"
-            );
+            let request = format!("{family} saddr {devices}");
+            let reply = format!("{family} daddr {devices}");
+            _ = writeln!(rules[0], "{request} {family} daddr {pc} {ACCEPT}");
+            _ = writeln!(rules[1], "{reply} {family} saddr {pc} {ACCEPT}");
+            // La table n'y envoie que ce qui entre ou sort par Tailscale.
+            let origin = format!("{family} daddr {pc}");
+            rules[2] += &published::exchange(&request, &reply, &origin, ACCEPT);
         }
-        filter::block(CHAINS[0], &incoming) + &filter::block(CHAINS[1], &outgoing)
+        let blocks = CHAINS.iter().zip(&rules);
+        blocks
+            .map(|(chain, rules)| filter::block(chain, rules))
+            .collect()
     }
 
     fn apply(&self) -> io::Result<()> {
