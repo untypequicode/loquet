@@ -10,9 +10,11 @@ use std::{
 
 use loquet::protocol::{
     Access, Change, Device, Direction, Group, Member, Permission, PortRange, Ports, Protocol,
-    Refusal, RemovedMember, Target, is_valid_name,
+    Refusal, RemovedMember, Service, Target, is_valid_name, is_valid_service_name,
 };
 use serde::{Deserialize, Serialize};
+
+use crate::{ports::single, services::Catalog};
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Store {
@@ -21,6 +23,12 @@ pub struct Store {
     members: BTreeMap<String, Devices>,
     /// Le numéro du prochain groupe créé.
     next_id: u64,
+    /// Les services ajoutés au catalogue par le propriétaire.
+    #[serde(default)]
+    services: BTreeMap<String, Service>,
+    /// Les services fournis avec Loquet dont le propriétaire a changé le marqueur.
+    #[serde(default)]
+    markers: BTreeMap<String, bool>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -94,7 +102,13 @@ impl Store {
                 .collect(),
             incoming: Access::Only(group.incoming.clone()),
             outgoing: group.outgoing.clone(),
+            sensitive: Vec::new(),
         })
+    }
+
+    /// Le catalogue complet, à partir des services que rien ne modifie ici.
+    pub fn catalog(&self, fixed: &Catalog) -> Catalog {
+        fixed.with_owner(&self.services, &self.markers)
     }
 
     fn devices(&self, member: &str) -> Vec<Device> {
@@ -112,11 +126,13 @@ impl Store {
     /// Applique le changement, ou dit pourquoi il est impossible. En cas de refus,
     /// `self` est à jeter : il peut avoir été modifié en partie.
     ///
-    /// `permanent` : les groupes de NixOS, que rien ne modifie.
+    /// `permanent` et `fixed` : les groupes de NixOS, et les services de NixOS et de
+    /// Loquet, que rien ne modifie.
     pub fn apply(
         &mut self,
         change: &Change,
         permanent: &[Group],
+        fixed: &Catalog,
     ) -> Result<Vec<RemovedMember>, Refusal> {
         let mut removed = Vec::new();
 
@@ -198,10 +214,97 @@ impl Store {
                     devices.remove(device);
                 }
             }
-            Change::PermissionAdd(permission) => self.permit(permission, permanent)?,
-            Change::PermissionRemove(permission) => self.forbid(permission, permanent)?,
+            Change::PermissionAdd(permission) => {
+                let ports = self.catalog(fixed).select(permission)?;
+                self.permit(permission, &ports, permanent)?;
+            }
+            Change::PermissionRemove(permission) => {
+                // Un service disparu de la config NixOS doit pouvoir être retiré.
+                let ports = match &permission.target {
+                    Target::Service(name) => Ports {
+                        services: vec![reference(name)],
+                        ..Ports::default()
+                    },
+                    _ => self.catalog(fixed).select(permission)?,
+                };
+                self.forbid(permission, &ports, permanent)?;
+            }
+            Change::ServiceAdd {
+                service,
+                ports,
+                except,
+            } => {
+                if !is_valid_service_name(service) {
+                    return Err(Refusal::InvalidName(service.clone()));
+                }
+                fixed.check_not_fixed(service)?;
+                let catalog = self.catalog(fixed);
+                let known = self.services.entry(service.clone()).or_default();
+                known.name.clone_from(service);
+                for (protocol, range) in ports {
+                    let added = catalog.exclude(&single(*protocol, range), except)?;
+                    add(&mut known.tcp, &added.tcp);
+                    add(&mut known.udp, &added.udp);
+                }
+            }
+            Change::ServiceRemove { service, ports } => {
+                self.remove_service(service, ports, fixed)?;
+            }
+            Change::ServiceMark { service, sensitive } => {
+                fixed.check_not_in_nixos(service)?;
+                if fixed.get(service).is_some() {
+                    self.markers.insert(service.clone(), *sensitive);
+                } else if let Some(known) = self.services.get_mut(service) {
+                    known.sensitive = *sensitive;
+                } else {
+                    return Err(Refusal::UnknownService(service.clone()));
+                }
+            }
         }
         Ok(removed)
+    }
+
+    fn remove_service(
+        &mut self,
+        name: &str,
+        ports: &[(Protocol, PortRange)],
+        fixed: &Catalog,
+    ) -> Result<(), Refusal> {
+        let Some(known) = self.services.get_mut(name) else {
+            fixed.check_not_fixed(name)?;
+            return Err(Refusal::UnknownService(name.to_owned()));
+        };
+        for (protocol, range) in ports {
+            let ranges = match protocol {
+                Protocol::Tcp => &mut known.tcp,
+                Protocol::Udp => &mut known.udp,
+            };
+            if !remove(ranges, std::slice::from_ref(range)) {
+                return Err(Refusal::UnknownPort(range.clone()));
+            }
+        }
+        if !ports.is_empty() && !(known.tcp.is_empty() && known.udp.is_empty()) {
+            return Ok(());
+        }
+        // Un autre service créé sous ce nom hériterait des autorisations.
+        let uses = |ports: &Ports| ports.services.iter().any(|service| service.name == name);
+        let groups: Vec<String> = self
+            .groups
+            .iter()
+            .filter(|(_, group)| {
+                let mut members = group.members.values();
+                uses(&group.incoming)
+                    || matches!(&group.outgoing, Access::Only(ports) if uses(ports))
+                    || members.any(|member| uses(&member.incoming) || uses(&member.outgoing))
+            })
+            .map(|(group, _)| group.clone())
+            .collect();
+        // Sauf si NixOS a repris ce nom : les autorisations désignent alors le sien.
+        if !groups.is_empty() && fixed.get(name).is_none() {
+            return Err(Refusal::ServiceInUse(groups));
+        }
+        self.services.remove(name);
+        Ok(())
     }
 
     fn check_free_name(&self, name: &str, permanent: &[Group]) -> Result<(), Refusal> {
@@ -251,69 +354,74 @@ impl Store {
         RemovedMember { name, still_in }
     }
 
-    fn permit(&mut self, permission: &Permission, permanent: &[Group]) -> Result<(), Refusal> {
+    fn permit(
+        &mut self,
+        permission: &Permission,
+        added: &Ports,
+        permanent: &[Group],
+    ) -> Result<(), Refusal> {
         let group = self.group(&permission.group, permanent)?;
-        match &permission.target {
-            Target::All => {
-                if permission.member.is_some() || permission.direction != Direction::Outgoing {
-                    return Err(Refusal::UnknownPermission);
-                }
-                group.outgoing = Access::All;
+        if permission.target == Target::All {
+            if permission.member.is_some() || permission.direction != Direction::Outgoing {
+                return Err(Refusal::UnknownPermission);
             }
-            Target::Ports(protocol, range) => {
-                let ports = match (&permission.member, permission.direction) {
-                    (None, Direction::Incoming) => &mut group.incoming,
-                    // Le premier port sortant remplace « tout ».
-                    (None, Direction::Outgoing) => {
-                        if group.outgoing == Access::All {
-                            group.outgoing = Access::Only(Ports::default());
-                        }
-                        let Access::Only(ports) = &mut group.outgoing else {
-                            unreachable!("just replaced")
-                        };
-                        ports
-                    }
-                    (Some(member), direction) => allowed(group, member, direction)?,
-                };
-                let ranges = ranges(ports, *protocol);
-                if !ranges.contains(range) {
-                    ranges.push(range.clone());
-                }
-            }
+            group.outgoing = Access::All;
+            return Ok(());
         }
+        let ports = match (&permission.member, permission.direction) {
+            (None, Direction::Incoming) => &mut group.incoming,
+            // Le premier port sortant remplace « tout ».
+            (None, Direction::Outgoing) => {
+                if group.outgoing == Access::All {
+                    group.outgoing = Access::Only(Ports::default());
+                }
+                let Access::Only(ports) = &mut group.outgoing else {
+                    unreachable!("just replaced")
+                };
+                ports
+            }
+            (Some(member), direction) => allowed(group, member, direction)?,
+        };
+        add(&mut ports.tcp, &added.tcp);
+        add(&mut ports.udp, &added.udp);
+        add(&mut ports.services, &added.services);
         Ok(())
     }
 
     /// Retirer n'élargit jamais : sans son dernier port, le sortant n'est plus « tout ».
-    fn forbid(&mut self, permission: &Permission, permanent: &[Group]) -> Result<(), Refusal> {
+    fn forbid(
+        &mut self,
+        permission: &Permission,
+        removed: &Ports,
+        permanent: &[Group],
+    ) -> Result<(), Refusal> {
         let group = self.group(&permission.group, permanent)?;
-        match &permission.target {
-            Target::All => {
-                let allows_all = permission.member.is_none()
-                    && permission.direction == Direction::Outgoing
-                    && group.outgoing == Access::All;
-                if !allows_all {
-                    return Err(Refusal::UnknownPermission);
-                }
-                group.outgoing = Access::Only(Ports::default());
+        if permission.target == Target::All {
+            let allows_all = permission.member.is_none()
+                && permission.direction == Direction::Outgoing
+                && group.outgoing == Access::All;
+            if !allows_all {
+                return Err(Refusal::UnknownPermission);
             }
-            Target::Ports(protocol, range) => {
-                let ports = match (&permission.member, permission.direction) {
-                    (None, Direction::Incoming) => &mut group.incoming,
-                    (None, Direction::Outgoing) => match &mut group.outgoing {
-                        Access::Only(ports) => ports,
-                        Access::All => return Err(Refusal::UnknownPermission),
-                    },
-                    (Some(member), direction) => allowed(group, member, direction)?,
-                };
-                let ranges = ranges(ports, *protocol);
-                let Some(index) = ranges.iter().position(|other| other == range) else {
-                    return Err(Refusal::UnknownPermission);
-                };
-                ranges.remove(index);
-            }
+            group.outgoing = Access::Only(Ports::default());
+            return Ok(());
         }
-        Ok(())
+        let ports = match (&permission.member, permission.direction) {
+            (None, Direction::Incoming) => &mut group.incoming,
+            (None, Direction::Outgoing) => match &mut group.outgoing {
+                Access::Only(ports) => ports,
+                Access::All => return Err(Refusal::UnknownPermission),
+            },
+            (Some(member), direction) => allowed(group, member, direction)?,
+        };
+        let found = remove(&mut ports.tcp, &removed.tcp)
+            && remove(&mut ports.udp, &removed.udp)
+            && remove(&mut ports.services, &removed.services);
+        if found {
+            Ok(())
+        } else {
+            Err(Refusal::UnknownPermission)
+        }
     }
 }
 
@@ -332,6 +440,31 @@ pub fn save_file(path: &Path, content: &[u8]) -> io::Result<()> {
         eprintln!("{}: {error}", directory.display());
     }
     Ok(())
+}
+
+/// Un service tel que l'écrit une autorisation : son nom seul. Ses ports viennent
+/// toujours du catalogue du moment.
+pub fn reference(name: &str) -> Service {
+    Service {
+        name: name.to_owned(),
+        ..Service::default()
+    }
+}
+
+fn add<T: Clone + PartialEq>(items: &mut Vec<T>, added: &[T]) {
+    for item in added {
+        if !items.contains(item) {
+            items.push(item.clone());
+        }
+    }
+}
+
+/// Faux s'il en manque un.
+fn remove<T: PartialEq>(items: &mut Vec<T>, removed: &[T]) -> bool {
+    removed.iter().all(|item| {
+        let index = items.iter().position(|other| other == item);
+        index.map(|index| items.remove(index)).is_some()
+    })
 }
 
 fn check_name(name: &str) -> Result<(), Refusal> {
@@ -362,11 +495,4 @@ fn allowed<'a>(
         Direction::Incoming => &mut allowed.incoming,
         Direction::Outgoing => &mut allowed.outgoing,
     })
-}
-
-fn ranges(ports: &mut Ports, protocol: Protocol) -> &mut Vec<PortRange> {
-    match protocol {
-        Protocol::Tcp => &mut ports.tcp,
-        Protocol::Udp => &mut ports.udp,
-    }
 }
