@@ -31,6 +31,7 @@ let
           }) member.devices;
         }) group.members;
       }) cfg.groups;
+      tailscale = config.services.tailscale.enable;
       inherit (cfg) services;
     }
   );
@@ -41,7 +42,9 @@ in
     ./groups.nix
     ./imports.nix
     ./links.nix
+    ./tailscale.nix
     ./network.nix
+    ./notification.nix
   ];
 
   options.services.loquet = {
