@@ -185,6 +185,11 @@ impl Openings {
         Ok(())
     }
 
+    /// Un groupe de NixOS qui a le même nom ne doit pas hériter de ces ouvertures.
+    pub fn forget(&mut self, group: &str) {
+        self.current.retain(|current| current.group != group);
+    }
+
     /// Les groupes permanents fermés le restent.
     pub fn close_all(&mut self) {
         self.current.clear();
@@ -258,6 +263,10 @@ impl Openings {
 
     /// Les ouvertures d'un groupe, au format de `status`.
     pub fn describe(&self, group: &Group, now: Duration) -> Vec<Opening> {
+        // Celles d'un groupe limité du même nom.
+        if !self.is_restricted_now(group) {
+            return Vec::new();
+        }
         self.for_group(group)
             .filter_map(|current| {
                 let seconds_left = match current.until {
@@ -288,4 +297,10 @@ impl Openings {
 /// [`crate::store::Store`].
 pub fn find<'a>(groups: &'a [Group], name: &str) -> Option<&'a Group> {
     groups.iter().find(|group| group.name == name)
+}
+
+/// Vrai pour un groupe limité que NixOS déclare aussi, par exemple après un export.
+pub fn is_declared_twice(groups: &[Group], group: &Group) -> bool {
+    let mut others = groups.iter().filter(|other| other.name == group.name);
+    !group.permanent && others.any(|other| other.permanent)
 }
