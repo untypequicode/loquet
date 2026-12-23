@@ -51,7 +51,7 @@ pub fn rules(config: &Config, grants: &[Grant]) -> String {
 fn published(access: &Access) -> Vec<String> {
     match access {
         Access::All => vec![String::new()],
-        Access::Only(Ports { tcp, udp }) => [("tcp", tcp), ("udp", udp)]
+        Access::Only(Ports { tcp, udp, .. }) => [("tcp", tcp), ("udp", udp)]
             .into_iter()
             .filter(|(_, ranges)| !ranges.is_empty())
             .map(|(protocol, ranges)| {

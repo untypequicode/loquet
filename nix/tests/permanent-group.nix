@@ -208,7 +208,9 @@ in
             "    TCP 80, 3500, 3000-3999\n"
             "    UDP 5000\n"
             "  Sortant\n"
-            "    tout\n",
+            "    tout\n"
+            "  Accès sensibles\n"
+            "    Bureau à distance, MySQL, T3 Code\n",
         )
         t.assertIn("  Outgoing\n    everything\n", pc.succeed(loquet("status", lang="en_US")))
         t.assertEqual(
@@ -236,6 +238,7 @@ in
                     "udp": [{"from": 5000, "to": 5000}],
                 }},
                 "outgoing": "all",
+                "sensitive": ["Bureau à distance", "MySQL", "T3 Code"],
             }]},
         )
 
