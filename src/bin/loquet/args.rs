@@ -52,6 +52,7 @@ pub enum Command {
         /// Le nom du lien, sinon tiré de celui du fichier.
         name: Option<String>,
     },
+    Links,
     LinkRemove {
         link: String,
     },
@@ -188,6 +189,10 @@ pub fn parse() -> Result<Command, UsageError> {
         words.end()?;
         return Ok(Command::Services);
     }
+    if (command.as_str(), action.as_str()) == ("link", "list") {
+        words.end()?;
+        return Ok(Command::Links);
+    }
     if (command.as_str(), action.as_str()) == ("link", "remove") {
         let link = words.next()?;
         words.end()?;
@@ -224,7 +229,7 @@ pub fn parse() -> Result<Command, UsageError> {
             member: words.next()?,
             device: words.next()?,
             addresses: {
-                let addresses = words.addresses()?;
+                let addresses = addresses(words.0.by_ref())?;
                 if addresses.is_empty() {
                     return Err(UsageError::MissingArgument);
                 }
@@ -234,7 +239,7 @@ pub fn parse() -> Result<Command, UsageError> {
         ("device", "remove") => Change::DeviceRemove {
             member: words.next()?,
             device: words.next()?,
-            addresses: words.addresses()?,
+            addresses: addresses(words.0.by_ref())?,
         },
         ("device", "rename") => Change::DeviceRename {
             member: words.next()?,
@@ -289,16 +294,6 @@ impl Words {
         }
     }
 
-    fn addresses(&mut self) -> Result<Vec<IpAddr>, UsageError> {
-        self.0
-            .by_ref()
-            .map(|word| {
-                word.parse()
-                    .map_err(|_| UsageError::InvalidAddress(word.clone()))
-            })
-            .collect()
-    }
-
     /// `tcp|udp <port>`, autant de fois que voulu.
     fn ports(&mut self) -> Result<Vec<(Protocol, PortRange)>, UsageError> {
         let mut ports = Vec::new();
@@ -316,22 +311,19 @@ impl Words {
     /// `<membre> [tcp|udp] <port>`.
     fn question(&mut self) -> Result<Question, UsageError> {
         let member = self.next()?;
-        let mut port = self.next()?;
-        let protocol = match port.as_str() {
+        let mut word = self.next()?;
+        let protocol = match word.as_str() {
             "tcp" => Some(Protocol::Tcp),
             "udp" => Some(Protocol::Udp),
             _ => None,
         };
         if protocol.is_some() {
-            port = self.next()?;
+            word = self.next()?;
         }
         Ok(Question {
             member,
             protocol: protocol.unwrap_or(Protocol::Tcp),
-            port: match port.parse() {
-                Ok(port) if port > 0 => port,
-                _ => return Err(UsageError::InvalidPort(port)),
-            },
+            port: port(word)?,
         })
     }
 
@@ -413,16 +405,29 @@ pub fn duration(word: String) -> Result<u64, UsageError> {
     }
 }
 
+pub fn addresses(words: impl Iterator<Item = String>) -> Result<Vec<IpAddr>, UsageError> {
+    words
+        .map(|word| word.parse().map_err(|_| UsageError::InvalidAddress(word)))
+        .collect()
+}
+
 /// Un port ou une plage, sinon le nom d'un service.
-fn exclusion(word: String) -> Exclusion {
+pub fn exclusion(word: String) -> Exclusion {
     match port_range(word.clone()) {
         Ok(range) => Exclusion::Ports(range),
         Err(_) => Exclusion::Service(word),
     }
 }
 
+pub fn port(word: String) -> Result<u16, UsageError> {
+    match word.parse() {
+        Ok(port) if port > 0 => Ok(port),
+        _ => Err(UsageError::InvalidPort(word)),
+    }
+}
+
 /// `80` ou `3000-3999`.
-fn port_range(word: String) -> Result<PortRange, UsageError> {
+pub fn port_range(word: String) -> Result<PortRange, UsageError> {
     let (from, to) = word.split_once('-').unwrap_or((&word, &word));
     match (from.parse(), to.parse()) {
         (Ok(from), Ok(to)) if 0 < from && from <= to => Ok(PortRange { from, to }),
