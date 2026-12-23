@@ -12,7 +12,8 @@ use std::{
 };
 
 use loquet::protocol::{
-    Access, Change, Connection, Group, Member, Ports, Request, Response, SOCKET_PATH, Status,
+    Access, Change, Connection, Direction, Group, Member, Opening, Ports, Reach, Request, Response,
+    SOCKET_PATH, Status, Target,
 };
 
 use agent::Agent;
@@ -39,7 +40,20 @@ fn main() -> ExitCode {
                 describe(&status, messages)
             }
         }),
-        Ok(Command::Change(change)) => apply(change, messages),
+        Ok(Command::Change(change)) => apply(Request::Change(change), messages),
+        Ok(Command::Open {
+            group,
+            scope,
+            lasting,
+        }) => apply(
+            Request::Open {
+                group,
+                scope,
+                lasting,
+            },
+            messages,
+        ),
+        Ok(Command::Close { group, scope }) => apply(Request::Close { group, scope }, messages),
         Err(error) => {
             if let Some(explanation) = messages.usage_error(&error) {
                 eprintln!("{explanation}\n");
@@ -66,12 +80,12 @@ fn main() -> ExitCode {
 }
 
 /// Fait faire le changement. Ce qu'il faut afficher ensuite, souvent rien.
-fn apply(change: Change, messages: &Messages) -> Result<String, String> {
-    let (_agent, timeout) = match change {
-        Change::MemberAdd { .. } => (Agent::start(), PASSWORD_TIMEOUT),
+fn apply(request: Request, messages: &Messages) -> Result<String, String> {
+    let (_agent, timeout) = match request {
+        Request::Change(Change::MemberAdd { .. }) => (Agent::start(), PASSWORD_TIMEOUT),
         _ => (None, SERVICE_TIMEOUT),
     };
-    match ask(&Request::Change(change), timeout, messages)? {
+    match ask(&request, timeout, messages)? {
         Response::Changed { removed } => {
             let reminders: Vec<String> = removed
                 .iter()
@@ -122,13 +136,15 @@ fn describe(status: &Status, messages: &Messages) -> String {
 
 fn describe_group(group: &Group, messages: &Messages) -> String {
     let mut lines = vec![group.name.clone()];
-    let state = match (group.permanent, group.active) {
-        (true, _) => Some(messages.permanent),
-        (false, false) => Some(messages.off),
-        (false, true) => None,
-    };
-    if let Some(state) = state {
-        lines[0] += &format!(" ({state})");
+    lines[0] += &describe_state(group, messages);
+
+    let is_whole = |opening: &&Opening| opening.scope == Default::default();
+    let partial: Vec<&Opening> = group.openings.iter().filter(|o| !is_whole(o)).collect();
+    if !partial.is_empty() {
+        lines.push(format!("  {}", messages.openings));
+        for opening in partial {
+            lines.push(format!("    {}", describe_opening(opening, messages)));
+        }
     }
 
     let members = group
@@ -154,6 +170,70 @@ fn describe_group(group: &Group, messages: &Messages) -> String {
         lines.extend(details.iter().map(|detail| format!("    {detail}")));
     }
     lines.join("\n")
+}
+
+/// Ce qui suit le nom du groupe, entre parenthèses.
+fn describe_state(group: &Group, messages: &Messages) -> String {
+    let whole = group
+        .openings
+        .iter()
+        .find(|opening| opening.scope == Default::default());
+    let mut states = Vec::new();
+    if group.permanent {
+        states.push(messages.permanent.to_owned());
+    }
+    if let Some(opening) = whole {
+        states.push(messages.open.to_owned());
+        states.push(describe_end(opening, messages));
+    } else if !group.openings.is_empty() {
+        states.push(messages.partly_open.to_owned());
+    } else if !group.active {
+        let state = if group.permanent {
+            messages.closed
+        } else {
+            messages.off
+        };
+        states.push(state.to_owned());
+    }
+    format!(" ({})", states.join(", "))
+}
+
+/// Le membre, l'autorisation et la fin.
+fn describe_opening(opening: &Opening, messages: &Messages) -> String {
+    let member = opening.scope.member.as_deref();
+    let mut parts = vec![member.unwrap_or(messages.whole_group).to_owned()];
+    if let Some(Reach { direction, target }) = &opening.scope.permission {
+        let direction = match direction {
+            Direction::Incoming => messages.incoming,
+            Direction::Outgoing => messages.outgoing,
+        };
+        let target = match target {
+            Target::All => messages.everything.to_owned(),
+            Target::Ports(protocol, range) => format!("{protocol} {range}"),
+        };
+        parts.push(format!("{direction} {target}"));
+    }
+    parts.push(describe_end(opening, messages));
+    parts.join(", ")
+}
+
+fn describe_end(opening: &Opening, messages: &Messages) -> String {
+    let Some(seconds) = opening.seconds_left else {
+        return messages.until_reboot.to_owned();
+    };
+    let time = if seconds < 60 {
+        format!("{seconds} s")
+    } else {
+        let minutes = seconds.div_ceil(60);
+        let (days, hours, minutes) = (minutes / 1440, minutes / 60 % 24, minutes % 60);
+        let parts: Vec<String> = [(days, messages.day), (hours, "h"), (minutes, "min")]
+            .into_iter()
+            .filter(|(count, _)| *count > 0)
+            .map(|(count, unit)| format!("{count} {unit}"))
+            .collect();
+        parts.join(" ")
+    };
+    messages.time_left.replace("{}", &time)
 }
 
 fn describe_member(member: &Member, messages: &Messages) -> Vec<String> {

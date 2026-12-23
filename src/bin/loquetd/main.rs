@@ -1,16 +1,21 @@
 //! Le service root de Loquet, démarré à la demande par son socket systemd.
 
+mod access;
+mod filter;
+mod links;
+mod openings;
 mod polkit;
 mod store;
 
 use std::{
+    collections::BTreeMap,
     env,
     error::Error,
-    ffi::OsString,
     fs, io,
+    net::IpAddr,
     os::{
         fd::{FromRawFd, OwnedFd},
-        unix::net::UnixListener,
+        unix::net::{UnixListener, UnixStream},
     },
     path::{Path, PathBuf},
     process,
@@ -22,12 +27,17 @@ use std::{
     time::Duration,
 };
 
-use loquet::protocol::{Change, Connection, Group, Refusal, Request, Response, Status};
+use loquet::protocol::{
+    Change, Connection, Group, Lasting, Refusal, RemovedMember, Request, Response, SOCKET_PATH,
+    Scope, Status,
+};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::retry_on_intr,
 };
 
+use openings::{Openings, find, now};
+use serde::Deserialize;
 use store::Store;
 
 /// Un client muet ou trop lent ne doit pas bloquer les suivants.
@@ -40,32 +50,92 @@ const IDLE_TIMEOUT: Timespec = Timespec {
     tv_nsec: 0,
 };
 
+/// Le temps que `loquetd` démarre et réponde d'abord à quelques clients.
+const REFRESH_TIMEOUT: Duration = Duration::from_secs(15);
+
 /// Chacune occupe un fil et un `pkcheck` tant que la personne n'a pas répondu.
 const MAX_PENDING_PASSWORDS: usize = 4;
 
+/// Ce que déclare NixOS, et qui ne change pas pendant l'exécution.
+#[derive(Deserialize)]
+struct Config {
+    links: BTreeMap<String, Link>,
+    /// Les groupes permanents.
+    groups: Vec<Group>,
+    /// Le début du nom des chaînes nftables de chaque groupe permanent.
+    chains: BTreeMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct Link {
+    /// Les adresses de ce PC.
+    addresses: Vec<IpAddr>,
+    /// La clé publique du serveur.
+    public_key: String,
+}
+
 struct Service {
-    /// Les groupes de NixOS, qui ne changent pas pendant l'exécution.
-    permanent: Vec<Group>,
-    store: Mutex<Store>,
+    config: Config,
+    state: Mutex<State>,
     store_file: PathBuf,
+    openings_file: PathBuf,
     pending_passwords: AtomicUsize,
 }
 
+#[derive(Clone)]
+struct State {
+    store: Store,
+    openings: Openings,
+}
+
 fn main() -> Result<(), Box<dyn Error>> {
-    let arguments: Vec<OsString> = env::args_os().skip(1).collect();
-    let [permanent_file, store_file] = arguments.as_slice() else {
-        return Err("usage: loquetd <permanent groups file> <restricted groups file>".into());
+    let arguments: Vec<_> = env::args_os().skip(1).collect();
+    match arguments.as_slice() {
+        [command] if command == "refresh" => refresh(),
+        [command, config_file] if command == "rules" => {
+            print!(
+                "{}",
+                filter::permanent_rules(&read_config(config_file.as_ref())?)
+            );
+            Ok(())
+        }
+        [config_file, store_file] => serve(config_file.as_ref(), store_file.as_ref()),
+        _ => Err("usage: loquetd <config> <restricted groups> | rules <config> | refresh".into()),
+    }
+}
+
+/// Demande au service en marche de remettre le pare-feu et les liens d'accord.
+fn refresh() -> Result<(), Box<dyn Error>> {
+    let stream = UnixStream::connect(SOCKET_PATH)?;
+    let mut service = Connection::new(stream, REFRESH_TIMEOUT);
+    service.send(&Request::Refresh)?;
+    match service.receive()? {
+        Response::Changed { .. } => Ok(()),
+        other => Err(format!("{other:?}").into()),
+    }
+}
+
+fn serve(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
+    let openings_file = Path::new(filter::RUNTIME_DIR).join("openings.json");
+    let store =
+        Store::load(store_file).map_err(|error| format!("{}: {error}", store_file.display()))?;
+    let openings = match fs::read(&openings_file) {
+        Ok(content) => serde_json::from_slice(&content)
+            .map_err(|error| format!("{}: {error}", openings_file.display()))?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Openings::default(),
+        Err(error) => return Err(error.into()),
     };
-    let permanent = permanent_groups(permanent_file.as_ref())
-        .map_err(|error| format!("{}: {error}", permanent_file.display()))?;
-    let store = Store::load(store_file.as_ref())
-        .map_err(|error| format!("{}: {error}", store_file.display()))?;
     let service = Arc::new(Service {
-        permanent,
-        store: Mutex::new(store),
+        config: read_config(config_file)?,
+        state: Mutex::new(State { store, openings }),
         store_file: store_file.into(),
+        openings_file,
         pending_passwords: AtomicUsize::new(0),
     });
+    // Un arrêt brutal ou une nouvelle configuration ont pu laisser un écart.
+    if let Response::Refused(refusal) = service.update(|_| Ok(Vec::new())) {
+        eprintln!("cannot apply the openings: {refusal:?}");
+    }
 
     let listener = systemd_listener()?;
     loop {
@@ -84,9 +154,12 @@ fn report(result: io::Result<()>) {
     }
 }
 
-/// Les groupes déclarés dans NixOS, écrits par son module.
-fn permanent_groups(path: &Path) -> io::Result<Vec<Group>> {
-    Ok(serde_json::from_slice(&fs::read(path)?)?)
+/// Ce que déclare NixOS, écrit par son module.
+fn read_config(path: &Path) -> Result<Config, Box<dyn Error>> {
+    let config = fs::read(path)
+        .and_then(|content| Ok(serde_json::from_slice(&content)?))
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(config)
 }
 
 /// Attend un client. Faux si personne n'est venu avant [`IDLE_TIMEOUT`].
@@ -104,6 +177,13 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
             return add_member(service, client, change);
         }
         Ok(Request::Change(change)) => service.change(&change, None),
+        Ok(Request::Open {
+            group,
+            scope,
+            lasting,
+        }) => service.open(&group, &scope, lasting),
+        Ok(Request::Close { group, scope }) => service.close(&group, &scope),
+        Ok(Request::Refresh) => service.update(|_| Ok(Vec::new())),
         Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
         Err(error) => return Err(error),
     };
@@ -117,8 +197,8 @@ fn add_member(service: &Arc<Service>, mut client: Connection, change: Change) ->
     let group = group.clone();
     // Inutile de demander le mot de passe pour un changement impossible.
     let (possible, group_id) = {
-        let store = service.store();
-        let possible = store.clone().apply(&change, &service.permanent);
+        let store = &service.state().store;
+        let possible = store.clone().apply(&change, &service.config.groups);
         (possible, store.group_id(&group))
     };
     if let Err(refusal) = possible {
@@ -150,39 +230,133 @@ fn add_member(service: &Arc<Service>, mut client: Connection, change: Change) ->
 }
 
 impl Service {
-    fn store(&self) -> MutexGuard<'_, Store> {
-        // Le magasin n'est remplacé qu'entier : il reste juste après une panique.
-        self.store.lock().unwrap_or_else(PoisonError::into_inner)
+    fn state(&self) -> MutexGuard<'_, State> {
+        // L'état n'est remplacé qu'entier : il reste juste après une panique.
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Les groupes limités, puis ceux de NixOS.
+    fn groups(&self, store: &Store) -> Vec<Group> {
+        // Sans choix du propriétaire, un lien seul ne laisse aucun doute.
+        let mut links = self.config.links.keys();
+        let only_link = links.next().filter(|_| links.next().is_none());
+        let mut groups: Vec<Group> = store.groups().collect();
+        for group in &mut groups {
+            if group.link.is_none() {
+                group.link = only_link.cloned();
+            }
+        }
+        groups.extend(self.config.groups.iter().cloned());
+        groups
     }
 
     fn status(&self) -> Response {
-        let mut groups = self.permanent.clone();
-        groups.extend(self.store().groups());
+        let State { store, openings } = &*self.state();
+        let mut groups = self.groups(store);
+        let now = now();
+        for group in &mut groups {
+            group.openings = openings.describe(group, now);
+            group.active = !openings.is_restricted_now(group) || !group.openings.is_empty();
+        }
         groups.sort_by(|a, b| a.name.cmp(&b.name));
         Response::Status(Status { groups })
     }
 
-    /// Tout ou rien : la mémoire ne change que si le disque a changé.
-    ///
+    fn open(&self, name: &str, scope: &Scope, lasting: Lasting) -> Response {
+        self.update(|State { store, openings }| {
+            let groups = self.groups(store);
+            let group = find(&groups, name).ok_or_else(|| Refusal::UnknownGroup(name.into()))?;
+            if let Some(link) = &group.link {
+                self.check_link(link)?;
+            }
+            openings.open(group, scope.clone(), lasting, now())?;
+            Ok(Vec::new())
+        })
+    }
+
+    fn close(&self, name: &str, scope: &Scope) -> Response {
+        self.update(|State { store, openings }| {
+            let groups = self.groups(store);
+            let group = find(&groups, name).ok_or_else(|| Refusal::UnknownGroup(name.into()))?;
+            openings.close(group, scope)?;
+            Ok(Vec::new())
+        })
+    }
+
     /// `expected` : le nom et le numéro d'un groupe qui doit être encore le même.
     fn change(&self, change: &Change, expected: Option<(&str, u64)>) -> Response {
-        let mut store = self.store();
-        if let Some((name, id)) = expected
-            && store.group_id(name) != Some(id)
-        {
-            return Response::Refused(Refusal::GroupReplaced(name.to_owned()));
+        self.update(|State { store, openings }| {
+            if let Some((name, id)) = expected
+                && store.group_id(name) != Some(id)
+            {
+                return Err(Refusal::GroupReplaced(name.to_owned()));
+            }
+            let removed = store.apply(change, &self.config.groups)?;
+            match change {
+                Change::GroupLink { link, .. } => self.check_link(link)?,
+                Change::GroupRename { group, new_name } => openings.rename(group, new_name),
+                _ => {}
+            }
+            Ok(removed)
+        })
+    }
+
+    fn check_link(&self, name: &str) -> Result<(), Refusal> {
+        if self.config.links.contains_key(name) {
+            Ok(())
+        } else {
+            Err(Refusal::UnknownLink(name.to_owned()))
         }
-        let mut changed = store.clone();
-        let removed = match changed.apply(change, &self.permanent) {
+    }
+
+    /// Tout ou rien : la mémoire ne change que si le pare-feu et le disque ont changé.
+    fn update(
+        &self,
+        change: impl FnOnce(&mut State) -> Result<Vec<RemovedMember>, Refusal>,
+    ) -> Response {
+        let mut state = self.state();
+        let mut changed = state.clone();
+        let removed = match change(&mut changed) {
             Ok(removed) => removed,
             Err(refusal) => return Response::Refused(refusal),
         };
-        if let Err(error) = changed.save(&self.store_file) {
-            eprintln!("{}: {error}", self.store_file.display());
-            return Response::Refused(Refusal::SaveFailed(error.to_string()));
+        changed.openings.prune(&self.groups(&changed.store), now());
+
+        // Fermer doit marcher même avec un disque plein.
+        let must_save = changed.store != state.store;
+        let applied = self
+            .enforce(&changed)
+            .map_err(|error| Refusal::FilterFailed(error.to_string()))
+            .and_then(|()| match must_save {
+                true => changed.store.save(&self.store_file).map_err(|error| {
+                    Refusal::SaveFailed(format!("{}: {error}", self.store_file.display()))
+                }),
+                false => Ok(()),
+            });
+        if let Err(refusal) = applied {
+            eprintln!("cannot apply the change: {refusal:?}");
+            if let Err(error) = self.enforce(&state) {
+                eprintln!("cannot go back to the previous state: {error}");
+            }
+            return Response::Refused(refusal);
         }
-        *store = changed;
+        *state = changed;
         Response::Changed { removed }
+    }
+
+    /// Fait suivre le pare-feu et les liens.
+    fn enforce(&self, State { store, openings }: &State) -> io::Result<()> {
+        if self.config.links.is_empty() {
+            return Ok(());
+        }
+        filter::replace_file(&self.openings_file, &serde_json::to_vec(openings)?)?;
+        let groups = self.groups(store);
+        filter::enforce(&self.config, &groups, openings)?;
+        // Le filtrage est en place : un lien en panne ne doit pas empêcher de fermer.
+        if let Err(error) = links::update(&self.config, &groups, openings) {
+            eprintln!("links: {error}");
+        }
+        Ok(())
     }
 }
 
