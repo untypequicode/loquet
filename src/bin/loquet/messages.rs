@@ -5,7 +5,7 @@ use std::env;
 
 use loquet::protocol::{Conflict, ConflictKind, Refusal, RemovedMember};
 
-use crate::args::UsageError;
+use crate::{args::UsageError, import::ConfigError};
 
 pub struct Messages {
     pub usage: &'static str,
@@ -59,6 +59,26 @@ pub struct Messages {
     /// `{}` : le temps restant.
     pub time_left: &'static str,
     pub day: &'static str,
+    pub link_exists: &'static str,
+    pub permanent_link: &'static str,
+    pub invalid_link_name: &'static str,
+    /// `{line}` : le numéro de la ligne. `{}` : le nom de l'option.
+    pub unreadable_line: &'static str,
+    pub invalid_value: &'static str,
+    pub second_server: &'static str,
+    pub missing_option: &'static str,
+    pub link_created: &'static str,
+    pub kept: &'static str,
+    pub replaced: &'static str,
+    pub dropped: &'static str,
+    pub encrypted: &'static str,
+    pub members_only: &'static str,
+    pub usual_dns: &'static str,
+    pub never_run: &'static str,
+    /// `{}` : le fichier importé.
+    pub original_left: &'static str,
+    pub delete_original: &'static str,
+    pub original_deleted: &'static str,
     pub sensitive: &'static str,
     pub sensitive_accesses: &'static str,
     /// `{}` : les services sensibles.
@@ -92,10 +112,11 @@ pub struct Messages {
     pub export_sensitive: &'static str,
     pub export_unreachable: &'static str,
     pub export_lost_services: &'static str,
-    /// `{}` : le lien.
-    pub export_link: &'static str,
+    /// `{old}` : le lien importé, `{new}` : son nom dans NixOS.
+    pub export_imported: &'static str,
+    /// `{}` : le nom du secret.
     pub export_private_key: &'static str,
-    pub to_fill: &'static str,
+    pub export_preshared_key: &'static str,
 }
 
 const FRENCH: Messages = Messages {
@@ -105,6 +126,9 @@ Utilisation :
 
   loquet open <groupe> [--member <membre>] [<autorisation>] [--for <durée> | --until-reboot]
   loquet close <groupe> [--member <membre>] [<autorisation>]
+
+  loquet import <fichier> [--name <nom>]              Crée un lien depuis une config WireGuard
+  loquet link remove <lien>                           Oublie un lien importé et sa clé
 
   loquet group add <groupe>                           Crée un groupe, éteint
   loquet group rename <groupe> <nouveau nom>
@@ -178,9 +202,9 @@ sans « - » au début ni espace au début ou à la fin.",
     delete_config: "Pense à supprimer la config de « {} » sur le serveur WireGuard.",
     still_in: " Ce membre est encore dans : {}.",
     invalid_duration: "Durée invalide : ",
-    unknown_link: "Aucun lien « {} » dans services.loquet.links.",
+    unknown_link: "Aucun lien « {} », ni importé ni dans services.loquet.links.",
     no_link: "Loquet ne sait pas par quel lien joindre les membres de « {} ». \
-Choisis-le avec « loquet group link <groupe> <lien> », parmi ceux de services.loquet.links.",
+Choisis-le avec « loquet group link <groupe> <lien> », parmi les liens importés et ceux de services.loquet.links.",
     always_open: "Le groupe permanent « {} » est déjà ouvert, sans limite de durée.",
     wider_opening: "Cet accès fait partie d'une ouverture plus large, que « loquet status » affiche. \
 Ferme-la en entier. Rien n'a changé.",
@@ -193,6 +217,27 @@ Ferme-la en entier. Rien n'a changé.",
     until_reboot: "jusqu'au redémarrage",
     time_left: "encore {}",
     day: "j",
+    link_exists: "Le lien « {} » existe déjà. Choisis un autre nom avec « --name <nom> », \
+ou retire-le avec « loquet link remove <lien> ».",
+    permanent_link: "Le lien « {} » est déclaré dans la config NixOS : \
+modifie services.loquet.links, puis reconstruis le système.",
+    invalid_link_name: "« {} » ne peut pas être le nom d'un lien : il faut 1 à 12 lettres sans accent, \
+chiffres, « - » ou « _ ». Choisis-en un avec « --name <nom> ». Rien n'a été importé.",
+    unreadable_line: "Ligne {line} illisible. Rien n'a été importé.",
+    invalid_value: "Ligne {line} : {} est incorrect ou en double. Rien n'a été importé.",
+    second_server: "Ligne {line} : un deuxième serveur. Un lien n'en a qu'un. Rien n'a été importé.",
+    missing_option: "Ce fichier ne contient pas {}. Rien n'a été importé.",
+    link_created: "Lien « {} » créé. Il démarre quand un groupe qui l'utilise est ouvert.",
+    kept: "Gardé",
+    replaced: "Remplacé",
+    dropped: "Retiré",
+    encrypted: "chiffrée pour cette machine",
+    members_only: "seulement les adresses des membres",
+    usual_dns: "ce PC garde son DNS habituel",
+    never_run: "commande jamais exécutée",
+    original_left: "{} contient toujours la clé en clair.",
+    delete_original: "{} contient encore la clé en clair. Le supprimer ? [o/N]",
+    original_deleted: "Fichier supprimé.",
     sensitive: "sensible",
     sensitive_accesses: "Accès sensibles",
     sensitive_added: "Attention, accès sensible : {}. \
@@ -236,12 +281,15 @@ ouvert dès le démarrage, sans mot de passe ni limite de durée.",
     export_unreachable: "Adresses retirées, car ce PC n'a pas d'adresse de la même famille, \
 IPv4 ou IPv6, sur le lien : {}.",
     export_lost_services: "Services retirés, car ils n'existent plus : {}.",
-    export_link: "Le lien « {} » n'est pas dans la config NixOS : remplis ce qui suit, \
-ou retire-le si tu le déclares ailleurs.",
-    export_private_key: "Loquet n'exporte jamais la clé privée. Mets-la dans un fichier secret, \
-hors du Nix store, et donne ici son chemin. Avec agenix, « age.secrets.{}.file = ./{}.age; » \
-crée celui-ci. S'il y a une clé partagée, fais de même avec server.presharedKeyFile.",
-    to_fill: "à remplir",
+    export_imported: "Le lien importé « {old} » s'appelle « {new} » dans ce code, et sa clé reste à \
+fournir. Une fois le système reconstruit, retire l'ancien, car une clé ne peut pas servir à deux \
+liens à la fois : « loquet group link <groupe> {new} » pour les autres groupes qui l'utilisent, \
+puis « loquet link remove {old} ».",
+    export_private_key: "À fournir : Loquet n'exporte jamais la clé privée. Mets la valeur de \
+PrivateKey, dans la config WireGuard d'origine, dans un fichier secret hors du Nix store, puis donne \
+ici son chemin. Avec agenix, « age.secrets.{}.file = ./{}.age; » crée celui-ci.",
+    export_preshared_key: "À fournir de la même façon : la valeur de PresharedKey. Avec agenix, \
+« age.secrets.{}.file = ./{}.age; ».",
 };
 
 const ENGLISH: Messages = Messages {
@@ -251,6 +299,9 @@ Usage:
 
   loquet open <group> [--member <member>] [<permission>] [--for <duration> | --until-reboot]
   loquet close <group> [--member <member>] [<permission>]
+
+  loquet import <file> [--name <name>]              Create a link from a WireGuard config
+  loquet link remove <link>                         Forget an imported link and its key
 
   loquet group add <group>                          Create a group, turned off
   loquet group rename <group> <new name>
@@ -324,9 +375,9 @@ with no leading \"-\" and no leading or trailing space.",
     delete_config: "Remember to delete the config of \"{}\" on the WireGuard server.",
     still_in: " This member is still in: {}.",
     invalid_duration: "Invalid duration: ",
-    unknown_link: "No link \"{}\" in services.loquet.links.",
+    unknown_link: "No link \"{}\", neither imported nor in services.loquet.links.",
     no_link: "Loquet does not know which link leads to the members of \"{}\". \
-Choose it with \"loquet group link <group> <link>\", among those of services.loquet.links.",
+Choose it with \"loquet group link <group> <link>\", among imported links and those of services.loquet.links.",
     always_open: "The permanent group \"{}\" is already open, with no time limit.",
     wider_opening: "This access is part of a wider opening, shown by \"loquet status\". \
 Close that one entirely. Nothing changed.",
@@ -339,6 +390,27 @@ Close that one entirely. Nothing changed.",
     until_reboot: "until reboot",
     time_left: "{} left",
     day: "d",
+    link_exists: "The link \"{}\" already exists. Choose another name with \"--name <name>\", \
+or remove it with \"loquet link remove <link>\".",
+    permanent_link: "The link \"{}\" is declared in the NixOS config: \
+edit services.loquet.links, then rebuild the system.",
+    invalid_link_name: "\"{}\" cannot be the name of a link: it takes 1 to 12 unaccented letters, \
+digits, \"-\" or \"_\". Choose one with \"--name <name>\". Nothing was imported.",
+    unreadable_line: "Line {line} is unreadable. Nothing was imported.",
+    invalid_value: "Line {line}: {} is wrong or repeated. Nothing was imported.",
+    second_server: "Line {line}: a second server. A link has only one. Nothing was imported.",
+    missing_option: "This file does not contain {}. Nothing was imported.",
+    link_created: "Link \"{}\" created. It starts when a group that uses it is opened.",
+    kept: "Kept",
+    replaced: "Replaced",
+    dropped: "Removed",
+    encrypted: "encrypted for this machine",
+    members_only: "only the addresses of the members",
+    usual_dns: "this PC keeps its usual DNS",
+    never_run: "command never run",
+    original_left: "{} still contains the key in clear text.",
+    delete_original: "{} still contains the key in clear text. Delete it? [y/N]",
+    original_deleted: "File deleted.",
     sensitive: "sensitive",
     sensitive_accesses: "Sensitive accesses",
     sensitive_added: "Warning, sensitive access: {}. \
@@ -382,12 +454,15 @@ open from boot, with no password and no time limit.",
     export_unreachable: "Addresses left out, because this PC has no address of the same family, \
 IPv4 or IPv6, on the link: {}.",
     export_lost_services: "Services left out, because they no longer exist: {}.",
-    export_link: "The link \"{}\" is not in the NixOS config: fill in what follows, \
-or remove it if you declare it elsewhere.",
-    export_private_key: "Loquet never exports the private key. Put it in a secret file, \
-outside the Nix store, and give its path here. With agenix, \"age.secrets.{}.file = ./{}.age;\" \
-creates this one. If there is a preshared key, do the same with server.presharedKeyFile.",
-    to_fill: "to fill in",
+    export_imported: "The imported link \"{old}\" is called \"{new}\" in this code, and its key is \
+left for you to provide. Once the system is rebuilt, remove the old one, because a key cannot serve \
+two links at once: \"loquet group link <group> {new}\" for the other groups that use it, \
+then \"loquet link remove {old}\".",
+    export_private_key: "To provide: Loquet never exports the private key. Put the value of \
+PrivateKey, from the original WireGuard config, in a secret file outside the Nix store, then give \
+its path here. With agenix, \"age.secrets.{}.file = ./{}.age;\" creates this one.",
+    export_preshared_key: "To provide in the same way: the value of PresharedKey. With agenix, \
+\"age.secrets.{}.file = ./{}.age;\".",
 };
 
 impl Messages {
@@ -427,6 +502,8 @@ impl Messages {
             Refusal::Busy => (self.busy, String::new()),
             Refusal::SaveFailed(error) => (self.save_failed, error.clone()),
             Refusal::UnknownLink(name) => (self.unknown_link, name.clone()),
+            Refusal::LinkExists(name) => (self.link_exists, name.clone()),
+            Refusal::PermanentLink(name) => (self.permanent_link, name.clone()),
             Refusal::NoLink(name) => (self.no_link, name.clone()),
             Refusal::AlwaysOpen(name) => (self.always_open, name.clone()),
             Refusal::DeclaredTwice(name) => (self.declared_twice, name.clone()),
@@ -448,6 +525,24 @@ impl Messages {
             ),
         };
         template.replace("{}", &detail)
+    }
+
+    pub fn bad_link_name(&self, name: &str) -> String {
+        let name = name.escape_debug().to_string();
+        self.invalid_link_name.replace("{}", &name)
+    }
+
+    /// Pourquoi une config WireGuard ne peut pas être importée.
+    pub fn config_error(&self, error: &ConfigError) -> String {
+        let (template, line, option) = match error {
+            ConfigError::Unreadable(line) => (self.unreadable_line, *line, ""),
+            ConfigError::InvalidValue(line, option) => (self.invalid_value, *line, *option),
+            ConfigError::SecondServer(line) => (self.second_server, *line, ""),
+            ConfigError::Missing(option) => (self.missing_option, 0, *option),
+        };
+        template
+            .replace("{line}", &line.to_string())
+            .replace("{}", option)
     }
 
     /// Une ligne de `status`.

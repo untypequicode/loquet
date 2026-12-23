@@ -1,28 +1,38 @@
 //! Ce qu'il faut pour rendre permanent un groupe limité. C'est `loquet` qui l'écrit en
 //! code Nix. Rien ici ne vient des clés.
 
-use loquet::protocol::{Access, Export, Group, Ports, Refusal, Scope};
+use loquet::{
+    protocol::{Access, Export, Group, ImportedLink, Ports, Refusal, Scope},
+    wireguard::LINK_PREFIX,
+};
 
 use crate::{
     Config,
     access::incoming_ports,
     openings::{find, is_declared_twice},
-    services::Catalog,
+    store::Store,
 };
 
-/// `catalog` : avec les services du propriétaire.
+/// `config` : sans les liens importés.
 pub fn export(
     groups: &[Group],
     name: &str,
     config: &Config,
-    catalog: &Catalog,
+    store: &Store,
 ) -> Result<Export, Refusal> {
     let group = find(groups, name).ok_or_else(|| Refusal::UnknownGroup(name.to_owned()))?;
     if group.permanent {
         return Err(Refusal::PermanentGroup(name.to_owned()));
     }
-    let link = group.link.clone();
+    let link = group.link.as_deref();
     let link = link.ok_or_else(|| Refusal::NoLink(name.to_owned()))?;
+    let links = config.clone().with_imported(store).links;
+    let own_addresses = match links.get(link) {
+        Some(link) => &link.addresses,
+        None => return Err(Refusal::UnknownLink(link.to_owned())),
+    };
+    let (link, imported) = name_in_nixos(link, config, store);
+    let catalog = store.catalog(&config.services);
     let declared_twice = is_declared_twice(groups, group);
     let mut group = group.clone();
     group.sensitive = catalog.sensitive_names(&incoming_ports(&group, &Scope::default()));
@@ -30,20 +40,18 @@ pub fn export(
     // Le module refuse une adresse que le lien ne peut pas joindre, et un appareil
     // sans adresse.
     let mut unreachable = Vec::new();
-    if let Some(declared) = config.links.get(&link) {
-        for member in &mut group.members {
-            for device in &mut member.devices {
-                device.addresses.retain(|address| {
-                    let mut own = declared.addresses.iter();
-                    let reachable = own.any(|own| own.is_ipv6() == address.is_ipv6());
-                    if !reachable {
-                        unreachable.push(*address);
-                    }
-                    reachable
-                });
-            }
-            member.devices.retain(|device| !device.addresses.is_empty());
+    for member in &mut group.members {
+        for device in &mut member.devices {
+            device.addresses.retain(|address| {
+                let mut own = own_addresses.iter();
+                let reachable = own.any(|own| own.is_ipv6() == address.is_ipv6());
+                if !reachable {
+                    unreachable.push(*address);
+                }
+                reachable
+            });
         }
+        member.devices.retain(|device| !device.addresses.is_empty());
     }
 
     let (mut services, mut lost_services) = (Vec::new(), Vec::new());
@@ -64,14 +72,33 @@ pub fn export(
     services.sort_by(|a, b| a.name.cmp(&b.name));
 
     Ok(Export {
-        link_declared: config.links.contains_key(&link),
         link,
+        imported,
         services,
         declared_twice,
         unreachable,
         lost_services,
         group,
     })
+}
+
+/// Le nom du lien dans NixOS, et le lien importé s'il reste à le déclarer.
+fn name_in_nixos(link: &str, config: &Config, store: &Store) -> (String, Option<ImportedLink>) {
+    let Some(imported) = store.links().get(link) else {
+        return (link.to_owned(), None);
+    };
+    let imported = imported.export(link);
+    // Un premier groupe exporté a déjà pu apporter ce lien dans NixOS.
+    let known = config.links.iter().find(|(_, link)| {
+        link.public_key == imported.server_key.to_string() && link.addresses == imported.addresses
+    });
+    if let Some((name, _)) = known {
+        return (name.clone(), None);
+    }
+    // NixOS refuse le préfixe des liens importés. Celui-ci a la même longueur : le nom
+    // reste assez court pour une interface.
+    let suffix = link.strip_prefix(LINK_PREFIX).unwrap_or(link);
+    (format!("wg-{suffix}"), Some(imported))
 }
 
 fn all_ports(group: &mut Group) -> impl Iterator<Item = &mut Ports> {

@@ -1,7 +1,7 @@
 //! Un groupe limité, écrit en code Nix pour `services.loquet`, comme le formaterait
 //! `nixfmt`.
 
-use loquet::protocol::{Access, Export, Member, PortRange, Ports, Service};
+use loquet::protocol::{Access, Export, ImportedLink, Member, PortRange, Ports, Service};
 
 use crate::messages::Messages;
 
@@ -15,7 +15,7 @@ const KEYWORDS: [&str; 10] = [
 
 enum Value {
     Text(String),
-    Port(u16),
+    Number(String),
     True,
     List(Vec<Value>),
     Set(Vec<Attribute>),
@@ -43,6 +43,11 @@ pub fn warnings(export: &Export, messages: &Messages) -> Vec<String> {
         let name = &export.group.name;
         warnings.push(messages.export_declared_twice.replace("{}", name));
     }
+    if let Some(imported) = &export.imported {
+        let template = messages.export_imported;
+        let warning = template.replace("{old}", &imported.name);
+        warnings.push(warning.replace("{new}", &export.link));
+    }
     let addresses: Vec<String> = export.unreachable.iter().map(ToString::to_string).collect();
     for (template, items) in [
         (messages.export_sensitive, &export.group.sensitive),
@@ -68,8 +73,9 @@ pub fn to_nix(export: &Export, warnings: &[String], messages: &Messages) -> Stri
     }
 
     let mut settings = Vec::new();
-    if !export.link_declared {
-        settings.push(link_to_fill(&export.link, messages));
+    if let Some(imported) = &export.imported {
+        let link = link(&export.link, imported, messages);
+        settings.push(attribute("links", Value::Set(vec![link])));
     }
     if !export.services.is_empty() {
         let services = export.services.iter().map(service).collect();
@@ -83,29 +89,39 @@ pub fn to_nix(export: &Export, warnings: &[String], messages: &Messages) -> Stri
     text
 }
 
-/// Les valeurs provisoires ne passent pas les vérifications du module : rien ne se
-/// construit avant qu'elles soient remplacées.
-fn link_to_fill(name: &str, messages: &Messages) -> Attribute {
-    let to_fill = || Value::Text(messages.to_fill.to_owned());
-    let private_key = Attribute {
-        comment: Some(messages.export_private_key.replace("{}", name)),
-        name: "privateKeyFile".to_owned(),
-        value: Value::Text(format!("/run/agenix/{name}")),
+fn link(name: &str, link: &ImportedLink, messages: &Messages) -> Attribute {
+    // Là où agenix met les siens. Tant que le fichier manque, le lien ne démarre pas.
+    let secret = |option: &str, comment: &str, file: String| Attribute {
+        comment: Some(comment.replace("{}", &file)),
+        name: option.to_owned(),
+        value: Value::Text(format!("/run/agenix/{file}")),
     };
-    let server = vec![
-        attribute("publicKey", to_fill()),
-        attribute("endpoint", to_fill()),
+    let addresses = link.addresses.iter();
+    let addresses = addresses.map(|address| Value::Text(address.to_string()));
+    let mut attributes = vec![
+        attribute("addresses", Value::List(addresses.collect())),
+        secret(
+            "privateKeyFile",
+            messages.export_private_key,
+            name.to_owned(),
+        ),
     ];
-    let link = Attribute {
-        comment: Some(messages.export_link.replace("{}", name)),
-        name: name.to_owned(),
-        value: Value::Set(vec![
-            attribute("addresses", Value::List(vec![to_fill()])),
-            private_key,
-            attribute("server", Value::Set(server)),
-        ]),
-    };
-    attribute("links", Value::Set(vec![link]))
+    if let Some(mtu) = link.mtu {
+        attributes.push(attribute("mtu", Value::Number(mtu.to_string())));
+    }
+    let mut server = vec![
+        attribute("publicKey", Value::Text(link.server_key.to_string())),
+        attribute("endpoint", Value::Text(link.endpoint.to_string())),
+    ];
+    if link.has_preshared_key {
+        server.push(secret(
+            "presharedKeyFile",
+            messages.export_preshared_key,
+            format!("{name}-psk"),
+        ));
+    }
+    attributes.push(attribute("server", Value::Set(server)));
+    attribute(name, Value::Set(attributes))
 }
 
 fn service(service: &Service) -> Attribute {
@@ -168,11 +184,11 @@ fn ranges(tcp: &[PortRange], udp: &[PortRange]) -> Vec<Attribute> {
         .map(|(protocol, ranges)| {
             let ranges = ranges.iter().map(|range| {
                 if range.from == range.to {
-                    return Value::Port(range.from);
+                    return Value::Number(range.from.to_string());
                 }
                 Value::Set(vec![
-                    attribute("from", Value::Port(range.from)),
-                    attribute("to", Value::Port(range.to)),
+                    attribute("from", Value::Number(range.from.to_string())),
+                    attribute("to", Value::Number(range.to.to_string())),
                 ])
             });
             attribute(protocol, Value::List(ranges.collect()))
@@ -186,11 +202,11 @@ fn write_value(value: &Value, depth: usize, text: &mut String) {
     let indent = " ".repeat(depth + 2);
     match value {
         Value::Text(content) => *text += &quoted(content),
-        Value::Port(port) => *text += &port.to_string(),
+        Value::Number(number) => *text += number,
         Value::True => *text += "true",
         Value::List(items) => {
             // `nixfmt` ne garde sur une ligne qu'une liste d'un seul élément simple.
-            if let [item @ (Value::Text(_) | Value::Port(_))] = items.as_slice() {
+            if let [item @ (Value::Text(_) | Value::Number(_))] = items.as_slice() {
                 let mut line = String::from("[ ");
                 write_value(item, depth, &mut line);
                 line += " ]";
@@ -243,6 +259,8 @@ fn write_attribute(mut attribute: &Attribute, depth: usize, text: &mut String) {
 fn write_comment(comment: &str, indent: &str, text: &mut String) {
     let mut line = format!("{indent}#");
     let empty = line.len();
+    // Un guillemet reste collé au texte qu'il entoure.
+    let comment = comment.replace("« ", "«\0").replace(" »", "\0»");
     for word in comment.split(' ') {
         if line.len() > empty && line.chars().count() + 1 + word.chars().count() > MAX_WIDTH {
             *text += &line;
@@ -250,7 +268,7 @@ fn write_comment(comment: &str, indent: &str, text: &mut String) {
             line.truncate(empty);
         }
         line += " ";
-        line += word;
+        line += &word.replace('\0', " ");
     }
     *text += &line;
     *text += "\n";
