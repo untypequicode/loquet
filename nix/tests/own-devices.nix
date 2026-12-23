@@ -360,9 +360,7 @@ in
             start_drip(friend, PC[0], port)
         remove("friend")
         friend.wait_until_fails(http(PC[0]), timeout=60)
-        pc.wait_until_succeeds(
-            "! su owner -c 'loquet status --json' | grep -q friend", timeout=30
-        )
+        retry(lambda _: list(own_devices()) == ["laptop"], timeout_seconds=30)
         for port in [3600, 3601]:
             t.assertFalse(drip_moves(friend, port), port)
         forget_identity(friend)
