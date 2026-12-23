@@ -173,6 +173,17 @@ in
             };
           };
         };
+        # Le même lien, à importer.
+        environment.etc."box.conf".text = ''
+          [Interface]
+          PrivateKey = ${keys.pc.private}
+          Address = ${addresses.pc}/24
+
+          [Peer]
+          PublicKey = ${keys.server.public}
+          Endpoint = ${wireguard.endpoint}
+          AllowedIPs = 0.0.0.0/0
+        '';
         environment.etc."wg-friends.key" = {
           text = keys.pc.private;
           mode = "0400";
@@ -400,8 +411,16 @@ in
         for host in PRIVATE:
             alice.wait_until_succeeds(http(host), timeout=10)
         alice.succeed(http(PC, 8082))
-        bob.succeed(http(PC, 8081))
         pc.succeed("systemctl reload nftables")
         ports_are_filtered()
+
+    with subtest("un lien importé suit les mêmes règles"):
+        pc.succeed("systemctl stop loquet-link-wg-friends")
+        run("import /etc/box.conf", "group link jeux lq-box", "open jeux")
+        bob.wait_until_succeeds(http(PC, 8082), timeout=60)
+        all_fail(bob, http(PC, 8081), http(CONTAINER), http(VM), http(NEIGHBOR))
+        start_drip(bob)
+        run("close jeux")
+        t.assertFalse(drip_moves(bob))
   '';
 }
