@@ -1,7 +1,7 @@
 //! Les ouvertures en cours et les groupes permanents fermés. Rien de cela ne survit
 //! à un redémarrage.
 
-use std::{collections::BTreeSet, time::Duration};
+use std::{collections::BTreeSet, mem, time::Duration};
 
 use loquet::protocol::{
     Group, Lasting, MAX_SECONDS, Opening, Ports, Reach, Refusal, Scope, Target,
@@ -23,6 +23,9 @@ const DEFAULT_DURATION: Duration = Duration::from_secs(2 * 60 * 60);
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Openings {
     current: Vec<Current>,
+    /// Celles qui ont expiré sans être fermées ni rouvertes, pour le test d'accès.
+    #[serde(default)]
+    expired: Vec<Current>,
     /// Les groupes permanents fermés, par nom.
     closed: BTreeSet<String>,
     #[serde(default)]
@@ -81,8 +84,9 @@ impl Openings {
             Lasting::UntilReboot => None,
         };
         // Ouvrir à nouveau remplace la durée.
-        self.current
-            .retain(|current| current.group != group.name || current.scope != scope);
+        for list in [&mut self.current, &mut self.expired] {
+            list.retain(|current| current.group != group.name || current.scope != scope);
+        }
         self.last_id += 1;
         self.current.push(Current {
             id: self.last_id,
@@ -175,11 +179,14 @@ impl Openings {
             self.closed.insert(group.name.clone());
         }
         let closed = Extent::new(scope, catalog);
-        self.current.retain(|current| {
-            current.group != group.name || !closed.contains(&Extent::new(&current.scope, catalog))
-        });
+        for list in [&mut self.current, &mut self.expired] {
+            list.retain(|current| {
+                current.group != group.name
+                    || !closed.contains(&Extent::new(&current.scope, catalog))
+            });
+        }
         let mut left = self.for_group(group);
-        if left.any(|current| closed.overlaps(&Extent::new(&current.scope, catalog))) {
+        if left.any(|scope| closed.overlaps(&Extent::new(scope, catalog))) {
             return Err(Refusal::WiderOpening);
         }
         Ok(())
@@ -188,23 +195,25 @@ impl Openings {
     /// Un groupe de NixOS qui a le même nom ne doit pas hériter de ces ouvertures.
     pub fn forget(&mut self, group: &str) {
         self.current.retain(|current| current.group != group);
+        self.expired.retain(|current| current.group != group);
     }
 
     /// Les groupes permanents fermés le restent.
     pub fn close_all(&mut self) {
         self.current.clear();
+        self.expired.clear();
     }
 
     pub fn rename(&mut self, group: &str, new_name: &str) {
-        for current in &mut self.current {
+        for current in self.current.iter_mut().chain(&mut self.expired) {
             if current.group == group {
                 new_name.clone_into(&mut current.group);
             }
         }
     }
 
-    /// Oublie ce qui a expiré, et ce dont le groupe, le membre ou l'autorisation
-    /// n'existe plus : les recréer ne doit rien rouvrir.
+    /// Met à part ce qui a expiré, et oublie ce dont le groupe, le membre ou
+    /// l'autorisation n'existe plus : les recréer ne doit rien rouvrir.
     pub fn prune(&mut self, groups: &[Group], now: Duration) {
         self.closed.retain(|name| {
             groups
@@ -212,14 +221,20 @@ impl Openings {
                 .any(|group| group.permanent && group.name == *name)
         });
         let closed = &self.closed;
-        self.current.retain(|current| {
-            current.until.is_none_or(|until| until > now)
-                && find(groups, &current.group).is_some_and(|group| {
+        for list in [&mut self.current, &mut self.expired] {
+            list.retain(|current| {
+                find(groups, &current.group).is_some_and(|group| {
                     // Un groupe permanent actif n'a pas d'ouverture.
                     (!group.permanent || closed.contains(&group.name))
                         && check_scope(group, &current.scope).is_ok()
                 })
-        });
+            });
+        }
+        let (current, expired): (Vec<_>, Vec<_>) = mem::take(&mut self.current)
+            .into_iter()
+            .partition(|current| current.until.is_none_or(|until| until > now));
+        self.current = current;
+        self.expired.extend(expired);
     }
 
     /// Un accès devenu sensible après son ouverture, par exemple parce que son service
@@ -267,7 +282,9 @@ impl Openings {
         if !self.is_restricted_now(group) {
             return Vec::new();
         }
-        self.for_group(group)
+        let current = self.current.iter();
+        current
+            .filter(|current| current.group == group.name)
             .filter_map(|current| {
                 let seconds_left = match current.until {
                     Some(until) => {
@@ -286,11 +303,20 @@ impl Openings {
             .collect()
     }
 
-    fn for_group(&self, group: &Group) -> impl Iterator<Item = &Current> {
-        self.current
-            .iter()
-            .filter(|current| current.group == group.name)
+    /// Ce qui est ouvert dans un groupe.
+    pub fn for_group(&self, group: &Group) -> impl Iterator<Item = &Scope> {
+        scopes(&self.current, group)
     }
+
+    /// Ce qui l'était, et a expiré.
+    pub fn expired(&self, group: &Group) -> impl Iterator<Item = &Scope> {
+        scopes(&self.expired, group)
+    }
+}
+
+fn scopes<'a>(list: &'a [Current], group: &Group) -> impl Iterator<Item = &'a Scope> {
+    let of_group = list.iter().filter(|current| current.group == group.name);
+    of_group.map(|current| &current.scope)
 }
 
 /// Le groupe de ce nom. Les groupes limités sont avant ceux de NixOS, comme dans
