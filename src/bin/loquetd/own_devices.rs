@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     filter::{self, RUNTIME_DIR},
-    published, store,
+    published, signal_change, store,
     tailscale::{self, Changes},
 };
 
@@ -134,6 +134,7 @@ pub fn follow() -> Result<(), Box<dyn Error>> {
                 names = new_names;
             }
             applied = known;
+            signal_change();
         }
         changes.wait()?;
     }

@@ -243,6 +243,14 @@ in
                 }},
                 "outgoing": "all",
                 "sensitive": ["Bureau à distance", "MySQL", "T3 Code"],
+                "sensitive_permissions": [{
+                    "member": None,
+                    "permission": {
+                        "direction": "incoming",
+                        "target": {"ports": ["tcp", {"from": 3000, "to": 3999}]},
+                    },
+                    "services": ["Bureau à distance", "MySQL", "T3 Code"],
+                }],
             }], "names": [
                 {"member": "alice", "device": None, "primary": "laptop", "host": "alice", "addresses": ADDRESSES},
                 {"member": "alice", "device": "laptop", "host": "laptop", "addresses": ADDRESSES},
