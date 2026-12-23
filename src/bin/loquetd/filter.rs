@@ -135,10 +135,6 @@ pub fn is_loaded() -> io::Result<bool> {
     Ok(table.success())
 }
 
-pub fn has_interface(name: &str) -> bool {
-    Path::new("/sys/class/net").join(name).exists()
-}
-
 /// Une seule transaction : tout est appliqué, ou rien.
 pub fn load(commands: &str) -> io::Result<()> {
     let mut nft = Command::new("nft")

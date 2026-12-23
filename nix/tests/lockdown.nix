@@ -17,6 +17,16 @@ let
     networking.firewall.trustedInterfaces = [ "wg0" ];
   };
 
+  # Personne au bout : ce test regarde seulement si son tunnel tourne.
+  importedConfig = ''
+    [Interface]
+    PrivateKey = ${keys.alice.private}
+    Address = 10.95.0.2/32
+    [Peer]
+    PublicKey = ${keys.server.public}
+    Endpoint = 192.168.1.99:51820
+  '';
+
   permanent = ports: {
     link = "wg-friends";
     members.alice.devices.laptop.addresses = [ addresses.alice ];
@@ -60,6 +70,7 @@ in
         text = keys.pc.private;
         mode = "0400";
       };
+      environment.etc."box.conf".text = importedConfig;
     };
   };
 
@@ -257,7 +268,7 @@ in
         alice.succeed(http(PC))
 
     with subtest("couper l'emporte sur une ouverture qui attend son mot de passe"):
-        ask_on_tty("open admin", "ouvrir un accès sensible")
+        ask_on_tty("open admin", "ouvrir un acc")
         run("lockdown")
         status, output = answer("secret")
         t.assertEqual(status, 1, output)
@@ -275,6 +286,30 @@ in
         nothing_passes()
         run("lockdown --lift", user="root")
         alice.wait_until_succeeds(http(PC), timeout=30)
+
+    with subtest("le tunnel d'un lien importé s'arrête, et rien ne le relance"):
+        tunnel = "ip link show dev lq-box"
+        run(
+            "import /etc/box.conf",
+            "group add boite",
+            "group link boite lq-box",
+            "member add boite carol",
+            "device add carol pc 10.95.0.3",
+            "permission add boite in tcp 8080",
+            "open boite",
+            user="root",
+        )
+        pc.wait_until_succeeds(tunnel, timeout=30)
+        run("lockdown")
+        pc.wait_until_fails(tunnel, timeout=30)
+        pc.succeed("systemctl start loquet-refresh")
+        pc.succeed("ip address add 10.99.0.1/24 dev eth2", "sleep 8")
+        pc.succeed("ip address del 10.99.0.1/24 dev eth2", "systemctl restart nftables", "sleep 8")
+        pc.fail(tunnel)
+        t.assertIs(is_locked_down(), True)
+        run("lockdown --lift", user="root")
+        alice.wait_until_succeeds(http(PC), timeout=30)
+        pc.fail(tunnel)
 
     with subtest("avec un disque plein, tout est coupé et la commande avertit"):
         pc.succeed(
