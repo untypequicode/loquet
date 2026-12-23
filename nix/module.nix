@@ -31,6 +31,8 @@ let
         }) group.members;
       }) cfg.groups;
       tailscale = config.services.tailscale.enable;
+      hosts = pkgs.concatText "hosts" config.networking.hostFiles;
+      primaries = cfg.primaryDevices;
       inherit (cfg) services;
     }
   );
@@ -41,6 +43,7 @@ in
     ./groups.nix
     ./imports.nix
     ./links.nix
+    ./names.nix
     ./tailscale.nix
     ./network.nix
     ./notification.nix

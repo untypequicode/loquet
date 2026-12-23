@@ -4,6 +4,7 @@ mod agent;
 mod args;
 mod import;
 mod messages;
+mod names;
 mod notify;
 mod own_devices;
 
@@ -192,6 +193,9 @@ fn describe(status: &Status, messages: &Messages) -> String {
     }
     let groups = status.groups.iter();
     sections.extend(groups.map(|group| describe_group(group, messages)));
+    if !status.names.is_empty() {
+        sections.push(names::describe(&status.names, messages));
+    }
     if !status.conflicts.is_empty() {
         let conflicts = status.conflicts.iter();
         let lines: Vec<String> = conflicts.map(|c| messages.conflict(c)).collect();
