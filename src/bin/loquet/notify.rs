@@ -122,10 +122,14 @@ pub fn run(messages: &'static Messages) -> Result<(), String> {
 
 fn extend(request: Request, messages: &Messages) {
     if let Err(explanation) = apply(request, messages) {
-        let shown = notify_send(messages.not_extended, &explanation).status();
-        if let Err(error) = shown {
-            eprintln!("notify-send: {error}");
-        }
+        warn(messages.not_extended, &explanation);
+    }
+}
+
+/// Affiche une notification simple.
+pub fn warn(title: &str, body: &str) {
+    if let Err(error) = notify_send(title, body).status() {
+        eprintln!("notify-send: {error}");
     }
 }
 
@@ -231,10 +235,13 @@ fn notify_send(title: &str, body: &str) -> Command {
 /// Le texte d'une notification peut contenir des balises, et `notify-send` y lit en
 /// plus des séquences comme `\n`.
 fn escape(text: &str) -> String {
+    escape_markup(text).replace('\\', "\\\\")
+}
+
+pub fn escape_markup(text: &str) -> String {
     text.replace('&', "&amp;")
         .replace('<', "&lt;")
         .replace('>', "&gt;")
-        .replace('\\', "\\\\")
 }
 
 /// Fait relancer ce programme par systemd plus tard, ou plus du tout. Un minuteur
