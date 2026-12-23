@@ -3,6 +3,7 @@
 mod agent;
 mod args;
 mod check;
+mod export;
 mod import;
 mod messages;
 mod notify;
@@ -46,6 +47,7 @@ fn main() -> ExitCode {
         }),
         Ok(Command::Check { question, json }) => return check::run(question, json, messages),
         Ok(Command::Services) => fetch_services(messages),
+        Ok(Command::ExportNix { group }) => export_nix(group, messages),
         Ok(Command::Change(change)) => apply(Request::Change(change), messages),
         Ok(Command::Open {
             group,
@@ -154,6 +156,22 @@ fn fetch_services(messages: &Messages) -> Result<String, String> {
     Ok(lines.join("\n"))
 }
 
+/// Le code Nix du groupe. Les alertes y sont, et aussi sur la sortie d'erreur, au cas
+/// où ce code part dans un fichier.
+fn export_nix(group: String, messages: &Messages) -> Result<String, String> {
+    match ask(&Request::Export { group }, messages)? {
+        Response::Export(export) => {
+            let warnings = export::warnings(&export, messages);
+            for warning in &warnings {
+                eprintln!("{warning}");
+            }
+            Ok(export::to_nix(&export, &warnings, messages))
+        }
+        Response::Refused(refusal) => Err(messages.refusal(&refusal)),
+        _ => Err(messages.version_mismatch.to_owned()),
+    }
+}
+
 /// La réponse de `loquetd`, ou pourquoi il n'y en a pas.
 fn ask(request: &Request, messages: &Messages) -> Result<Response, String> {
     exchange(request, messages).map_err(|error| match error.kind() {
@@ -192,8 +210,14 @@ fn describe(status: &Status, messages: &Messages) -> String {
     if status.groups.is_empty() {
         sections.push(messages.no_groups.to_owned());
     }
-    let groups = status.groups.iter();
-    sections.extend(groups.map(|group| describe_group(group, messages)));
+    sections.extend(status.groups.iter().map(|group| {
+        let mut part = describe_group(group, messages);
+        let mut others = status.groups.iter();
+        if !group.permanent && others.any(|other| other.permanent && other.name == group.name) {
+            part += &format!("\n  {}", messages.also_in_nixos);
+        }
+        part
+    }));
     if !status.conflicts.is_empty() {
         let conflicts = status.conflicts.iter();
         let lines: Vec<String> = conflicts.map(|c| messages.conflict(c)).collect();
