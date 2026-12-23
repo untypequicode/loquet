@@ -1,0 +1,106 @@
+# Ce que le module refuse de compiler, avec quel message.
+{
+  lib,
+  pkgs,
+  nixosSystem,
+  loquetModule,
+}:
+
+let
+  evaluate =
+    module:
+    (nixosSystem {
+      modules = [
+        loquetModule
+        {
+          nixpkgs.hostPlatform = pkgs.stdenv.hostPlatform.system;
+          system.stateVersion = lib.trivial.release;
+          services.loquet = {
+            enable = true;
+            links.wg-friends = {
+              addresses = [ "10.90.0.2" ];
+              privateKeyFile = "/run/agenix/wg-friends";
+              inherit server;
+            };
+            groups.friends = {
+              link = "wg-friends";
+              members.alice.devices.laptop.addresses = [ "10.90.0.3" ];
+            };
+          };
+        }
+        module
+      ];
+    }).config;
+
+  server = {
+    publicKey = "8wRKHSUnkHMSMYp0ObY0uTXmsjnKSZXvzldchvmGGiY=";
+    endpoint = "192.0.2.1:51820";
+  };
+
+  # Les messages de Loquet seulement : ce système n'a pas de disque.
+  failures =
+    module:
+    builtins.filter (lib.hasInfix "services.loquet") (
+      map (check: check.message) (builtins.filter (check: !check.assertion) (evaluate module).assertions)
+    );
+
+  # Le message vient alors du système de types de NixOS.
+  acceptsValues =
+    module:
+    let
+      inherit ((evaluate module).services.loquet) links groups;
+    in
+    (builtins.tryEval (builtins.deepSeq [ links groups ] true)).success;
+
+  mentions =
+    words: messages: lib.any (message: lib.all (word: lib.hasInfix word message) words) messages;
+
+  results = {
+    "une configuration correcte est acceptée" = failures { } == [ ] && acceptsValues { };
+
+    "un lien dans trustedInterfaces est refusé" =
+      mentions [ "trustedInterfaces" "wg-friends" ]
+        (failures {
+          networking.firewall.trustedInterfaces = [ "wg-friends" ];
+        });
+
+    "un lien couvert par un joker de trustedInterfaces est refusé" =
+      mentions [ "trustedInterfaces" "wg-friends" ]
+        (failures {
+          networking.firewall.trustedInterfaces = [ "wg*" ];
+        });
+
+    "une autre interface dans trustedInterfaces est acceptée" =
+      failures { networking.firewall.trustedInterfaces = [ "br0" ]; } == [ ];
+
+    "un groupe dont le lien n'existe pas est refusé" = mentions [ "friends" "wg-typo" ] (failures {
+      services.loquet.groups.friends.link = lib.mkForce "wg-typo";
+    });
+
+    "un nom de lien trop long pour une interface est refusé" =
+      mentions [ "wg-much-too-long-name" ]
+        (failures {
+          services.loquet.links.wg-much-too-long-name = {
+            addresses = [ "10.91.0.2" ];
+            privateKeyFile = "/run/agenix/other";
+            inherit server;
+          };
+        });
+
+    "une clé copiée dans le Nix store est refusée" =
+      !acceptsValues {
+        services.loquet.links.wg-friends.privateKeyFile = lib.mkForce "${builtins.toFile "key" "x"}";
+      };
+
+    "une plage d'adresses à la place d'une adresse est refusée" =
+      !acceptsValues {
+        services.loquet.groups.friends.members.alice.devices.laptop.addresses = [ "0.0.0.0/0" ];
+      };
+  };
+
+  failed = builtins.attrNames (lib.filterAttrs (_: passed: !passed) results);
+in
+if failed == [ ] then
+  pkgs.runCommand "loquet-module" { } "touch $out"
+else
+  throw "Tests du module en échec : ${lib.concatStringsSep " ; " failed}"

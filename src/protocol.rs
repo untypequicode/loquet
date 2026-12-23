@@ -2,7 +2,9 @@
 //! sur une ligne de JSON.
 
 use std::{
+    fmt,
     io::{self, BufRead, BufReader, Read, Write},
+    net::IpAddr,
     os::unix::net::UnixStream,
     time::{Duration, Instant},
 };
@@ -31,7 +33,7 @@ pub enum Response {
     BadRequest,
 }
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Status {
     pub groups: Vec<Group>,
 }
@@ -39,6 +41,54 @@ pub struct Status {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Group {
     pub name: String,
+    /// Déclaré dans NixOS, et actif dès le démarrage.
+    pub permanent: bool,
+    pub members: Vec<Member>,
+    pub incoming: Access,
+    pub outgoing: Access,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Member {
+    pub name: String,
+    pub devices: Vec<Device>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Device {
+    pub name: String,
+    pub addresses: Vec<IpAddr>,
+}
+
+/// Ce que les autorisations laissent passer dans un sens.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    All,
+    Only(Ports),
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Ports {
+    pub tcp: Vec<PortRange>,
+    pub udp: Vec<PortRange>,
+}
+
+/// Les deux bornes sont comprises. Un port seul est une plage d'un port.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PortRange {
+    pub from: u16,
+    pub to: u16,
+}
+
+impl fmt::Display for PortRange {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        if self.from == self.to {
+            write!(formatter, "{}", self.from)
+        } else {
+            write!(formatter, "{}-{}", self.from, self.to)
+        }
+    }
 }
 
 /// Un échange qui doit finir avant une échéance, quel que soit le rythme de l'autre.
