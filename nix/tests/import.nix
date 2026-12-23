@@ -184,8 +184,8 @@ in
         run("member add jeux alice", user="root")
         run(f"device add alice laptop {ALICE} ${addresses6.alice}")
         # Le lien arrêté compte déjà.
-        refused("device add alice pc ${serverAddress}", "serveur WireGuard")
-        refused(f"device add alice pc {PC}", "adresse de ce PC")
+        refused("device add alice tour ${serverAddress}", "serveur WireGuard")
+        refused(f"device add alice tour {PC}", "adresse de ce PC")
         tunnel_is(up=False)
         alice.fail(http(PC, 80))
 

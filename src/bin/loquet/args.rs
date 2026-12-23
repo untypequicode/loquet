@@ -216,6 +216,10 @@ pub fn parse() -> Result<Command, UsageError> {
             group: words.next()?,
             member: words.next()?,
         },
+        ("member", "primary") => Change::MemberPrimary {
+            member: words.next()?,
+            device: words.next()?,
+        },
         ("device", "add") => Change::DeviceAdd {
             member: words.next()?,
             device: words.next()?,
@@ -231,6 +235,11 @@ pub fn parse() -> Result<Command, UsageError> {
             member: words.next()?,
             device: words.next()?,
             addresses: words.addresses()?,
+        },
+        ("device", "rename") => Change::DeviceRename {
+            member: words.next()?,
+            device: words.next()?,
+            new_name: words.next()?,
         },
         ("permission", "add") => Change::PermissionAdd(words.permission(member, except)?),
         ("permission", "remove") => Change::PermissionRemove(words.permission(member, except)?),
@@ -370,7 +379,7 @@ impl Words {
 }
 
 /// `45s`, `30min`, `2h`, `1h30` ou `1j`, en secondes.
-fn duration(word: String) -> Result<u64, UsageError> {
+pub fn duration(word: String) -> Result<u64, UsageError> {
     let invalid = || UsageError::InvalidDuration(word.clone());
     let (mut total, mut after_hours) = (0_u64, false);
     let mut rest = word.as_str();

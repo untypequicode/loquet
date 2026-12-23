@@ -201,11 +201,11 @@ in
             ("${serverAddress}", "serveur WireGuard"),
             ("${dnsAddress}", "serveur DNS"),
         ]:
-            refused(f"device add carl pc {address}", f"Adresse refusée : {address}, ")
-            refused(f"device add carl pc 192.0.2.9 {address}", reason)
+            refused(f"device add carl tour {address}", f"Adresse refusée : {address}, ")
+            refused(f"device add carl tour 192.0.2.9 {address}", reason)
         t.assertIn("carl: aucun appareil\n", run("status"))
         # Celle d'une autre machine du réseau local est acceptée, et signalée.
-        run("device add carl pc 192.168.2.40")
+        run("device add carl tour 192.168.2.40")
         t.assertEqual(conflicts(), AT_BOOT | {("carl", "192.168.2.40"): LOCAL})
         run("group remove jeux")
         pc.succeed("ip address del fd02::20/64 dev eth2")
