@@ -144,7 +144,12 @@ in
         "multi-user.target"
         "nftables.service"
       ];
-      unitConfig.ConditionPathExists = "/run/loquetd/openings.json";
+      # Des ouvertures à refaire, ou un pare-feu qui attend de savoir s'il y a une
+      # coupure d'urgence, comme après l'installation de Loquet.
+      unitConfig.ConditionPathExists = [
+        "|/run/loquetd/openings.json"
+        "|!/run/loquetd/groups.nft"
+      ];
       serviceConfig = {
         Type = "oneshot";
         ExecStart = "${lib.getExe' cfg.package "loquetd"} refresh";
