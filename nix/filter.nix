@@ -50,6 +50,10 @@ in
         chain input {
           type filter hook input priority filter; policy accept;
           iifname @links ct label set ${throughLink} goto from_link
+          # Une machine d'un autre réseau qui utilise l'adresse d'un membre : les
+          # réponses iraient au membre, par le lien.
+          fib saddr oifname @links drop
+          jump stays_on_link
         }
 
         chain output {
@@ -64,6 +68,7 @@ in
           type filter hook forward priority filter; policy accept;
           iifname @links ct label set ${throughLink} goto through_link
           oifname @links ct label set ${throughLink} goto through_link
+          fib saddr oifname @links drop
           jump stays_on_link
         }
 
