@@ -60,6 +60,7 @@
           services = vmTest ./nix/tests/services.nix;
           status = vmTest ./nix/tests/status.nix;
           tui = vmTest ./nix/tests/tui.nix;
+          tui-manage = vmTest ./nix/tests/tui-manage.nix;
         }
       );
 

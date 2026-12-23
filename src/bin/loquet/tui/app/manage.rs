@@ -1,0 +1,1096 @@
+//! Gérer les groupes, les membres, les services et les liens : les menus, les fenêtres à
+//! remplir et les confirmations.
+
+use std::{env, fs, path::PathBuf};
+
+use loquet::{
+    check::Check,
+    protocol::{
+        CatalogEntry, Change, Origin, Permission, Protocol, Reach, Refusal, RemovedMember, Request,
+        Response, Scope,
+    },
+};
+use ratatui::crossterm::event::KeyCode;
+
+use super::{App, Modal, Page, Purpose, Row};
+use crate::{
+    check, describe_ranges, import, join, names,
+    tui::{
+        board::scope_name,
+        form::{Ask, Edit, Field, Form, Kind, Preview, Problem, Wanted, plain_fields},
+        text::fill,
+    },
+};
+
+pub struct Menu {
+    pub title: String,
+    pub notes: Vec<String>,
+    pub items: Vec<Item>,
+    pub at: usize,
+}
+
+pub struct Item {
+    pub label: String,
+    pub detail: String,
+    pub is_sensitive: bool,
+    action: Action,
+}
+
+enum Action {
+    Fill(Kind),
+    /// Choisir ce que vise une nouvelle autorisation, pour ce membre seul ou pour tous.
+    Target {
+        group: String,
+        member: Option<String>,
+    },
+    Device {
+        member: String,
+        device: String,
+    },
+    Do(Change),
+    Confirm(Request),
+    KeepOriginal(PathBuf),
+    DeleteOriginal(PathBuf),
+}
+
+pub struct Confirm {
+    pub title: String,
+    pub lines: Vec<String>,
+    pub verb: &'static str,
+    request: Request,
+    purpose: Purpose,
+}
+
+impl Item {
+    fn new(label: impl Into<String>, action: Action) -> Self {
+        Self {
+            label: label.into(),
+            detail: String::new(),
+            is_sensitive: false,
+            action,
+        }
+    }
+
+    fn detail(self, detail: String) -> Self {
+        Self { detail, ..self }
+    }
+}
+
+impl App {
+    // ---- Les touches
+
+    pub(super) fn add(&mut self) {
+        self.notice = None;
+        let texts = self.texts();
+        let mut items = Vec::new();
+        let mut notes = Vec::new();
+        match self.page() {
+            Page::Group { is_own: true, .. } => {}
+            Page::Group {
+                permanent: true,
+                name,
+                ..
+            } => notes.push(self.explain(&Refusal::PermanentGroup(name))),
+            Page::Group { name: group, .. } => {
+                if let Some(member) = self.chosen_member() {
+                    let kind = Kind::DeviceAdd {
+                        member: member.clone(),
+                    };
+                    let label = fill(texts.add_device, &[&member]);
+                    items.push(Item::new(label, Action::Fill(kind)));
+                    let label = fill(texts.add_permission_for, &[&member]);
+                    let action = Action::Target {
+                        group: group.clone(),
+                        member: Some(member),
+                    };
+                    items.push(Item::new(label, action));
+                }
+                let kind = Kind::MemberAdd {
+                    group: group.clone(),
+                };
+                let label = fill(texts.add_member, &[&group]);
+                items.push(Item::new(label, Action::Fill(kind)));
+                let label = fill(texts.add_permission_for, &[&group]);
+                let member = None;
+                items.push(Item::new(label, Action::Target { group, member }));
+            }
+            Page::Services | Page::Links => {}
+        }
+        items.push(Item::new(texts.add_group, Action::Fill(Kind::GroupAdd)));
+        items.push(Item::new(texts.add_service, Action::Fill(Kind::ServiceAdd)));
+        items.push(Item::new(texts.import_link, Action::Fill(Kind::Import)));
+        // Ce qui correspond à la page est choisi d'avance.
+        let at = match self.page() {
+            Page::Services => 1,
+            Page::Links => 2,
+            Page::Group { .. } => 0,
+        };
+        self.modals.push(Modal::Menu(Menu {
+            title: texts.add_title.to_owned(),
+            notes,
+            items,
+            at,
+        }));
+    }
+
+    pub(super) fn modify(&mut self) {
+        self.notice = None;
+        if self.explain_read_only() {
+            return;
+        }
+        let texts = self.texts();
+        let menu = match self.chosen() {
+            None => match self.page() {
+                Page::Group { name: group, .. } => {
+                    let rename = Kind::GroupRename {
+                        group: group.clone(),
+                    };
+                    let link = Kind::GroupLink {
+                        group: group.clone(),
+                    };
+                    let title = group.clone();
+                    let removal = Request::Change(Change::GroupRemove { group });
+                    let mut items = vec![
+                        Item::new(texts.rename, Action::Fill(rename)),
+                        Item::new(texts.choose_link, Action::Fill(link)),
+                        Item::new(texts.remove_it, Action::Confirm(removal)),
+                    ];
+                    let mut notes = Vec::new();
+                    if self.board.links.is_empty() {
+                        items.remove(1);
+                        notes.push(texts.no_link_yet.to_owned());
+                    }
+                    Menu {
+                        title,
+                        notes,
+                        items,
+                        at: 0,
+                    }
+                }
+                _ => {
+                    self.info(texts.choose_first);
+                    return;
+                }
+            },
+            Some(Row::Part(Scope {
+                member: Some(member),
+                permission: None,
+            })) => self.member_menu(member),
+            Some(Row::Part(scope)) => {
+                let title = scope_name(&scope, self.messages);
+                let Some(request) = self.permission_removal(scope) else {
+                    return;
+                };
+                Menu {
+                    title,
+                    notes: Vec::new(),
+                    items: vec![Item::new(texts.remove_it, Action::Confirm(request))],
+                    at: 0,
+                }
+            }
+            Some(Row::Service(name)) => {
+                let Some(menu) = self.service_menu(&name) else {
+                    return;
+                };
+                menu
+            }
+            Some(Row::Link(link)) => Menu {
+                title: link.clone(),
+                notes: Vec::new(),
+                items: vec![Item::new(
+                    texts.remove_it,
+                    Action::Confirm(Request::LinkRemove { link }),
+                )],
+                at: 0,
+            },
+        };
+        self.modals.push(Modal::Menu(menu));
+    }
+
+    pub(super) fn remove(&mut self) {
+        self.notice = None;
+        if self.explain_read_only() {
+            return;
+        }
+        let request = match (self.chosen(), self.page()) {
+            (None, Page::Group { name: group, .. }) => {
+                Request::Change(Change::GroupRemove { group })
+            }
+            (None, _) => {
+                self.info(self.texts().choose_first);
+                return;
+            }
+            (
+                Some(Row::Part(Scope {
+                    member: Some(member),
+                    permission: None,
+                })),
+                Page::Group { name: group, .. },
+            ) => Request::Change(Change::MemberRemove { group, member }),
+            (Some(Row::Part(scope)), _) => match self.permission_removal(scope) {
+                Some(request) => request,
+                None => return,
+            },
+            (Some(Row::Service(service)), _) => {
+                if self.service(&service).map(|entry| entry.origin) == Some(Origin::Builtin) {
+                    self.info(self.explain(&Refusal::BuiltinService(service)));
+                    return;
+                }
+                Request::Change(Change::ServiceRemove {
+                    service,
+                    ports: Vec::new(),
+                })
+            }
+            (Some(Row::Link(link)), _) => Request::LinkRemove { link },
+        };
+        self.confirm(request);
+    }
+
+    pub(super) fn test(&mut self) {
+        self.notice = None;
+        let members = self.board.members();
+        if members.is_empty() {
+            self.info(self.texts().no_member_to_test);
+            return;
+        }
+        let chosen = self.chosen_member();
+        let at = members
+            .iter()
+            .position(|name| Some(name) == chosen.as_ref());
+        let texts = self.texts();
+        let fields = vec![
+            Field::choice(texts.member, members, at.unwrap_or(0)),
+            Field::choice(texts.protocol, vec!["TCP".to_owned(), "UDP".to_owned()], 0),
+            Field::text(texts.port, texts.port_hint, ""),
+        ];
+        let mut form = Form::new(Kind::Check, texts.test_title.to_owned(), fields);
+        form.at = if at.is_some() { 2 } else { 0 };
+        self.modals.push(Modal::Form(form));
+    }
+
+    pub fn paste(&mut self, text: &str) {
+        // Un retour à la ligne collé ne doit pas valider, ni une séquence agir.
+        let is_invisible = |c: char| if c.is_control() { ' ' } else { c };
+        let text: String = text.trim().chars().map(is_invisible).collect();
+        if matches!(self.modals.last(), Some(Modal::Form(_))) {
+            self.write(&text);
+        }
+    }
+
+    // ---- Ce qui est choisi
+
+    fn chosen(&self) -> Option<Row> {
+        self.in_detail.then(|| self.row_at(self.row)).flatten()
+    }
+
+    /// Le membre choisi, ou celui de l'autorisation choisie.
+    fn chosen_member(&self) -> Option<String> {
+        match self.page() {
+            Page::Group { is_own: false, .. } if self.in_detail => self.target().member,
+            _ => None,
+        }
+    }
+
+    fn service(&self, name: &str) -> Option<&CatalogEntry> {
+        let mut services = self.board.services.iter();
+        services.find(|entry| entry.service.name == name)
+    }
+
+    /// Dit où changer ce que l'interface ne peut pas changer. Faux si elle le peut.
+    fn explain_read_only(&mut self) -> bool {
+        let refusal = match (self.page(), self.chosen()) {
+            (Page::Group { is_own: true, .. }, _) => {
+                self.info(self.texts().own_read_only);
+                return true;
+            }
+            (
+                Page::Group {
+                    permanent: true,
+                    name,
+                    ..
+                },
+                _,
+            ) => Refusal::PermanentGroup(name),
+            (_, Some(Row::Service(name)))
+                if self.service(&name).map(|entry| entry.origin) == Some(Origin::Nixos) =>
+            {
+                Refusal::PermanentService(name)
+            }
+            (_, Some(Row::Link(name)))
+                if (self.board.links.iter()).any(|link| link.in_nixos && link.name == name) =>
+            {
+                Refusal::PermanentLink(name)
+            }
+            _ => return false,
+        };
+        self.info(self.explain(&refusal));
+        true
+    }
+
+    fn permission_removal(&self, scope: Scope) -> Option<Request> {
+        let (Page::Group { name: group, .. }, Some(Reach { direction, target })) =
+            (self.page(), scope.permission)
+        else {
+            return None;
+        };
+        Some(Request::Change(Change::PermissionRemove(Permission {
+            group,
+            member: scope.member,
+            direction,
+            target,
+            except: Vec::new(),
+        })))
+    }
+
+    // ---- Les menus
+
+    fn member_menu(&self, member: String) -> Menu {
+        let texts = self.texts();
+        let kind = Kind::DeviceAdd {
+            member: member.clone(),
+        };
+        let mut items = Vec::new();
+        let entry = self.current();
+        let mut members = entry.into_iter().flat_map(|entry| &entry.group.members);
+        if let Some(known) = members.find(|known| known.name == member) {
+            items.extend(known.devices.iter().map(|device| {
+                let action = Action::Device {
+                    member: member.clone(),
+                    device: device.name.clone(),
+                };
+                let label = fill(texts.device_item, &[&device.name]);
+                Item::new(label, action).detail(join(&device.addresses))
+            }));
+        }
+        items.push(Item::new(texts.new_device, Action::Fill(kind)));
+        if let Page::Group { name: group, .. } = self.page() {
+            let label = fill(texts.remove_from_group, &[&group]);
+            let change = Change::MemberRemove {
+                group,
+                member: member.clone(),
+            };
+            items.push(Item::new(label, Action::Confirm(Request::Change(change))));
+        }
+        let names = self.board.names.iter();
+        let notes: Vec<String> = names
+            .filter(|name| name.member == member)
+            .map(|name| names::describe_name(name, self.messages))
+            .collect();
+        Menu {
+            title: member,
+            notes: match notes.is_empty() {
+                true => notes,
+                false => std::iter::once(texts.names_note.to_owned())
+                    .chain(notes)
+                    .collect(),
+            },
+            items,
+            at: 0,
+        }
+    }
+
+    fn device_menu(&self, member: String, device: String) -> Menu {
+        let texts = self.texts();
+        let (new_address, rename) = (
+            Kind::AddressAdd {
+                member: member.clone(),
+                device: device.clone(),
+            },
+            Kind::DeviceRename {
+                member: member.clone(),
+                device: device.clone(),
+            },
+        );
+        let primary = Change::MemberPrimary {
+            member: member.clone(),
+            device: device.clone(),
+        };
+        let mut items = vec![
+            Item::new(texts.add_address, Action::Fill(new_address)),
+            Item::new(texts.rename, Action::Fill(rename)),
+            Item::new(fill(texts.make_primary, &[&member]), Action::Do(primary)),
+        ];
+        let removal = |addresses| {
+            Action::Confirm(Request::Change(Change::DeviceRemove {
+                member: member.clone(),
+                device: device.clone(),
+                addresses,
+            }))
+        };
+        let entry = self.current();
+        let members = entry.into_iter().flat_map(|entry| &entry.group.members);
+        let addresses: Vec<_> = members
+            .filter(|known| known.name == member)
+            .flat_map(|known| &known.devices)
+            .filter(|known| known.name == device)
+            .flat_map(|known| &known.addresses)
+            .collect();
+        // Retirer la seule adresse retirerait l'appareil : c'est le choix suivant.
+        if addresses.len() > 1 {
+            items.extend(addresses.into_iter().map(|address| {
+                let label = fill(texts.remove_one, &[&address.to_string()]);
+                Item::new(label, removal(vec![*address]))
+            }));
+        }
+        items.push(Item::new(texts.remove_device, removal(Vec::new())));
+        Menu {
+            title: format!("{member} · {device}"),
+            notes: Vec::new(),
+            items,
+            at: 0,
+        }
+    }
+
+    fn service_menu(&self, name: &str) -> Option<Menu> {
+        let texts = self.texts();
+        let CatalogEntry { service, origin } = self.service(name)?;
+        let mark = Change::ServiceMark {
+            service: name.to_owned(),
+            sensitive: !service.sensitive,
+        };
+        let label = if service.sensitive {
+            texts.unmark
+        } else {
+            texts.mark
+        };
+        let mut items = vec![Item::new(label, Action::Do(mark))];
+        let mut notes = describe_ranges(&service.tcp, &service.udp);
+        if *origin == Origin::Builtin {
+            notes.push(self.explain(&Refusal::BuiltinService(name.to_owned())));
+        } else {
+            let removal = |ports| {
+                Action::Confirm(Request::Change(Change::ServiceRemove {
+                    service: name.to_owned(),
+                    ports,
+                }))
+            };
+            let kind = Kind::PortsAdd {
+                service: name.to_owned(),
+            };
+            items.push(Item::new(texts.add_ports, Action::Fill(kind)));
+            let tcp = service.tcp.iter().map(|range| (Protocol::Tcp, range));
+            let udp = service.udp.iter().map(|range| (Protocol::Udp, range));
+            if service.tcp.len() + service.udp.len() > 1 {
+                items.extend(tcp.chain(udp).map(|(protocol, range)| {
+                    let label = fill(texts.remove_one, &[&format!("{protocol} {range}")]);
+                    Item::new(label, removal(vec![(protocol, range.clone())]))
+                }));
+            }
+            items.push(Item::new(texts.remove_service, removal(Vec::new())));
+        }
+        Some(Menu {
+            title: name.to_owned(),
+            notes,
+            items,
+            at: 0,
+        })
+    }
+
+    /// Le catalogue, et de quoi écrire un port.
+    fn target_menu(&self, group: String, member: Option<String>) -> Menu {
+        let texts = self.texts();
+        let wanted = |target| {
+            Action::Fill(Kind::Permission {
+                group: group.clone(),
+                member: member.clone(),
+                target,
+            })
+        };
+        let mut items = vec![
+            Item::new(texts.tcp_port, wanted(Wanted::Ports(Protocol::Tcp))),
+            Item::new(texts.udp_port, wanted(Wanted::Ports(Protocol::Udp))),
+        ];
+        if member.is_none() {
+            let action = wanted(Wanted::Everything);
+            items.push(Item::new(texts.everything_out, action));
+        }
+        items.extend(
+            self.board
+                .services
+                .iter()
+                .map(|CatalogEntry { service, .. }| Item {
+                    is_sensitive: service.sensitive,
+                    ..Item::new(
+                        service.name.clone(),
+                        wanted(Wanted::Service(service.name.clone())),
+                    )
+                    .detail(describe_ranges(&service.tcp, &service.udp).join(", "))
+                }),
+        );
+        Menu {
+            title: fill(texts.permission_title, &[member.as_ref().unwrap_or(&group)]),
+            notes: Vec::new(),
+            items,
+            at: 0,
+        }
+    }
+
+    pub(super) fn menu_key(&mut self, code: KeyCode, mut menu: Menu) {
+        let last = menu.items.len() - 1;
+        match code {
+            KeyCode::Up | KeyCode::Char('k') => menu.at = menu.at.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => menu.at = (menu.at + 1).min(last),
+            KeyCode::Home => menu.at = 0,
+            KeyCode::End => menu.at = last,
+            KeyCode::Enter => {
+                self.act(menu.items.swap_remove(menu.at).action);
+                return;
+            }
+            _ => {}
+        }
+        self.modals.push(Modal::Menu(menu));
+    }
+
+    fn act(&mut self, action: Action) {
+        match action {
+            Action::Fill(kind) => {
+                let mut form = self.form(kind);
+                self.ask_preview(&mut form);
+                self.modals.push(Modal::Form(form));
+            }
+            Action::Target { group, member } => {
+                let menu = self.target_menu(group, member);
+                self.modals.push(Modal::Menu(menu));
+            }
+            Action::Device { member, device } => {
+                let menu = self.device_menu(member, device);
+                self.modals.push(Modal::Menu(menu));
+            }
+            Action::Do(change) => {
+                if !self.is_asking_already() {
+                    let purpose = self.change_purpose(&change, None);
+                    self.start(Request::Change(change), purpose);
+                }
+            }
+            Action::Confirm(request) => self.confirm(request),
+            Action::KeepOriginal(path) => {
+                self.info(import::original_left(&path, self.messages));
+            }
+            Action::DeleteOriginal(path) => match import::delete_original(&path, self.messages) {
+                Ok(done) => self.info(done),
+                Err(explanation) => self.error(explanation),
+            },
+        }
+    }
+
+    // ---- Les fenêtres à remplir
+
+    fn form(&self, kind: Kind) -> Form {
+        let texts = self.texts();
+        let title = match &kind {
+            Kind::GroupAdd => texts.add_group.to_owned(),
+            Kind::GroupRename { group: name } | Kind::DeviceRename { device: name, .. } => {
+                fill(texts.rename_title, &[name])
+            }
+            Kind::GroupLink { group } => fill(texts.link_title, &[group]),
+            Kind::MemberAdd { group } => fill(texts.add_member, &[group]),
+            Kind::DeviceAdd { member } => fill(texts.add_device, &[member]),
+            Kind::AddressAdd { device, .. } => fill(texts.address_title, &[device]),
+            Kind::Permission { group, target, .. } => {
+                let target = match target {
+                    Wanted::Ports(protocol) => protocol.to_string(),
+                    Wanted::Service(name) => name.clone(),
+                    Wanted::Everything => self.messages.everything.to_owned(),
+                };
+                let title = fill(texts.permission_title, &[group]);
+                format!("{title} · {target}")
+            }
+            Kind::ServiceAdd => texts.add_service.to_owned(),
+            Kind::PortsAdd { service } => fill(texts.ports_title, &[service]),
+            Kind::Import => texts.import_link.to_owned(),
+            Kind::Check => texts.test_title.to_owned(),
+        };
+        let mut fields = plain_fields(&kind, texts);
+        let mut notes = Vec::new();
+        match &kind {
+            Kind::GroupAdd => notes.push(texts.new_group_note.to_owned()),
+            Kind::GroupLink { group } => {
+                let links = self.board.links.iter().map(|link| link.name.clone());
+                let links: Vec<String> = links.collect();
+                let current = self.entry_named(group);
+                let current = current.and_then(|entry| entry.group.link.as_ref());
+                let at = links.iter().position(|link| Some(link) == current);
+                fields = vec![Field::choice(texts.link, links, at.unwrap_or(0))];
+            }
+            Kind::MemberAdd { group } => {
+                let entry = self.entry_named(group);
+                let mut known = self.board.members();
+                known.retain(|name| {
+                    let mut members = entry.iter().flat_map(|entry| &entry.group.members);
+                    !members.any(|member| member.name == *name)
+                });
+                if !known.is_empty() {
+                    notes.push(fill(texts.known_members, &[&known.join(", ")]));
+                }
+            }
+            Kind::Permission {
+                group,
+                member,
+                target,
+            } => {
+                if !matches!(target, Wanted::Everything) {
+                    let entry = self.entry_named(group);
+                    let members = entry.into_iter().flat_map(|entry| &entry.group.members);
+                    let mut who = vec![texts.all_members.to_owned()];
+                    who.extend(members.map(|member| member.name.clone()));
+                    let at = member.as_ref().and_then(|member| {
+                        // Un membre peut s'appeler « tous les membres ».
+                        who.iter().skip(1).position(|name| name == member)
+                    });
+                    let ways = vec![texts.way_in.to_owned(), texts.way_out.to_owned()];
+                    fields = vec![
+                        Field::choice(texts.who, who, at.map_or(0, |at| at + 1)),
+                        Field::choice(texts.way, ways, 0),
+                    ];
+                }
+                if let Wanted::Ports(_) = target {
+                    fields.push(Field::text(texts.port, texts.range_hint, ""));
+                    fields.push(Field::text(texts.except, texts.except_hint, "").optional());
+                }
+            }
+            Kind::Import => notes.push(texts.import_note.to_owned()),
+            _ => {}
+        }
+        let first_text = match kind {
+            Kind::Permission {
+                target: Wanted::Ports(_),
+                ..
+            } => 2,
+            _ => 0,
+        };
+        let mut form = Form::new(kind, title, fields);
+        form.notes = notes;
+        form.at = first_text;
+        form
+    }
+
+    /// Vrai si une lettre tapée s'écrit quelque part, même sous la question de la coupure.
+    pub fn takes_text(&self) -> bool {
+        let mut modals = self.modals.iter().rev();
+        match modals.find(|modal| !matches!(modal, Modal::Cut)) {
+            Some(Modal::Form(form)) => form.takes_text(),
+            _ => false,
+        }
+    }
+
+    /// Écrit dans la fenêtre du dessus.
+    pub(super) fn write(&mut self, text: &str) {
+        if let Some(Modal::Form(mut form)) = self.modals.pop() {
+            self.edit(&mut form, Edit::Insert(text));
+            self.modals.push(Modal::Form(form));
+        }
+    }
+
+    fn edit(&mut self, form: &mut Form, edit: Edit) {
+        if form.edit(edit) {
+            form.error = None;
+            form.submits = false;
+            self.ask_preview(form);
+        }
+    }
+
+    pub(super) fn manage_key(&mut self, code: KeyCode, mut form: Form) {
+        let last = form.fields.len().saturating_sub(1);
+        let mut buffer = [0; 4];
+        let edit = match code {
+            KeyCode::Enter => return self.validate(form),
+            KeyCode::Up | KeyCode::BackTab => {
+                form.at = form.at.saturating_sub(1);
+                None
+            }
+            KeyCode::Down | KeyCode::Tab => {
+                form.at = (form.at + 1).min(last);
+                None
+            }
+            KeyCode::Left => Some(Edit::Left),
+            KeyCode::Right => Some(Edit::Right),
+            KeyCode::Home => Some(Edit::Home),
+            KeyCode::End => Some(Edit::End),
+            KeyCode::Backspace => Some(Edit::Backspace),
+            KeyCode::Delete => Some(Edit::Delete),
+            KeyCode::Char(c) => Some(Edit::Insert(c.encode_utf8(&mut buffer))),
+            _ => None,
+        };
+        if let Some(edit) = edit {
+            self.edit(&mut form, edit);
+        }
+        self.modals.push(Modal::Form(form));
+    }
+
+    fn validate(&mut self, mut form: Form) {
+        form.error = None;
+        match form.ask() {
+            Err(Problem::Empty(label)) => {
+                form.error = Some(fill(self.texts().empty_field, &[label]));
+            }
+            Err(Problem::Usage(error)) => form.error = self.messages.usage_error(&error),
+            Ok(Ask::Check(question)) => {
+                self.start(Request::Check(question), Purpose::Check);
+                return;
+            }
+            Ok(Ask::Import { file, name }) => {
+                let file = at_home(&file);
+                // Ouvrir un tube gèlerait l'interface jusqu'à ce que quelqu'un y écrive.
+                if fs::metadata(&file).is_ok_and(|metadata| !metadata.is_file()) {
+                    form.error = Some(fill(self.texts().not_a_file, &[&file]));
+                } else {
+                    match import::read(&file, name.as_deref(), self.messages) {
+                        Ok(import) => return self.confirm_import(import, form),
+                        Err(explanation) => form.error = Some(explanation),
+                    }
+                }
+            }
+            Ok(Ask::Change(change)) if form.preview.is_some() => {
+                if self.is_asking_already() {
+                    form.error = Some(self.texts().password_already_asked.to_owned());
+                } else {
+                    let purpose = self.change_purpose(&change, Some(Box::new(form)));
+                    self.start(Request::Change(change), purpose);
+                    return;
+                }
+            }
+            // `loquetd` dit d'abord si l'accès est sensible.
+            Ok(Ask::Change(_)) => {
+                self.ask_preview(&mut form);
+                form.submits = true;
+            }
+        }
+        self.modals.push(Modal::Form(form));
+    }
+
+    // ---- Ce que `loquetd` dit de ce qui est écrit
+
+    fn ask_preview(&mut self, form: &mut Form) {
+        self.previews.last += 1;
+        form.preview = None;
+        form.preview_id = self.previews.last;
+        self.previews.next = match form.ask() {
+            Ok(Ask::Change(change)) => Some((form.preview_id, Request::Preview(change))),
+            _ => None,
+        };
+    }
+
+    pub fn starts_preview(&mut self) -> Option<(u64, Request)> {
+        if self.previews.running {
+            return None;
+        }
+        let next = self.previews.next.take();
+        self.previews.running = next.is_some();
+        next
+    }
+
+    pub(super) fn show_preview(&mut self, id: u64, result: Result<Response, String>) {
+        self.previews.running = false;
+        let result = match result {
+            Ok(Response::Preview {
+                sensitive,
+                password,
+            }) => Ok(Preview {
+                sensitive,
+                password,
+            }),
+            Ok(Response::Refused(refusal)) => Err(self.explain(&refusal)),
+            Ok(_) => Err(self.messages.version_mismatch.to_owned()),
+            Err(explanation) => Err(explanation),
+        };
+        let is_on_top = matches!(self.modals.last(), Some(Modal::Form(_)));
+        let mut forms = self.modals.iter_mut().filter_map(|modal| match modal {
+            Modal::Form(form) => Some(form),
+            _ => None,
+        });
+        let Some(form) = forms.find(|form| form.preview_id == id) else {
+            return;
+        };
+        let submits = std::mem::take(&mut form.submits);
+        match result {
+            Ok(preview) => {
+                // Un accès sensible découvert maintenant demande une nouvelle validation.
+                let is_harmless = preview.sensitive.is_empty();
+                form.preview = Some(preview);
+                if submits
+                    && is_harmless
+                    && is_on_top
+                    && let Some(Modal::Form(form)) = self.modals.pop()
+                {
+                    self.validate(form);
+                }
+            }
+            // Pas avant : un nom à moitié tapé est souvent refusé.
+            Err(explanation) if submits => form.error = Some(explanation),
+            Err(_) => {}
+        }
+    }
+
+    // ---- Les confirmations
+
+    fn confirm(&mut self, request: Request) {
+        let texts = self.texts();
+        let (question, purpose) = match &request {
+            Request::Change(change) => {
+                let question = match change {
+                    Change::GroupRemove { group } => fill(texts.ask_remove_group, &[group]),
+                    Change::MemberRemove { group, member } => {
+                        fill(texts.ask_remove_member, &[member, group])
+                    }
+                    Change::DeviceRemove {
+                        member,
+                        device,
+                        addresses,
+                    } if addresses.is_empty() => fill(texts.ask_remove_device, &[device, member]),
+                    Change::DeviceRemove {
+                        device, addresses, ..
+                    } => fill(texts.ask_remove_address, &[&join(addresses), device]),
+                    Change::PermissionRemove(permission) => {
+                        let what = self.permission_name(permission);
+                        fill(texts.ask_remove_permission, &[&what, &permission.group])
+                    }
+                    Change::ServiceRemove { service, ports } if ports.is_empty() => {
+                        fill(texts.ask_remove_service, &[service])
+                    }
+                    Change::ServiceRemove { service, .. } => {
+                        fill(texts.ask_remove_ports, &[service])
+                    }
+                    _ => return,
+                };
+                (question, self.change_purpose(change, None))
+            }
+            Request::LinkRemove { link } => {
+                let done = fill(texts.link_removed, &[link]);
+                let purpose = Purpose::Manage {
+                    form: None,
+                    done,
+                    created: None,
+                    original: None,
+                };
+                (fill(texts.ask_remove_link, &[link]), purpose)
+            }
+            _ => return,
+        };
+        self.modals.push(Modal::Confirm(Box::new(Confirm {
+            title: texts.confirm_title.to_owned(),
+            lines: vec![question],
+            verb: texts.remove,
+            request,
+            purpose,
+        })));
+    }
+
+    fn confirm_import(&mut self, import: import::Import, form: Form) {
+        let texts = self.texts();
+        let created = (Page::Links, Some(Row::Link(import.link.clone())));
+        self.modals.push(Modal::Confirm(Box::new(Confirm {
+            title: fill(texts.import_title, &[&import.link]),
+            lines: import.summary,
+            verb: texts.import,
+            request: import.request,
+            purpose: Purpose::Manage {
+                form: Some(Box::new(form)),
+                done: self.messages.link_created.replace("{}", &import.link),
+                created: Some(created),
+                original: Some(import.path),
+            },
+        })));
+    }
+
+    pub(super) fn confirm_key(&mut self, code: KeyCode, confirm: Confirm) {
+        if code == KeyCode::Enter && !self.is_asking_already() {
+            self.start(confirm.request, confirm.purpose);
+        } else {
+            self.modals.push(Modal::Confirm(Box::new(confirm)));
+        }
+    }
+
+    /// Échap sur le résumé d'un import rend le chemin écrit.
+    pub(super) fn dismiss(&mut self, modal: Modal) {
+        if let Modal::Confirm(confirm) = modal
+            && let Purpose::Manage {
+                form: Some(form), ..
+            } = confirm.purpose
+        {
+            self.modals.push(Modal::Form(*form));
+        }
+    }
+
+    pub(super) fn offer_deletion(&mut self, path: PathBuf) {
+        let texts = self.texts();
+        let note = import::original_left(&path, self.messages);
+        self.show(Modal::Menu(Menu {
+            title: texts.original_title.to_owned(),
+            notes: vec![note],
+            items: vec![
+                Item::new(texts.keep_original, Action::KeepOriginal(path.clone())),
+                Item::new(texts.delete_original, Action::DeleteOriginal(path)),
+            ],
+            at: 0,
+        }));
+    }
+
+    // ---- Les réponses
+
+    /// Jamais par-dessus la question de la coupure : « Entrée » répondrait à autre chose.
+    fn show(&mut self, modal: Modal) {
+        let is_cutting = matches!(self.modals.last(), Some(Modal::Cut));
+        let place = self.modals.len() - usize::from(is_cutting);
+        self.modals.insert(place, modal);
+    }
+
+    pub(super) fn show_check(&mut self, check: &Check) {
+        let answer = check::describe(check, self.messages);
+        self.show(Modal::Message {
+            title: self.texts().test_title.to_owned(),
+            lines: answer.lines().map(str::to_owned).collect(),
+        });
+    }
+
+    /// Dans une fenêtre à fermer : ce rappel ne reviendra pas.
+    pub(super) fn remind(&mut self, removed: &[RemovedMember]) {
+        if !removed.is_empty() {
+            let lines = removed.iter().map(|member| self.messages.reminder(member));
+            self.show(Modal::Message {
+                title: self.texts().reminder_title.to_owned(),
+                lines: lines.collect(),
+            });
+        }
+    }
+
+    pub(super) fn fail(&mut self, purpose: Purpose, explanation: &str) {
+        if !self.give_back(purpose, explanation) {
+            self.error(explanation);
+        }
+    }
+
+    /// Rouvre la fenêtre remplie, pour corriger sans tout retaper. Faux s'il n'y en a pas,
+    /// ou si une autre la cache.
+    pub(super) fn give_back(&mut self, purpose: Purpose, explanation: &str) -> bool {
+        let Purpose::Manage {
+            form: Some(mut form),
+            ..
+        } = purpose
+        else {
+            return false;
+        };
+        form.error = Some(explanation.to_owned());
+        self.modals.insert(0, Modal::Form(*form));
+        self.modals.len() == 1
+    }
+
+    /// Comme en ligne de commande, sauf quand la solution est une touche.
+    pub(super) fn explain(&self, refusal: &Refusal) -> String {
+        match refusal {
+            Refusal::NoLink(group) => fill(self.texts().choose_link_first, &[group]),
+            _ => self.messages.refusal(refusal),
+        }
+    }
+
+    fn permission_name(&self, permission: &Permission) -> String {
+        let scope = Scope {
+            member: permission.member.clone(),
+            permission: Some(Reach {
+                direction: permission.direction,
+                target: permission.target.clone(),
+            }),
+        };
+        scope_name(&scope, self.messages)
+    }
+
+    /// Ce qu'il faudra dire et montrer si `loquetd` accepte.
+    fn change_purpose(&self, change: &Change, form: Option<Box<Form>>) -> Purpose {
+        let texts = self.texts();
+        let page = |name: &String| Page::Group {
+            is_own: false,
+            permanent: false,
+            name: name.clone(),
+        };
+        let part = |member: &Option<String>, permission| {
+            Some(Row::Part(Scope {
+                member: member.clone(),
+                permission,
+            }))
+        };
+        let service_row = |name: &String| (Page::Services, Some(Row::Service(name.clone())));
+        let (done, created) = match change {
+            Change::GroupAdd { group } => {
+                (fill(texts.group_added, &[group]), Some((page(group), None)))
+            }
+            Change::GroupRename { group, new_name } => (
+                fill(texts.renamed, &[group, new_name]),
+                Some((page(new_name), None)),
+            ),
+            Change::GroupLink { group, link } => (fill(texts.link_chosen, &[group, link]), None),
+            Change::GroupRemove { group } => (fill(texts.group_removed, &[group]), None),
+            Change::MemberAdd { group, member } => (
+                fill(texts.member_added, &[member, group]),
+                Some((page(group), part(&Some(member.clone()), None))),
+            ),
+            Change::MemberRemove { group, member } => {
+                (fill(texts.member_removed, &[member, group]), None)
+            }
+            Change::DeviceAdd {
+                device, addresses, ..
+            } => (fill(texts.device_added, &[device, &join(addresses)]), None),
+            Change::DeviceRemove {
+                device, addresses, ..
+            } if addresses.is_empty() => (fill(texts.device_removed, &[device]), None),
+            Change::DeviceRemove {
+                device, addresses, ..
+            } => (
+                fill(texts.address_removed, &[&join(addresses), device]),
+                None,
+            ),
+            Change::DeviceRename {
+                device, new_name, ..
+            } => (fill(texts.renamed, &[device, new_name]), None),
+            Change::MemberPrimary { member, device } => {
+                (fill(texts.primary_chosen, &[member, device]), None)
+            }
+            Change::PermissionAdd(permission) => {
+                let reach = Reach {
+                    direction: permission.direction,
+                    target: permission.target.clone(),
+                };
+                // Des exclusions donnent plusieurs plages, sans ligne à choisir.
+                let created = permission.except.is_empty().then(|| {
+                    let row = part(&permission.member, Some(reach));
+                    (page(&permission.group), row)
+                });
+                let what = self.permission_name(permission);
+                (fill(texts.permission_added, &[&what]), created)
+            }
+            Change::PermissionRemove(permission) => {
+                let what = self.permission_name(permission);
+                (fill(texts.permission_removed, &[&what]), None)
+            }
+            Change::ServiceAdd { service, .. } => (
+                fill(texts.service_saved, &[service]),
+                Some(service_row(service)),
+            ),
+            Change::ServiceRemove { service, ports } if ports.is_empty() => {
+                (fill(texts.service_removed, &[service]), None)
+            }
+            Change::ServiceRemove { service, .. } => (fill(texts.service_saved, &[service]), None),
+            Change::ServiceMark { service, sensitive } => {
+                let done = if *sensitive {
+                    texts.marked
+                } else {
+                    texts.unmarked
+                };
+                (fill(done, &[service]), None)
+            }
+        };
+        Purpose::Manage {
+            form,
+            done,
+            created,
+            original: None,
+        }
+    }
+}
+
+/// Le `~` que le shell remplace en ligne de commande.
+fn at_home(file: &str) -> String {
+    let file = file.trim();
+    match (file.strip_prefix("~/"), env::var("HOME")) {
+        (Some(rest), Ok(home)) => format!("{home}/{rest}"),
+        _ => file.to_owned(),
+    }
+}

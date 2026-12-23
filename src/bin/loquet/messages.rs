@@ -15,6 +15,7 @@ use crate::{
 pub struct Messages {
     pub usage: &'static str,
     pub no_groups: &'static str,
+    pub no_links: &'static str,
     pub own_devices: &'static str,
     pub shared_devices: &'static str,
     pub not_on_tailscale: &'static str,
@@ -208,6 +209,7 @@ Utilisation :
   loquet lockdown --lift                              Lève la coupure, demande le mot de passe
 
   loquet import <fichier> [--name <nom>]              Crée un lien depuis une config WireGuard
+  loquet link list                                    Affiche les liens importés et ceux de NixOS
   loquet link remove <lien>                           Oublie un lien importé et sa clé
 
   loquet group add <groupe>                           Crée un groupe, éteint
@@ -255,6 +257,7 @@ Un membre et un appareil se joignent aussi par leur nom (http://<appareil>:3000)
 accent, espace ni majuscule : « status » l'affiche.
 check : TCP par défaut. Rend 0 pour oui, 1 pour non, 2 sans réponse.",
     no_groups: "Aucun groupe.",
+    no_links: "Aucun lien.",
     own_devices: "Mes PC (toujours ouvert)",
     shared_devices: "Appareils partagés par Tailscale, encore à aucun membre",
     not_on_tailscale: "absent de Tailscale",
@@ -332,12 +335,13 @@ Lève-la d'abord avec « loquet lockdown --lift ».",
     no_lockdown: "Aucune coupure d'urgence n'est en cours.",
     lockdown_failed: "LA COUPURE A ÉCHOUÉ, des accès sont peut-être encore ouverts : {}. \
 Pour tout arrêter, débranche le réseau ou lance « sudo systemctl stop 'loquet-*link*' tailscaled ».",
-    link_exists: "Le lien « {} » existe déjà. Choisis un autre nom avec « --name <nom> », \
-ou retire-le avec « loquet link remove <lien> ».",
+    link_exists: "Le lien « {} » existe déjà. Choisis un autre nom, \
+« --name <nom> » en ligne de commande, ou retire d'abord ce lien.",
     permanent_link: "Le lien « {} » est déclaré dans la config NixOS : \
 modifie services.loquet.links, puis reconstruis le système.",
     invalid_link_name: "« {} » ne peut pas être le nom d'un lien : il faut 1 à 12 lettres sans accent, \
-chiffres, « - » ou « _ ». Choisis-en un avec « --name <nom> ». Rien n'a été importé.",
+chiffres, « - » ou « _ ». Choisis-en un, \
+« --name <nom> » en ligne de commande. Rien n'a été importé.",
     unreadable_line: "Ligne {line} illisible. Rien n'a été importé.",
     invalid_value: "Ligne {line} : {} est incorrect ou en double. Rien n'a été importé.",
     second_server: "Ligne {line} : un deuxième serveur. Un lien n'en a qu'un. Rien n'a été importé.",
@@ -478,6 +482,7 @@ Usage:
   loquet lockdown --lift                            Lift the lockdown, asks for the password
 
   loquet import <file> [--name <name>]              Create a link from a WireGuard config
+  loquet link list                                  Show the imported links and those of NixOS
   loquet link remove <link>                         Forget an imported link and its key
 
   loquet group add <group>                          Create a group, turned off
@@ -525,6 +530,7 @@ A member and a device can also be reached by name (http://<device>:3000), with n
 space or capital: \"status\" shows it.
 check: TCP by default. Returns 0 for yes, 1 for no, 2 without an answer.",
     no_groups: "No groups.",
+    no_links: "No links.",
     own_devices: "Own devices (always open)",
     shared_devices: "Devices shared through Tailscale, not attached to a member yet",
     not_on_tailscale: "missing from Tailscale",
@@ -602,12 +608,13 @@ Lift it first with \"loquet lockdown --lift\".",
     no_lockdown: "No lockdown is in effect.",
     lockdown_failed: "THE LOCKDOWN FAILED, some access may still be open: {}. \
 To stop everything, unplug the network or run \"sudo systemctl stop 'loquet-*link*' tailscaled\".",
-    link_exists: "The link \"{}\" already exists. Choose another name with \"--name <name>\", \
-or remove it with \"loquet link remove <link>\".",
+    link_exists: "The link \"{}\" already exists. Choose another name, \
+\"--name <name>\" on the command line, or remove this link first.",
     permanent_link: "The link \"{}\" is declared in the NixOS config: \
 edit services.loquet.links, then rebuild the system.",
     invalid_link_name: "\"{}\" cannot be the name of a link: it takes 1 to 12 unaccented letters, \
-digits, \"-\" or \"_\". Choose one with \"--name <name>\". Nothing was imported.",
+digits, \"-\" or \"_\". Choose one, \
+\"--name <name>\" on the command line. Nothing was imported.",
     unreadable_line: "Line {line} is unreadable. Nothing was imported.",
     invalid_value: "Line {line}: {} is wrong or repeated. Nothing was imported.",
     second_server: "Line {line}: a second server. A link has only one. Nothing was imported.",

@@ -2,16 +2,29 @@
 //! sensibles et les refus viennent de `loquetd`.
 
 use loquet::protocol::{
-    Access, Device, Direction, Group, Member, Opening, Ports, Reach, Scope, Status, Target,
+    Access, CatalogEntry, Device, Direction, Group, LinkInfo, Member, Name, Opening, Origin, Ports,
+    Reach, Scope, Status, Target,
 };
 
 use super::text::{Texts, fill};
+
+/// Tout ce que `loquetd` dit.
+pub struct Known {
+    pub status: Status,
+    pub services: Vec<CatalogEntry>,
+    pub links: Vec<LinkInfo>,
+}
 
 pub struct Board {
     pub lockdown: bool,
     pub entries: Vec<Entry>,
     /// `(membre, explication)`
     pub conflicts: Vec<(String, String)>,
+    pub names: Vec<Name>,
+    /// Ceux du propriétaire, puis de NixOS, puis de Loquet.
+    pub services: Vec<CatalogEntry>,
+    /// Les liens importés, puis ceux de NixOS.
+    pub links: Vec<LinkInfo>,
 }
 
 pub struct Entry {
@@ -43,7 +56,18 @@ pub enum State {
 }
 
 impl Board {
-    pub fn new(status: Status, messages: &crate::Messages) -> Self {
+    pub fn new(known: Known, messages: &crate::Messages) -> Self {
+        let Known {
+            status,
+            mut services,
+            mut links,
+        } = known;
+        services.sort_by_key(|entry| match entry.origin {
+            Origin::Owner => 0,
+            Origin::Nixos => 1,
+            Origin::Builtin => 2,
+        });
+        links.sort_by_key(|link| link.in_nixos);
         let own = status.own_devices.into_iter();
         let own = own.map(|devices| Entry {
             is_own: true,
@@ -63,7 +87,22 @@ impl Board {
                 .iter()
                 .map(|conflict| (conflict.member.clone(), messages.conflict(conflict)))
                 .collect(),
+            names: status.names,
+            services,
+            links,
         }
+    }
+
+    /// Les noms de tous les membres, qu'ils viennent de Loquet ou de NixOS.
+    pub fn members(&self) -> Vec<String> {
+        let groups = self.entries.iter().filter(|entry| !entry.is_own);
+        let mut names: Vec<String> = groups
+            .flat_map(|entry| &entry.group.members)
+            .map(|member| member.name.clone())
+            .collect();
+        names.sort();
+        names.dedup();
+        names
     }
 
     /// Retire ce temps aux ouvertures. Vrai si l'une d'elles vient de se terminer.
