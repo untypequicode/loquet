@@ -2,6 +2,7 @@
 
 mod access;
 mod filter;
+mod imports;
 mod links;
 mod openings;
 mod polkit;
@@ -27,9 +28,12 @@ use std::{
     time::Duration,
 };
 
-use loquet::protocol::{
-    Change, Connection, Group, Lasting, Refusal, RemovedMember, Request, Response, SOCKET_PATH,
-    Scope, Status,
+use loquet::{
+    protocol::{
+        Change, Connection, Group, Lasting, Refusal, RemovedMember, Request, Response, SOCKET_PATH,
+        Scope, Status,
+    },
+    wireguard::{WireguardConfig, link_name},
 };
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
@@ -57,7 +61,7 @@ const REFRESH_TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_PENDING_PASSWORDS: usize = 4;
 
 /// Ce que déclare NixOS, et qui ne change pas pendant l'exécution.
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Config {
     links: BTreeMap<String, Link>,
     /// Les groupes permanents.
@@ -66,7 +70,7 @@ struct Config {
     chains: BTreeMap<String, String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 struct Link {
     /// Les adresses de ce PC.
     addresses: Vec<IpAddr>,
@@ -99,8 +103,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             );
             Ok(())
         }
+        [command, store_file, link] if command == "up" => {
+            let link = link.to_str().ok_or("unknown link")?;
+            imports::up(store_file.as_ref(), link)
+        }
         [config_file, store_file] => serve(config_file.as_ref(), store_file.as_ref()),
-        _ => Err("usage: loquetd <config> <restricted groups> | rules <config> | refresh".into()),
+        _ => Err("usage: loquetd <config> <restricted groups> | rules <config> | up <restricted groups> <link> | refresh".into()),
     }
 }
 
@@ -119,6 +127,7 @@ fn serve(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
     let openings_file = Path::new(filter::RUNTIME_DIR).join("openings.json");
     let store =
         Store::load(store_file).map_err(|error| format!("{}: {error}", store_file.display()))?;
+    imports::forget_unused_secrets(store_file, store.links());
     let openings = match fs::read(&openings_file) {
         Ok(content) => serde_json::from_slice(&content)
             .map_err(|error| format!("{}: {error}", openings_file.display()))?,
@@ -183,6 +192,13 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
             lasting,
         }) => service.open(&group, &scope, lasting),
         Ok(Request::Close { group, scope }) => service.close(&group, &scope),
+        Ok(Request::Import { link, config }) => {
+            let response = service.import(&link, &config);
+            // Chiffrer la clé a pu prendre du temps.
+            client.restart_timeout(CLIENT_TIMEOUT);
+            response
+        }
+        Ok(Request::LinkRemove { link }) => service.remove_link(&link),
         Ok(Request::Refresh) => service.update(|_| Ok(Vec::new())),
         Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
         Err(error) => return Err(error),
@@ -235,15 +251,33 @@ impl Service {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Ce que déclare NixOS, avec les liens importés.
+    fn config(&self, store: &Store) -> Config {
+        let mut config = self.config.clone();
+        let imported = store.links().iter().map(|(name, link)| {
+            let link = Link {
+                addresses: link.addresses.clone(),
+                public_key: link.server_key.to_string(),
+            };
+            (name.clone(), link)
+        });
+        config.links.extend(imported);
+        config
+    }
+
+    /// Sans choix du propriétaire, un lien seul ne laisse aucun doute.
+    fn only_link(&self, store: &Store) -> Option<String> {
+        let mut links = self.config.links.keys().chain(store.links().keys());
+        links.next().filter(|_| links.next().is_none()).cloned()
+    }
+
     /// Les groupes limités, puis ceux de NixOS.
     fn groups(&self, store: &Store) -> Vec<Group> {
-        // Sans choix du propriétaire, un lien seul ne laisse aucun doute.
-        let mut links = self.config.links.keys();
-        let only_link = links.next().filter(|_| links.next().is_none());
+        let only_link = self.only_link(store);
         let mut groups: Vec<Group> = store.groups().collect();
         for group in &mut groups {
             if group.link.is_none() {
-                group.link = only_link.cloned();
+                group.link.clone_from(&only_link);
             }
         }
         groups.extend(self.config.groups.iter().cloned());
@@ -267,7 +301,7 @@ impl Service {
             let groups = self.groups(store);
             let group = find(&groups, name).ok_or_else(|| Refusal::UnknownGroup(name.into()))?;
             if let Some(link) = &group.link {
-                self.check_link(link)?;
+                self.check_link(store, link)?;
             }
             openings.open(group, scope.clone(), lasting, now())?;
             Ok(Vec::new())
@@ -293,7 +327,7 @@ impl Service {
             }
             let removed = store.apply(change, &self.config.groups)?;
             match change {
-                Change::GroupLink { link, .. } => self.check_link(link)?,
+                Change::GroupLink { link, .. } => self.check_link(store, link)?,
                 Change::GroupRename { group, new_name } => openings.rename(group, new_name),
                 _ => {}
             }
@@ -301,8 +335,51 @@ impl Service {
         })
     }
 
-    fn check_link(&self, name: &str) -> Result<(), Refusal> {
-        if self.config.links.contains_key(name) {
+    fn import(&self, link: &str, config: &WireguardConfig) -> Response {
+        // `loquet` l'a déjà vérifié, avec une explication.
+        if link_name(link).as_deref() != Some(link) {
+            return Response::BadRequest;
+        }
+        let response = self.update(|State { store, .. }| {
+            if store.links().contains_key(link) {
+                return Err(Refusal::LinkExists(link.to_owned()));
+            }
+            imports::save_secrets(&self.store_file, link, config)
+                .map_err(|error| Refusal::SaveFailed(error.to_string()))?;
+            store.add_link(link.to_owned(), config.into(), self.only_link(store));
+            Ok(Vec::new())
+        });
+        imports::forget_unused_secrets(&self.store_file, self.state().store.links());
+        response
+    }
+
+    fn remove_link(&self, link: &str) -> Response {
+        let response = self.update(|State { store, openings }| {
+            if self.config.links.contains_key(link) {
+                return Err(Refusal::PermanentLink(link.to_owned()));
+            }
+            self.check_link(store, link)?;
+            // Sinon, le prochain lien les reprendrait ouverts.
+            for group in self.groups(store) {
+                if group.link.as_deref() == Some(link) {
+                    openings.close(&group, &Scope::default())?;
+                }
+            }
+            store.remove_link(link);
+            Ok(Vec::new())
+        });
+        if let Response::Changed { .. } = response {
+            // Le filtrage ne connaît déjà plus ce lien : tout y est bloqué.
+            if let Err(error) = imports::stop(link) {
+                eprintln!("{link}: {error}");
+            }
+            imports::forget_unused_secrets(&self.store_file, self.state().store.links());
+        }
+        response
+    }
+
+    fn check_link(&self, store: &Store, name: &str) -> Result<(), Refusal> {
+        if self.config.links.contains_key(name) || store.links().contains_key(name) {
             Ok(())
         } else {
             Err(Refusal::UnknownLink(name.to_owned()))
@@ -346,14 +423,12 @@ impl Service {
 
     /// Fait suivre le pare-feu et les liens.
     fn enforce(&self, State { store, openings }: &State) -> io::Result<()> {
-        if self.config.links.is_empty() {
-            return Ok(());
-        }
         filter::replace_file(&self.openings_file, &serde_json::to_vec(openings)?)?;
         let groups = self.groups(store);
-        filter::enforce(&self.config, &groups, openings)?;
+        let config = self.config(store);
+        filter::enforce(&config, &groups, openings)?;
         // Le filtrage est en place : un lien en panne ne doit pas empêcher de fermer.
-        if let Err(error) = links::update(&self.config, &groups, openings) {
+        if let Err(error) = links::update(&config, &groups, openings) {
             eprintln!("links: {error}");
         }
         Ok(())
