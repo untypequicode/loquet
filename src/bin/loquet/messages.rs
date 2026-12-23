@@ -3,7 +3,7 @@
 
 use std::env;
 
-use loquet::protocol::{Refusal, RemovedMember};
+use loquet::protocol::{Conflict, ConflictKind, Refusal, RemovedMember};
 
 use crate::args::UsageError;
 
@@ -72,6 +72,17 @@ pub struct Messages {
     pub service_in_use: &'static str,
     pub unknown_port: &'static str,
     pub nothing_left: &'static str,
+    pub conflicts: &'static str,
+    /// `{}` : l'interface.
+    pub local_network: &'static str,
+    /// `{}` : une des raisons qui suivent.
+    pub address_disabled: &'static str,
+    pub address_refused: &'static str,
+    pub own_address: &'static str,
+    pub gateway: &'static str,
+    pub wireguard_server: &'static str,
+    pub dns_server: &'static str,
+    pub unreadable_network: &'static str,
 }
 
 const FRENCH: Messages = Messages {
@@ -184,6 +195,16 @@ ou remplace-le dans services.loquet.services.",
     service_in_use: "Ce service est encore autorisé dans : {}. Retire d'abord ces autorisations.",
     unknown_port: "Ce service n'a pas exactement {}. « loquet service list » affiche ses ports.",
     nothing_left: "Les exclusions ne laissent aucun port.",
+    conflicts: "Conflits d'adresses",
+    local_network: "existe aussi sur le réseau local ({}). \
+Quand l'accès est ouvert, le lien l'emporte pour cette seule adresse.",
+    address_disabled: "désactivée tant que le conflit dure : {}.",
+    address_refused: "Adresse refusée : {}. Rien n'a changé.",
+    own_address: "c'est une adresse de ce PC, ou une adresse spéciale",
+    gateway: "c'est l'adresse de la box ou d'une autre passerelle",
+    wireguard_server: "c'est l'adresse d'un serveur WireGuard, joint hors du lien",
+    dns_server: "c'est l'adresse du serveur DNS du réseau local",
+    unreadable_network: "Loquet n'a pas pu lire l'état du réseau de ce PC",
 };
 
 const ENGLISH: Messages = Messages {
@@ -296,6 +317,16 @@ or replace it in services.loquet.services.",
     service_in_use: "This service is still permitted in: {}. Remove those permissions first.",
     unknown_port: "This service does not have exactly {}. \"loquet service list\" shows its ports.",
     nothing_left: "The exclusions leave no port.",
+    conflicts: "Address conflicts",
+    local_network: "also exists on the local network ({}). \
+While access is open, the link wins for this address only.",
+    address_disabled: "disabled while the conflict lasts: {}.",
+    address_refused: "Address refused: {}. Nothing changed.",
+    own_address: "it is an address of this PC, or a special address",
+    gateway: "it is the address of the router or another gateway",
+    wireguard_server: "it is the address of a WireGuard server, reached outside the link",
+    dns_server: "it is the address of the local network's DNS server",
+    unreadable_network: "Loquet could not read the network state of this PC",
 };
 
 impl Messages {
@@ -349,8 +380,39 @@ impl Messages {
             Refusal::SensitiveTooLong(names) => (self.sensitive_too_long, names.join(", ")),
             Refusal::ChangedWhileWaiting => (self.changed_while_waiting, String::new()),
             Refusal::FilterFailed(error) => (self.filter_failed, error.clone()),
+            Refusal::AddressConflict(address, kind) => (
+                self.address_refused,
+                format!("{address}, {}", self.conflict_reason(kind)),
+            ),
         };
         template.replace("{}", &detail)
+    }
+
+    /// Une ligne de `status`.
+    pub fn conflict(&self, conflict: &Conflict) -> String {
+        let Conflict {
+            member,
+            device,
+            address,
+            kind,
+        } = conflict;
+        let template = match kind {
+            ConflictKind::LocalNetwork(_) => self.local_network,
+            _ => self.address_disabled,
+        };
+        let consequence = template.replace("{}", self.conflict_reason(kind));
+        format!("{member}: {device} ({address}) {consequence}")
+    }
+
+    fn conflict_reason<'a>(&self, kind: &'a ConflictKind) -> &'a str {
+        match kind {
+            ConflictKind::LocalNetwork(interface) => interface,
+            ConflictKind::OwnAddress => self.own_address,
+            ConflictKind::Gateway => self.gateway,
+            ConflictKind::WireguardServer => self.wireguard_server,
+            ConflictKind::DnsServer => self.dns_server,
+            ConflictKind::UnreadableNetwork => self.unreadable_network,
+        }
     }
 
     /// Le rappel après le retrait d'un membre.
