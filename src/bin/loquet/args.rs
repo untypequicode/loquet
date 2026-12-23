@@ -24,6 +24,9 @@ pub enum Command {
         group: String,
         scope: Scope,
     },
+    Lockdown {
+        lift: bool,
+    },
     Import {
         file: String,
         /// Le nom du lien, sinon tiré de celui du fichier.
@@ -61,6 +64,7 @@ impl From<lexopt::Error> for UsageError {
 pub fn parse() -> Result<Command, UsageError> {
     let mut words = Vec::new();
     let mut json = false;
+    let mut lift = false;
     let mut member = None;
     let mut lasting = None;
     let mut name = None;
@@ -72,6 +76,7 @@ pub fn parse() -> Result<Command, UsageError> {
         match argument {
             Short('h') | Long("help") => return Ok(Command::Help),
             Long("json") if command == Some("status") => json = true,
+            Long("lift") if command == Some("lockdown") => lift = true,
             Long("for") if command == Some("open") && lasting.is_none() => {
                 lasting = Some(Lasting::Seconds(duration(text(parser.value()?)?)?));
             }
@@ -95,6 +100,10 @@ pub fn parse() -> Result<Command, UsageError> {
     if command == "status" {
         words.end()?;
         return Ok(Command::Status { json });
+    }
+    if command == "lockdown" {
+        words.end()?;
+        return Ok(Command::Lockdown { lift });
     }
     if command == "import" {
         let file = words.next()?;

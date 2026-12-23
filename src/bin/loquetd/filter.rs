@@ -20,6 +20,7 @@ use loquet::protocol::{Access, Group, Ports, Scope};
 use crate::{
     Config,
     access::{Grant, grants},
+    lockdown,
     openings::{Openings, now},
 };
 
@@ -69,7 +70,12 @@ fn group_rules(config: &Config, group: &Group, side: Side) -> String {
 
 /// Écrit l'état pour les prochains chargements du pare-feu, puis l'applique.
 /// `groups` : sans les adresses désactivées.
-pub fn enforce(config: &Config, groups: &[Group], openings: &Openings) -> io::Result<()> {
+pub fn enforce(
+    config: &Config,
+    groups: &[Group],
+    openings: &Openings,
+    locked: bool,
+) -> io::Result<()> {
     let grants = openings.grants(groups);
     let opened: String = DIRECTIONS
         .iter()
@@ -94,13 +100,10 @@ pub fn enforce(config: &Config, groups: &[Group], openings: &Openings) -> io::Re
         }
     }
 
+    lockdown::write_rules(locked)?;
+
     // Sans la table, le pare-feu est arrêté et les liens aussi.
-    let table = Command::new("nft")
-        .args(["list", "chain", "inet", "loquet", "openings_in"])
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()?;
-    if !table.success() {
+    if !is_loaded()? {
         return Ok(());
     }
 
@@ -117,9 +120,19 @@ pub fn enforce(config: &Config, groups: &[Group], openings: &Openings) -> io::Re
         }
         _ = writeln!(flush, "flush chain inet loquet openings_{suffix}");
     }
+    let lockdown = lockdown::transaction(locked);
     load(&format!(
-        "table inet loquet {{\n{create}}}\n{flush}table inet loquet {{\n{fill}}}\n"
+        "table inet loquet {{\n{create}}}\n{flush}table inet loquet {{\n{fill}}}\n{lockdown}"
     ))
+}
+
+pub fn is_loaded() -> io::Result<bool> {
+    let table = Command::new("nft")
+        .args(["list", "chain", "inet", "loquet", "openings_in"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()?;
+    Ok(table.success())
 }
 
 /// Une seule transaction : tout est appliqué, ou rien.
