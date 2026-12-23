@@ -47,6 +47,7 @@
           openings = vmTest ./nix/tests/openings.nix;
           permanent-group = vmTest ./nix/tests/permanent-group.nix;
           restricted-group = vmTest ./nix/tests/restricted-group.nix;
+          services = vmTest ./nix/tests/services.nix;
           status = vmTest ./nix/tests/status.nix;
         }
       );

@@ -211,7 +211,7 @@ fn deadline(until: Duration) -> String {
 fn accept(direction: &str, port: &str, access: &Access) -> Vec<String> {
     match access {
         Access::All => vec![format!("ct direction {direction} accept")],
-        Access::Only(Ports { tcp, udp }) => [("tcp", tcp), ("udp", udp)]
+        Access::Only(Ports { tcp, udp, .. }) => [("tcp", tcp), ("udp", udp)]
             .into_iter()
             .filter(|(_, ranges)| !ranges.is_empty())
             .map(|(protocol, ranges)| {
