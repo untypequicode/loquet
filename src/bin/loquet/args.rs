@@ -111,16 +111,16 @@ pub fn parse() -> Result<Command, UsageError> {
     }
 
     let action = words.next()?;
-    if command == "service" && action == "list" {
-        words.end()?;
-        return Ok(Command::Services);
-    }
     let takes_except = matches!(
         (command.as_str(), action.as_str()),
         ("permission", _) | ("service", "add")
     );
     if !except.is_empty() && !takes_except {
         return Err(UsageError::UnexpectedArgument("--except".to_owned()));
+    }
+    if command == "service" && action == "list" {
+        words.end()?;
+        return Ok(Command::Services);
     }
     let change = match (command.as_str(), action.as_str()) {
         ("group", "add") => Change::GroupAdd {
