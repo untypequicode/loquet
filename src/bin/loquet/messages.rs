@@ -6,6 +6,12 @@ use std::env;
 pub struct Messages {
     pub usage: &'static str,
     pub no_groups: &'static str,
+    pub permanent: &'static str,
+    pub members: &'static str,
+    pub incoming: &'static str,
+    pub outgoing: &'static str,
+    pub everything: &'static str,
+    pub nothing: &'static str,
     pub unknown_command: &'static str,
     pub unexpected_argument: &'static str,
     pub not_allowed: &'static str,
@@ -18,6 +24,12 @@ const FRENCH: Messages = Messages {
 Utilisation :
   loquet status [--json]   Affiche les groupes et leur état",
     no_groups: "Aucun groupe.",
+    permanent: "permanent",
+    members: "Membres",
+    incoming: "Entrant",
+    outgoing: "Sortant",
+    everything: "tout",
+    nothing: "rien",
     unknown_command: "Commande inconnue : ",
     unexpected_argument: "Argument inattendu : ",
     not_allowed: "Ce compte n'a pas le droit d'utiliser Loquet. \
@@ -33,6 +45,12 @@ const ENGLISH: Messages = Messages {
 Usage:
   loquet status [--json]   Show the groups and their state",
     no_groups: "No groups.",
+    permanent: "permanent",
+    members: "Members",
+    incoming: "Incoming",
+    outgoing: "Outgoing",
+    everything: "everything",
+    nothing: "nothing",
     unknown_command: "Unknown command: ",
     unexpected_argument: "Unexpected argument: ",
     not_allowed: "This account is not allowed to use Loquet. \
