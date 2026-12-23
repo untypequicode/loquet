@@ -503,6 +503,32 @@ in
             else:
                 t.assertEqual(openings(), [])
 
+    with subtest("la coupure d'urgence retire la notification, et rien ne se prolonge pendant"):
+        pc.succeed("rm -f /tmp/password /tmp/asked")
+        run("open jeux in tcp 3600 --for 303s", user="root")
+        wait_for_popup(15)
+        run("lockdown")
+        wait_for_no_popup()
+        nothing_runs()
+        refused("extend jeux in tcp 3600", "Coupure d'urgence en cours")
+        run("lockdown --lift", user="root")
+
+        # Un clic arrivé juste après la coupure.
+        run("open jeux in tcp 3600 --for 303s", user="root")
+        id, _ = wait_for_popup(15)
+        pc.succeed("pkill -STOP -x loquet")
+        run("lockdown")
+        mouse("Click", id)
+        pc.succeed("pkill -CONT -x loquet")
+        id, popup = wait_for_popup(10)
+        t.assertEqual(popup["summary"], "Accès non prolongé")
+        t.assertIn("Coupure d'urgence en cours", popup["body"])
+        mouse("Dismiss", id)
+        # Le mot de passe n'a jamais été demandé.
+        pc.fail("test -e /tmp/asked")
+        run("lockdown --lift", user="root")
+        t.assertEqual(openings(), [])
+
     with subtest("un accès sensible dure 8 h au maximum, prolongations comprises"):
         run("open jeux --for 1h", "extend jeux --for 3h", "extend jeux --for 4h", user="root")
         refused("extend jeux --for 1s", "8 h au maximum", user="root")

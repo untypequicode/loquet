@@ -49,6 +49,9 @@ pub enum Request {
         group: String,
         scope: Scope,
     },
+    /// Coupe tous les groupes, jusqu'à [`Request::LiftLockdown`].
+    Lockdown,
+    LiftLockdown,
     /// Crée un lien à partir d'une config WireGuard.
     Import {
         link: String,
@@ -78,6 +81,11 @@ pub enum Response {
         #[serde(default)]
         sensitive: Vec<String>,
     },
+    /// Tout est coupé.
+    LockedDown {
+        /// Pourquoi la coupure ne tiendra pas après un redémarrage.
+        not_saved: Option<String>,
+    },
     /// Le mot de passe est nécessaire. Le client répond
     /// [`Request::ReadyForPassword`], puis reçoit la vraie réponse.
     PasswordNeeded {
@@ -94,6 +102,8 @@ pub enum Response {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Status {
+    /// La coupure d'urgence est en cours : aucun groupe n'est actif.
+    pub lockdown: bool,
     pub groups: Vec<Group>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<Conflict>,
@@ -365,6 +375,12 @@ pub enum Refusal {
     NotOpen,
     /// L'ouverture à prolonger dure jusqu'au redémarrage.
     NoEnd,
+    /// Rien ne s'ouvre pendant une coupure d'urgence.
+    Lockdown,
+    /// Il n'y a pas de coupure d'urgence à lever.
+    NoLockdown,
+    /// Le pare-feu n'a pas appliqué la coupure d'urgence.
+    LockdownFailed(String),
     UnknownService(String),
     /// Le service est déclaré dans NixOS.
     PermanentService(String),
