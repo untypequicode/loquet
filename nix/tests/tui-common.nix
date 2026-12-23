@@ -65,6 +65,7 @@ let
 in
 {
   inherit wireguard;
+  inherit (network) serverAddress;
 
   nodes = {
     inherit (network.nodes) server;

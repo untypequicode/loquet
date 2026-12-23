@@ -6,19 +6,19 @@ use std::{env, fs, path::PathBuf};
 use loquet::{
     check::Check,
     protocol::{
-        CatalogEntry, Change, Origin, Permission, Protocol, Reach, Refusal, RemovedMember, Request,
-        Response, Scope,
+        CatalogEntry, Change, LinkKind, Origin, Permission, Protocol, Reach, Refusal,
+        RemovedMember, Request, Response, Scope,
     },
 };
 use ratatui::crossterm::event::KeyCode;
 
 use super::{App, Modal, Page, Purpose, Row};
 use crate::{
-    check, describe_ranges, import, join, names,
+    check, describe_device_links, describe_ranges, import, join, names,
     tui::{
         board::scope_name,
         form::{Ask, Edit, Field, Form, Kind, Preview, Problem, Wanted, plain_fields},
-        text::fill,
+        text::{fill, foreign},
     },
 };
 
@@ -98,6 +98,11 @@ impl App {
                     };
                     let label = fill(texts.add_device, &[&member]);
                     items.push(Item::new(label, Action::Fill(kind)));
+                    if !self.board.shared.is_empty() {
+                        let label = fill(texts.attach_to, &[&member]);
+                        let kind = self.attachment(Some(member.clone()), "", 0);
+                        items.push(Item::new(label, Action::Fill(kind)));
+                    }
                     let label = fill(texts.add_permission_for, &[&member]);
                     let action = Action::Target {
                         group: group.clone(),
@@ -158,7 +163,13 @@ impl App {
                     let mut notes = Vec::new();
                     if self.board.links.is_empty() {
                         items.remove(1);
-                        notes.push(texts.no_link_yet.to_owned());
+                        // Tailscale peut suffire.
+                        if self
+                            .current()
+                            .is_some_and(|entry| entry.group.link.is_none())
+                        {
+                            notes.push(texts.no_link_yet.to_owned());
+                        }
                     }
                     Menu {
                         title,
@@ -193,6 +204,16 @@ impl App {
                     return;
                 };
                 menu
+            }
+            Some(Row::Shared(id)) => {
+                if self.board.own_members().is_empty() {
+                    self.info(texts.no_member_to_attach);
+                    return;
+                }
+                let at = self.board.shared.iter().position(|shared| shared.id == id);
+                let kind = self.attachment(None, "", at.unwrap_or(0));
+                self.act(Action::Fill(kind));
+                return;
             }
             Some(Row::Link(link)) => Menu {
                 title: link.clone(),
@@ -242,6 +263,10 @@ impl App {
                 })
             }
             (Some(Row::Link(link)), _) => Request::LinkRemove { link },
+            (Some(Row::Shared(_)), _) => {
+                self.info(self.texts().shared_no_access);
+                return;
+            }
         };
         self.confirm(request);
     }
@@ -359,10 +384,14 @@ impl App {
                     device: device.name.clone(),
                 };
                 let label = fill(texts.device_item, &[&device.name]);
-                Item::new(label, action).detail(join(&device.addresses))
+                Item::new(label, action).detail(describe_device_links(device, self.messages))
             }));
         }
         items.push(Item::new(texts.new_device, Action::Fill(kind)));
+        if !self.board.shared.is_empty() {
+            let kind = self.attachment(Some(member.clone()), "", 0);
+            items.push(Item::new(texts.attach, Action::Fill(kind)));
+        }
         if let Page::Group { name: group, .. } = self.page() {
             let label = fill(texts.remove_from_group, &[&group]);
             let change = Change::MemberRemove {
@@ -419,23 +448,50 @@ impl App {
         };
         let entry = self.current();
         let members = entry.into_iter().flat_map(|entry| &entry.group.members);
-        let addresses: Vec<_> = members
+        let mut devices = members
             .filter(|known| known.name == member)
-            .flat_map(|known| &known.devices)
-            .filter(|known| known.name == device)
-            .flat_map(|known| &known.addresses)
-            .collect();
-        // Retirer la seule adresse retirerait l'appareil : c'est le choix suivant.
-        if addresses.len() > 1 {
-            items.extend(addresses.into_iter().map(|address| {
-                let label = fill(texts.remove_one, &[&address.to_string()]);
-                Item::new(label, removal(vec![*address]))
-            }));
+            .flat_map(|known| &known.devices);
+        let mut notes = Vec::new();
+        if let Some(known) = devices.find(|known| known.name == device) {
+            notes.push(describe_device_links(known, self.messages));
+            let has_tailscale = known.tailscale.is_some();
+            if !has_tailscale && !self.board.shared.is_empty() {
+                let kind = self.attachment(Some(member.clone()), &device, 0);
+                items.push(Item::new(texts.attach, Action::Fill(kind)));
+            }
+            if has_tailscale && !known.addresses.is_empty() {
+                let link = match known.preferred.unwrap_or_default() {
+                    LinkKind::Wireguard => LinkKind::Tailscale,
+                    LinkKind::Tailscale => LinkKind::Wireguard,
+                };
+                let change = Change::DevicePrefer {
+                    member: member.clone(),
+                    device: device.clone(),
+                    link,
+                };
+                let label = fill(texts.prefer, &[&link.to_string()]);
+                items.push(Item::new(label, Action::Do(change)));
+            }
+            // Retirer le seul lien retirerait l'appareil : c'est le dernier choix.
+            if known.addresses.len() > 1 || has_tailscale {
+                items.extend(known.addresses.iter().map(|address| {
+                    let label = fill(texts.remove_one, &[&address.to_string()]);
+                    Item::new(label, removal(vec![*address]))
+                }));
+            }
+            if has_tailscale {
+                let detach = Change::DeviceDetach {
+                    member: member.clone(),
+                    device: device.clone(),
+                };
+                let action = Action::Confirm(Request::Change(detach));
+                items.push(Item::new(texts.detach, action));
+            }
         }
         items.push(Item::new(texts.remove_device, removal(Vec::new())));
         Menu {
             title: format!("{member} · {device}"),
-            notes: Vec::new(),
+            notes,
             items,
             at: 0,
         }
@@ -575,6 +631,15 @@ impl App {
 
     // ---- Les fenêtres à remplir
 
+    fn attachment(&self, member: Option<String>, device: &str, at: usize) -> Kind {
+        Kind::DeviceAttach {
+            shared: self.board.shared.clone(),
+            at,
+            member,
+            device: device.to_owned(),
+        }
+    }
+
     fn form(&self, kind: Kind) -> Form {
         let texts = self.texts();
         let title = match &kind {
@@ -585,6 +650,7 @@ impl App {
             Kind::GroupLink { group } => fill(texts.link_title, &[group]),
             Kind::MemberAdd { group } => fill(texts.add_member, &[group]),
             Kind::DeviceAdd { member } => fill(texts.add_device, &[member]),
+            Kind::DeviceAttach { .. } => texts.attach.to_owned(),
             Kind::AddressAdd { device, .. } => fill(texts.address_title, &[device]),
             Kind::Permission { group, target, .. } => {
                 let target = match target {
@@ -648,10 +714,31 @@ impl App {
                     fields.push(Field::text(texts.except, texts.except_hint, "").optional());
                 }
             }
+            Kind::DeviceAttach {
+                shared,
+                at,
+                member,
+                device,
+            } => {
+                let members = self.board.own_members();
+                let known = members
+                    .iter()
+                    .position(|name| Some(name) == member.as_ref());
+                let names = shared.iter().map(|shared| foreign(&shared.name));
+                fields = vec![
+                    Field::choice(texts.member, members, known.unwrap_or(0)),
+                    Field::choice(texts.shared_device, names.collect(), *at),
+                    Field::text(texts.device, texts.device_hint, device),
+                ];
+                notes.push(texts.attach_note.to_owned());
+            }
             Kind::Import => notes.push(texts.import_note.to_owned()),
             _ => {}
         }
-        let first_text = match kind {
+        let first = match &kind {
+            Kind::DeviceAttach { member: None, .. } => 0,
+            Kind::DeviceAttach { shared, .. } if shared.len() > 1 => 1,
+            Kind::DeviceAttach { .. } => 2,
             Kind::Permission {
                 target: Wanted::Ports(_),
                 ..
@@ -660,7 +747,7 @@ impl App {
         };
         let mut form = Form::new(kind, title, fields);
         form.notes = notes;
-        form.at = first_text;
+        form.at = first;
         form
     }
 
@@ -840,6 +927,7 @@ impl App {
                     Change::DeviceRemove {
                         device, addresses, ..
                     } => fill(texts.ask_remove_address, &[&join(addresses), device]),
+                    Change::DeviceDetach { device, .. } => fill(texts.ask_detach, &[device]),
                     Change::PermissionRemove(permission) => {
                         let what = self.permission_name(permission);
                         fill(texts.ask_remove_permission, &[&what, &permission.group])
@@ -977,6 +1065,7 @@ impl App {
     /// Comme en ligne de commande, sauf quand la solution est une touche.
     pub(super) fn explain(&self, refusal: &Refusal) -> String {
         match refusal {
+            Refusal::UnknownShared(_) => self.texts().shared_gone.to_owned(),
             Refusal::NoLink(group) => fill(self.texts().choose_link_first, &[group]),
             _ => self.messages.refusal(refusal),
         }
@@ -1040,6 +1129,13 @@ impl App {
             Change::DeviceRename {
                 device, new_name, ..
             } => (fill(texts.renamed, &[device, new_name]), None),
+            Change::DeviceAttach { member, device, .. } => {
+                (fill(texts.attached, &[device, member]), None)
+            }
+            Change::DeviceDetach { device, .. } => (fill(texts.detached, &[device]), None),
+            Change::DevicePrefer { device, link, .. } => {
+                (fill(texts.preferred, &[device, &link.to_string()]), None)
+            }
             Change::MemberPrimary { member, device } => {
                 (fill(texts.primary_chosen, &[member, device]), None)
             }
