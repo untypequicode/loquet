@@ -56,6 +56,7 @@
           restricted-group = vmTest ./nix/tests/restricted-group.nix;
           services = vmTest ./nix/tests/services.nix;
           status = vmTest ./nix/tests/status.nix;
+          tui = vmTest ./nix/tests/tui.nix;
         }
       );
 

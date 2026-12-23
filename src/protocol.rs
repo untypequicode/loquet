@@ -16,8 +16,9 @@ use crate::wireguard::{Endpoint, Key, Mtu, WireguardConfig};
 /// Le même chemin que dans le module NixOS.
 pub const SOCKET_PATH: &str = "/run/loquet/loquetd.sock";
 
-/// `loquetd` le réécrit, vide, quand les ouvertures changent : `loquet notify` et
-/// systemd le surveillent. Le même chemin que dans le module NixOS.
+/// `loquetd` le réécrit, vide, quand les ouvertures, les groupes, les conflits ou Mes
+/// PC changent : l'interface, `loquet notify` et systemd le surveillent. Le même chemin
+/// que dans le module NixOS.
 pub const OPENINGS_CHANGED_PATH: &str = "/run/loquet/openings-changed";
 
 /// Au-delà, le message est refusé : `loquetd` tourne en root et ne doit pas
@@ -191,6 +192,52 @@ pub struct Group {
     /// Les services sensibles que ce PC expose quand le groupe est actif.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sensitive: Vec<String>,
+    /// Les autorisations qui donnent chacune un accès sensible.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sensitive_permissions: Vec<SensitivePermission>,
+}
+
+impl Group {
+    /// Chaque autorisation, telle qu'on peut l'ouvrir seule : d'abord celles du groupe,
+    /// puis celles de chaque membre.
+    pub fn permissions(&self) -> Vec<Scope> {
+        let mut scopes = Vec::new();
+        for (direction, access) in [
+            (Direction::Incoming, &self.incoming),
+            (Direction::Outgoing, &self.outgoing),
+        ] {
+            match access {
+                Access::All => scopes.push((None, direction, Target::All)),
+                Access::Only(ports) => {
+                    scopes.extend(ports.targets().map(|target| (None, direction, target)));
+                }
+            }
+        }
+        for member in &self.members {
+            for (direction, ports) in [
+                (Direction::Incoming, &member.incoming),
+                (Direction::Outgoing, &member.outgoing),
+            ] {
+                let targets = ports.targets();
+                scopes.extend(targets.map(|target| (Some(member.name.clone()), direction, target)));
+            }
+        }
+        scopes
+            .into_iter()
+            .map(|(member, direction, target)| Scope {
+                member,
+                permission: Some(Reach { direction, target }),
+            })
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SensitivePermission {
+    #[serde(flatten)]
+    pub scope: Scope,
+    /// Les services sensibles qu'elle laisse joindre.
+    pub services: Vec<String>,
 }
 
 /// Un nom donné à des ports, commun à tous les groupes.
@@ -393,6 +440,8 @@ pub enum Refusal {
     InvalidName(String),
     /// Le mot de passe n'a pas été donné.
     NotAuthorized,
+    /// Personne n'a pu demander le mot de passe : ni bureau, ni terminal.
+    NoAgent,
     /// Le groupe visé a disparu pendant l'attente du mot de passe.
     GroupReplaced(String),
     /// Trop de demandes attendent un mot de passe.
@@ -454,6 +503,17 @@ pub struct Ports {
     pub udp: Vec<PortRange>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub services: Vec<Service>,
+}
+
+impl Ports {
+    fn targets(&self) -> impl Iterator<Item = Target> {
+        let tcp = self.tcp.iter().map(|range| (Protocol::Tcp, range));
+        let udp = self.udp.iter().map(|range| (Protocol::Udp, range));
+        let services = self.services.iter();
+        tcp.chain(udp)
+            .map(|(protocol, range)| Target::Ports(protocol, range.clone()))
+            .chain(services.map(|service| Target::Service(service.name.clone())))
+    }
 }
 
 impl fmt::Display for Protocol {

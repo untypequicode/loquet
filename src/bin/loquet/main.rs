@@ -7,9 +7,10 @@ mod import;
 mod messages;
 mod notify;
 mod own_devices;
+mod tui;
 
 use std::{
-    io::{self, Write},
+    io::{self, IsTerminal, Write},
     os::unix::net::UnixStream,
     process::ExitCode,
     time::Duration,
@@ -21,7 +22,7 @@ use loquet::protocol::{
 };
 
 use agent::Agent;
-use args::Command;
+use args::{Command, UsageError};
 use messages::Messages;
 
 const USAGE_ERROR: u8 = 2;
@@ -78,6 +79,11 @@ fn main() -> ExitCode {
         Ok(Command::Close { group, scope }) => apply(Request::Close { group, scope }, messages),
         Ok(Command::Lockdown { lift: false }) => apply(Request::Lockdown, messages),
         Ok(Command::Lockdown { lift: true }) => apply(Request::LiftLockdown, messages),
+        Err(UsageError::MissingCommand)
+            if io::stdin().is_terminal() && io::stdout().is_terminal() =>
+        {
+            tui::run(messages).map(|()| String::new())
+        }
         Err(error) => {
             if let Some(explanation) = messages.usage_error(&error) {
                 eprintln!("{explanation}\n");
@@ -172,14 +178,31 @@ fn export_nix(group: String, messages: &Messages) -> Result<String, String> {
 
 /// La réponse de `loquetd`, ou pourquoi il n'y en a pas.
 fn ask(request: &Request, messages: &Messages) -> Result<Response, String> {
-    exchange(request, messages).map_err(|error| match error.kind() {
+    let ask_here = |sensitive: &[String], _: &UnixStream| {
+        // Avant la question : c'est elle que l'alerte explique.
+        if !sensitive.is_empty() {
+            let names = sensitive.join(", ");
+            eprintln!("{}", messages.password_for_sensitive.replace("{}", &names));
+        }
+        Agent::start()
+    };
+    exchange(request, ask_here).map_err(|error| describe_error(&error, messages))
+}
+
+fn describe_error(error: &io::Error, messages: &Messages) -> String {
+    match error.kind() {
         io::ErrorKind::InvalidData => messages.version_mismatch.to_owned(),
         io::ErrorKind::PermissionDenied => messages.not_allowed.to_owned(),
         _ => format!("{} ({error})", messages.service_unavailable),
-    })
+    }
 }
 
-fn exchange(request: &Request, messages: &Messages) -> io::Result<Response> {
+/// `prepare` reçoit les services sensibles, juste avant que polkit ne demande le mot de
+/// passe. Ce qu'il rend est gardé jusqu'à la réponse.
+fn exchange<T>(
+    request: &Request,
+    prepare: impl FnOnce(&[String], &UnixStream) -> T,
+) -> io::Result<Response> {
     let stream = UnixStream::connect(SOCKET_PATH)?;
     let mut service = Connection::new(stream, SERVICE_TIMEOUT);
     service.send(request)?;
@@ -187,12 +210,7 @@ fn exchange(request: &Request, messages: &Messages) -> io::Result<Response> {
     let Response::PasswordNeeded { sensitive } = response else {
         return Ok(response);
     };
-    // Avant la question : c'est elle que l'alerte explique.
-    if !sensitive.is_empty() {
-        let names = sensitive.join(", ");
-        eprintln!("{}", messages.password_for_sensitive.replace("{}", &names));
-    }
-    let _agent = Agent::start();
+    let _prepared = prepare(&sensitive, service.stream());
     service.restart_timeout(PASSWORD_TIMEOUT);
     service.send(&Request::ReadyForPassword)?;
     service.receive()

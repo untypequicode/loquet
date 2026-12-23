@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     filter::{self, RUNTIME_DIR},
-    published, store,
+    published, signal_change, store,
     tailscale::{self, Changes},
 };
 
@@ -121,6 +121,7 @@ pub fn follow() -> Result<(), Box<dyn Error>> {
         if known.is_some() && known != applied {
             known.iter().try_for_each(OwnDevices::apply)?;
             applied = known;
+            signal_change();
         }
         changes.wait()?;
     }
