@@ -138,19 +138,6 @@ in
           drop
         }
 
-        # Tout ce qui vient d'un groupe passe par ici, et rien d'autre : la coupure
-        # d'urgence vide ces chaînes.
-        #
-        # Le fichier les remplit quand il est sûr qu'aucune coupure n'est en cours
-        # (loquet-lockdown.service, puis loquetd). S'il manque, tout est coupé.
-        chain groups_in {
-        }
-        chain groups_out {
-        }
-        chain groups_forward {
-        }
-        include "/run/loquetd/groups.nf[t]"
-
         chain through_link {
           jump groups_forward
           drop
@@ -167,6 +154,19 @@ in
         chain accept_own_device {
           ct label set ${throughLink} accept
         }
+
+        # Tout ce qui vient d'un groupe passe par ici, et rien d'autre : la coupure
+        # d'urgence vide ces chaînes. Celles de Mes PC sont à part, et jamais coupées.
+        #
+        # Le fichier les remplit quand il est sûr qu'aucune coupure n'est en cours
+        # (loquet-lockdown.service, puis loquetd). S'il manque, tout est coupé.
+        chain groups_in {
+        }
+        chain groups_out {
+        }
+        chain groups_forward {
+        }
+        include "/run/loquetd/groups.nf[t]"
 
         # Le noyau suit aussi une connexion prise en cours de route. Sans cette
         # règle, une connexion entrante coupée puis oubliée reviendrait comme une
