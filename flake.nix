@@ -61,6 +61,7 @@
           status = vmTest ./nix/tests/status.nix;
           tui = vmTest ./nix/tests/tui.nix;
           tui-manage = vmTest ./nix/tests/tui-manage.nix;
+          tui-tailscale = vmTest ./nix/tests/tui-tailscale.nix;
         }
       );
 

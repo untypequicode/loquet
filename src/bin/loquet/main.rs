@@ -422,6 +422,14 @@ fn describe_member(member: &Member, messages: &Messages) -> Vec<String> {
 
 /// `portable (10.90.0.4 ; Tailscale 100.64.0.2)`
 fn describe_device(device: &Device, messages: &Messages) -> String {
+    format!(
+        "{} ({})",
+        device.name,
+        describe_device_links(device, messages)
+    )
+}
+
+fn describe_device_links(device: &Device, messages: &Messages) -> String {
     let mut links = Vec::new();
     if !device.addresses.is_empty() {
         links.push(join(&device.addresses));
@@ -433,7 +441,7 @@ fn describe_device(device: &Device, messages: &Messages) -> String {
             format!("Tailscale {}", join(&tailscale.addresses))
         }
     }));
-    format!("{} ({})", device.name, links.join(" ; "))
+    links.join(" ; ")
 }
 
 fn describe_access(access: &Access, messages: &Messages) -> Vec<String> {

@@ -259,6 +259,30 @@ pub struct Texts {
     pub service_removed: &'static str,
     pub marked: &'static str,
     pub unmarked: &'static str,
+
+    // Appareils partagés par Tailscale. `{}` : l'appareil, puis le membre ou le lien.
+    pub shared: &'static str,
+    pub shared_note: &'static str,
+    pub shared_no_access: &'static str,
+    pub no_member_to_attach: &'static str,
+    pub shared_gone: &'static str,
+    pub by_tailscale: &'static str,
+    pub missing_device: &'static str,
+    pub attach_to: &'static str,
+    pub attach: &'static str,
+    pub attach_note: &'static str,
+    pub shared_device: &'static str,
+    pub device: &'static str,
+    pub device_hint: &'static str,
+    pub account: &'static str,
+    pub unknown_account: &'static str,
+    pub shared_addresses: &'static str,
+    pub detach: &'static str,
+    pub prefer: &'static str,
+    pub ask_detach: &'static str,
+    pub attached: &'static str,
+    pub detached: &'static str,
+    pub preferred: &'static str,
 }
 
 pub const FRENCH: Texts = Texts {
@@ -466,7 +490,7 @@ Seuls les groupes permanents seront rouverts. Échap pour annuler.",
     original_title: "Le fichier d'origine",
     keep_original: "Le garder",
     delete_original: "Le supprimer",
-    reminder_title: "À faire sur le serveur WireGuard",
+    reminder_title: "À faire en dehors de Loquet",
     group_added: "Groupe « {} » créé, éteint.",
     group_removed: "Groupe « {} » supprimé.",
     renamed: "« {} » s'appelle maintenant « {} ».",
@@ -484,6 +508,28 @@ Seuls les groupes permanents seront rouverts. Échap pour annuler.",
     service_removed: "Service « {} » supprimé.",
     marked: "« {} » est maintenant un accès sensible.",
     unmarked: "« {} » n'est plus un accès sensible.",
+    shared: "PARTAGÉS",
+    shared_note: "par Tailscale, encore à aucun membre : aucun accès",
+    shared_no_access: "Cet appareil n'est à aucun membre : il n'a aucun accès. « m » pour l'associer.",
+    no_member_to_attach: "Crée d'abord un groupe et un membre, avec « a », pour lui associer cet appareil.",
+    shared_gone: "Cet appareil n'est plus partagé avec toi par Tailscale.",
+    by_tailscale: "{} (Tailscale)",
+    missing_device: "L'appareil « {} » de « {} » est absent de Tailscale : il est bloqué par ce lien.",
+    attach_to: "Associer un appareil Tailscale à « {} »",
+    attach: "Associer un appareil Tailscale",
+    attach_note: "Il aura les autorisations de ce membre. S'il a déjà cet appareil par WireGuard, donne le même nom.",
+    shared_device: "Partagé",
+    device: "Appareil",
+    device_hint: "portable",
+    account: "Compte Tailscale : {}",
+    unknown_account: "inconnu",
+    shared_addresses: "Adresses : {}",
+    detach: "Retirer son lien Tailscale",
+    prefer: "Faire mener son nom par {}",
+    ask_detach: "Retirer le lien Tailscale de « {} » ? Ses échanges par Tailscale sont coupés tout de suite. Sans autre adresse, l'appareil est oublié.",
+    attached: "Appareil « {} » de « {} » associé par Tailscale.",
+    detached: "« {} » n'a plus de lien Tailscale.",
+    preferred: "Le nom de « {} » mène maintenant à son adresse {}.",
 };
 
 pub const ENGLISH: Texts = Texts {
@@ -691,7 +737,7 @@ the permanent groups will open again. Esc to cancel.",
     original_title: "The original file",
     keep_original: "Keep it",
     delete_original: "Delete it",
-    reminder_title: "To do on the WireGuard server",
+    reminder_title: "To do outside Loquet",
     group_added: "Group \"{}\" created, turned off.",
     group_removed: "Group \"{}\" removed.",
     renamed: "\"{}\" is now called \"{}\".",
@@ -709,6 +755,28 @@ the permanent groups will open again. Esc to cancel.",
     service_removed: "Service \"{}\" removed.",
     marked: "\"{}\" is now a sensitive access.",
     unmarked: "\"{}\" is no longer a sensitive access.",
+    shared: "SHARED",
+    shared_note: "through Tailscale, no member yet: no access",
+    shared_no_access: "This device belongs to no member: it has no access. \"m\" to attach it.",
+    no_member_to_attach: "First create a group and a member, with \"a\", to attach this device to.",
+    shared_gone: "This device is no longer shared with you through Tailscale.",
+    by_tailscale: "{} (Tailscale)",
+    missing_device: "The device \"{}\" of \"{}\" is missing from Tailscale: it is blocked on this link.",
+    attach_to: "Attach a Tailscale device to \"{}\"",
+    attach: "Attach a Tailscale device",
+    attach_note: "It will have this member's permissions. If they already have this device through WireGuard, give the same name.",
+    shared_device: "Shared",
+    device: "Device",
+    device_hint: "laptop",
+    account: "Tailscale account: {}",
+    unknown_account: "unknown",
+    shared_addresses: "Addresses: {}",
+    detach: "Remove its Tailscale link",
+    prefer: "Make its name lead through {}",
+    ask_detach: "Remove the Tailscale link of \"{}\"? Its exchanges through Tailscale are cut right away. With no other address, the device is forgotten.",
+    attached: "Device \"{}\" of \"{}\" attached through Tailscale.",
+    detached: "\"{}\" no longer has a Tailscale link.",
+    preferred: "The name of \"{}\" now leads to its {} address.",
 };
 
 /// Remplace chaque `{}` par la valeur suivante, sans relire ce qu'elle contient.
@@ -721,4 +789,13 @@ pub fn fill(template: &str, values: &[&str]) -> String {
         text += part;
     }
     text
+}
+
+/// Un nom choisi par un inconnu : rien qui imite une séparation, un signe de l'interface
+/// ou un autre texte, ni des lettres qui s'écrivent de droite à gauche.
+pub fn foreign(name: &str) -> String {
+    let is_plain = |c: char| (c.is_alphanumeric() && c < '\u{590}') || "-_.@+".contains(c);
+    name.chars()
+        .map(|c| if is_plain(c) { c } else { '?' })
+        .collect()
 }
