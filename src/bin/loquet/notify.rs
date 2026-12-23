@@ -64,7 +64,7 @@ pub fn run(messages: &'static Messages) -> Result<(), String> {
     // À part : le mot de passe d'un accès sensible peut se faire attendre.
     let mut extensions: Vec<JoinHandle<()>> = Vec::new();
     loop {
-        watch.forget().map_err(|error| error.to_string())?;
+        watch.changes.forget().map_err(|error| error.to_string())?;
         let status = fetch_status(messages)?;
         let endings = endings(&status);
 
@@ -264,15 +264,11 @@ fn wake_up_in(seconds: Option<u64>) {
     }
 }
 
-/// De quoi attendre un changement des ouvertures, une réponse ou une échéance.
-struct Watch {
-    changes: OwnedFd,
-    /// Compte la veille, contrairement au délai de `poll`.
-    timer: OwnedFd,
-}
+/// Lisible quand `loquetd` signale un changement.
+pub struct Changes(pub OwnedFd);
 
-impl Watch {
-    fn new() -> io::Result<Self> {
+impl Changes {
+    pub fn watch() -> io::Result<Self> {
         let changes =
             inotify::init(inotify::CreateFlags::CLOEXEC | inotify::CreateFlags::NONBLOCK)?;
         inotify::add_watch(
@@ -280,24 +276,38 @@ impl Watch {
             Path::new(OPENINGS_CHANGED_PATH),
             inotify::WatchFlags::CLOSE_WRITE,
         )?;
-        let timer = timerfd_create(TimerfdClockId::Boottime, TimerfdFlags::CLOEXEC)?;
-        Ok(Self { changes, timer })
+        Ok(Self(changes))
     }
 
     /// Oublie les changements déjà signalés.
-    fn forget(&self) -> io::Result<()> {
+    pub fn forget(&self) -> io::Result<()> {
         let mut events = [0; 4096];
         loop {
-            match rustix::io::read(&self.changes, &mut events) {
+            match rustix::io::read(&self.0, &mut events) {
                 Ok(_) => {}
                 Err(Errno::AGAIN) => return Ok(()),
                 Err(error) => return Err(error.into()),
             }
         }
     }
+}
+
+/// De quoi attendre un changement des ouvertures, une réponse ou une échéance.
+struct Watch {
+    changes: Changes,
+    /// Compte la veille, contrairement au délai de `poll`.
+    timer: OwnedFd,
+}
+
+impl Watch {
+    fn new() -> io::Result<Self> {
+        let changes = Changes::watch()?;
+        let timer = timerfd_create(TimerfdClockId::Boottime, TimerfdFlags::CLOEXEC)?;
+        Ok(Self { changes, timer })
+    }
 
     fn has_changed(&self) -> io::Result<bool> {
-        let mut changes = [PollFd::new(&self.changes, PollFlags::IN)];
+        let mut changes = [PollFd::new(&self.changes.0, PollFlags::IN)];
         let now = Timespec::default();
         Ok(retry_on_intr(|| poll(&mut changes, Some(&now)))? > 0)
     }
@@ -321,7 +331,7 @@ impl Watch {
         let mut waited: Vec<PollFd> = popups
             .iter()
             .map(|(_, output)| *output)
-            .chain([self.changes.as_fd(), self.timer.as_fd()])
+            .chain([self.changes.0.as_fd(), self.timer.as_fd()])
             .map(|fd| PollFd::from_borrowed_fd(fd, PollFlags::IN))
             .collect();
         retry_on_intr(|| poll(&mut waited, None))?;
