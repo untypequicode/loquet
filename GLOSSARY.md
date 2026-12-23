@@ -40,7 +40,7 @@ _À éviter_ : connexion, tunnel, invitation
 Le **Lien** auquel mène le nom d'un **Appareil** qui en a plusieurs. Il ne change pas ses **Autorisations**.
 
 **Service** (`Service`):
-Un nom donné à un ou plusieurs ports, commun à tous les **Groupes**, comme « Minecraft ».
+Un nom donné à un ou plusieurs ports, commun à tous les **Groupes**, comme « Minecraft ». Loquet en fournit, NixOS et le propriétaire en ajoutent.
 _À éviter_ : application, port nommé
 
 **Autorisation** (`Permission`):
@@ -52,7 +52,7 @@ La période pendant laquelle un **Groupe limité**, un seul de ses **Membres** o
 _À éviter_ : session, activation
 
 **Accès sensible** (`Sensitive access`):
-Un accès qui permettrait de prendre le contrôle du PC ou de lire ses données, comme SSH, T3 Code ou une base de données.
+Un accès qui permettrait de prendre le contrôle du PC ou de lire ses données, comme SSH, T3 Code ou une base de données. Il est reconnu à ses ports, sous n'importe quel nom et même au milieu d'une plage. Ce que ce PC joint chez les autres n'en est jamais un.
 
 **Coupure d'urgence** (`Lockdown`):
 L'arrêt immédiat de tous les accès, sauf ceux de **Mes PC**. Elle dure jusqu'à ce que le propriétaire la lève, même après un redémarrage.
