@@ -10,7 +10,7 @@ Deux PC reliés directement n'ont pas de serveur au milieu : l'un écoute sur un
 
 **Coupure d'urgence** : elle coupe les membres d'un lien, mais pas le trafic chiffré d'un lien de Mes PC qui y passe. Seul le port du serveur WireGuard, à son adresse, reste alors joignable.
 
-**Marque des échanges** : seuls les échanges acceptés sur un lien y restent liés. Une connexion née sur le réseau local est bloquée quand un lien prend l'adresse de l'autre machine, et reprend quand il s'arrête.
+**Marque des échanges** : seuls les échanges acceptés sur un lien y restent liés. Une connexion née sur le réseau local est bloquée quand un lien prend l'adresse de l'autre machine, et reprend quand il s'arrête. Le trafic chiffré d'un lien de Mes PC n'est pas marqué : il peut continuer par un autre tunnel, comme celui qui envoie tout par la maison.
 
 ## Limites
 

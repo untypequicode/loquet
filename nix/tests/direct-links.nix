@@ -387,6 +387,26 @@ in
         come_home()
         connections_go_on()
 
+    with subtest("un autre tunnel, avec la même adresse, prend le relais du lien"):
+        go_out()
+        connections_go_on()
+        # Comme le fait `wg-quick` pour envoyer tout le trafic par la maison.
+        pc.succeed(
+            f"systemctl stop {HOME_UNIT}",
+            "ip link add tout type wireguard",
+            "wg set tout private-key /etc/wireguard.key"
+            " peer ${keys.server.public} endpoint ${outside}:51820 allowed-ips 0.0.0.0/0",
+            f"ip address add {PC_HOME_LINK}/32 dev tout",
+            "ip link set tout mtu 1360 up",
+            f"ip route add {AT_HOME} dev tout",
+        )
+        connections_go_on()
+        all_is_open()
+        pc.succeed("ip link delete tout", f"systemctl start {HOME_UNIT}")
+        connections_go_on()
+        come_home()
+        connections_go_on()
+
     with subtest("sans loquetd ni son état, mes PC restent ouverts"):
         # Le seul dossier qui l'emporte sur les unités de NixOS.
         override = "/run/systemd/system.control/loquetd.service.d"
