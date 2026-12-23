@@ -13,7 +13,9 @@ let
   cfg = config.services.loquet;
 
   toSet = elements: "{ ${lib.concatStringsSep ", " elements} }";
-  linkSet = toSet (map (name: ''"${name}"'') (builtins.attrNames cfg.links));
+  inherit (config.services) tailscale;
+  interfaces = builtins.attrNames cfg.links ++ lib.optional tailscale.enable tailscale.interfaceName;
+  linkSet = toSet (map (name: ''"${name}"'') interfaces);
 
   # Les règles des groupes permanents, écrites par le même programme que celles des
   # ouvertures : les deux ne peuvent pas se contredire.
@@ -22,7 +24,7 @@ let
   '';
 in
 {
-  config = lib.mkIf (cfg.enable && cfg.links != { }) {
+  config = lib.mkIf (cfg.enable && interfaces != [ ]) {
     networking.nftables.enable = true;
 
     # Une acceptation dans une table n'empêche pas une autre de bloquer : le
@@ -45,11 +47,14 @@ in
 
         chain input {
           type filter hook input priority filter; policy accept;
+          # Avant tout le reste : une coupure d'urgence laisse passer Mes PC.
+          ${lib.optionalString tailscale.enable ''iifname "${tailscale.interfaceName}" jump tailscale_in''}
           iifname @links goto from_link
         }
 
         chain output {
           type filter hook output priority filter; policy accept;
+          ${lib.optionalString tailscale.enable ''oifname "${tailscale.interfaceName}" jump tailscale_out''}
           oifname @links goto to_link
         }
 

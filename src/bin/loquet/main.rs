@@ -3,6 +3,7 @@
 mod agent;
 mod args;
 mod messages;
+mod own_devices;
 
 use std::{
     io::{self, Write},
@@ -12,8 +13,8 @@ use std::{
 };
 
 use loquet::protocol::{
-    Access, Change, Connection, Direction, Group, Member, Opening, Ports, Reach, Request, Response,
-    SOCKET_PATH, Status, Target,
+    Access, Change, Connection, Device, Direction, Group, Member, Opening, Ports, Reach, Request,
+    Response, SOCKET_PATH, Status, Target,
 };
 
 use agent::Agent;
@@ -123,15 +124,16 @@ fn exchange(request: &Request, timeout: Duration) -> io::Result<Response> {
 }
 
 fn describe(status: &Status, messages: &Messages) -> String {
-    if status.groups.is_empty() {
-        return messages.no_groups.to_owned();
-    }
-    let groups: Vec<String> = status
-        .groups
-        .iter()
-        .map(|group| describe_group(group, messages))
+    let own_devices = status.own_devices.iter();
+    let mut parts: Vec<String> = own_devices
+        .map(|devices| own_devices::describe(devices, messages))
         .collect();
-    groups.join("\n\n")
+    if status.groups.is_empty() {
+        parts.push(messages.no_groups.to_owned());
+    }
+    let groups = status.groups.iter();
+    parts.extend(groups.map(|group| describe_group(group, messages)));
+    parts.join("\n\n")
 }
 
 fn describe_group(group: &Group, messages: &Messages) -> String {
@@ -237,11 +239,7 @@ fn describe_end(opening: &Opening, messages: &Messages) -> String {
 }
 
 fn describe_member(member: &Member, messages: &Messages) -> Vec<String> {
-    let devices: Vec<String> = member
-        .devices
-        .iter()
-        .map(|device| format!("{} ({})", device.name, join(&device.addresses)))
-        .collect();
+    let devices: Vec<String> = member.devices.iter().map(describe_device).collect();
     let devices = if devices.is_empty() {
         messages.no_devices.to_owned()
     } else {
@@ -258,6 +256,10 @@ fn describe_member(member: &Member, messages: &Messages) -> Vec<String> {
         }
     }
     lines
+}
+
+fn describe_device(device: &Device) -> String {
+    format!("{} ({})", device.name, join(&device.addresses))
 }
 
 fn describe_access(access: &Access, messages: &Messages) -> Vec<String> {

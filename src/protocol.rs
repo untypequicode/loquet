@@ -57,6 +57,9 @@ pub enum Response {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Status {
+    /// Mes PC, d'après la dernière liste connue. Absent si ce PC n'a pas Tailscale.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_devices: Option<Vec<Device>>,
     pub groups: Vec<Group>,
 }
 

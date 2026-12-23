@@ -10,6 +10,7 @@ use crate::args::UsageError;
 pub struct Messages {
     pub usage: &'static str,
     pub no_groups: &'static str,
+    pub own_devices: &'static str,
     pub permanent: &'static str,
     pub members: &'static str,
     pub incoming: &'static str,
@@ -90,6 +91,7 @@ in : ce que les membres peuvent joindre sur ce PC. out : ce que ce PC peut joind
 chez eux. Tout est permis en sortie jusqu'au premier port « out » du groupe, et
 « permission add <groupe> out all » rétablit cela.",
     no_groups: "Aucun groupe.",
+    own_devices: "Mes PC (toujours ouvert)",
     permanent: "permanent",
     members: "Membres",
     incoming: "Entrant",
@@ -176,6 +178,7 @@ in: what members can reach on this PC. out: what this PC can reach on their devi
 Everything is allowed out until the group gets its first \"out\" port, and
 \"permission add <group> out all\" restores that.",
     no_groups: "No groups.",
+    own_devices: "Own devices (always open)",
     permanent: "permanent",
     members: "Members",
     incoming: "Incoming",
