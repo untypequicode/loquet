@@ -13,7 +13,10 @@ use std::{
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
-use loquet::wireguard::{Endpoint, Key, LINK_PREFIX, Mtu, WireguardConfig};
+use loquet::{
+    protocol::ImportedLink,
+    wireguard::{Endpoint, Key, LINK_PREFIX, Mtu, WireguardConfig},
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -34,6 +37,21 @@ pub struct Imported {
     server_key: Key,
     endpoint: Endpoint,
     mtu: Option<Mtu>,
+    #[serde(default)]
+    has_preshared_key: bool,
+}
+
+impl Imported {
+    pub fn export(&self, name: &str) -> ImportedLink {
+        ImportedLink {
+            name: name.to_owned(),
+            addresses: self.addresses.clone(),
+            server_key: self.server_key.clone(),
+            endpoint: self.endpoint.clone(),
+            mtu: self.mtu,
+            has_preshared_key: self.has_preshared_key,
+        }
+    }
 }
 
 pub type ImportedLinks = BTreeMap<String, Imported>;
@@ -45,6 +63,7 @@ impl From<&WireguardConfig> for Imported {
             server_key: config.server_key.clone(),
             endpoint: config.endpoint.clone(),
             mtu: config.mtu,
+            has_preshared_key: config.preshared_key.is_some(),
         }
     }
 }
