@@ -103,7 +103,7 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
         Ok(Request::Change(change @ Change::MemberAdd { .. })) => {
             return add_member(service, client, change);
         }
-        Ok(Request::Change(change)) => service.change(&change),
+        Ok(Request::Change(change)) => service.change(&change, None),
         Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
         Err(error) => return Err(error),
     };
@@ -111,8 +111,17 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
 }
 
 fn add_member(service: &Arc<Service>, mut client: Connection, change: Change) -> io::Result<()> {
+    let Change::MemberAdd { group, .. } = &change else {
+        unreachable!("only called for a new member")
+    };
+    let group = group.clone();
     // Inutile de demander le mot de passe pour un changement impossible.
-    if let Err(refusal) = service.store().clone().apply(&change, &service.permanent) {
+    let (possible, group_id) = {
+        let store = service.store();
+        let possible = store.clone().apply(&change, &service.permanent);
+        (possible, store.group_id(&group))
+    };
+    if let Err(refusal) = possible {
         return client.send(&Response::Refused(refusal));
     }
     if service.pending_passwords.load(Ordering::SeqCst) >= MAX_PENDING_PASSWORDS {
@@ -123,8 +132,10 @@ fn add_member(service: &Arc<Service>, mut client: Connection, change: Change) ->
     service.pending_passwords.fetch_add(1, Ordering::SeqCst);
     let service = Arc::clone(service);
     thread::spawn(move || {
-        let response = match caller.may_add_member() {
-            Ok(true) => service.change(&change),
+        let response = match caller.may_add_member(client.stream()) {
+            // Le mot de passe valait pour le groupe d'alors, pas pour un autre
+            // créé depuis sous le même nom.
+            Ok(true) => service.change(&change, group_id.map(|id| (group.as_str(), id))),
             Ok(false) => Response::Refused(Refusal::NotAuthorized),
             Err(error) => {
                 eprintln!("pkcheck: {error}");
@@ -152,8 +163,15 @@ impl Service {
     }
 
     /// Tout ou rien : la mémoire ne change que si le disque a changé.
-    fn change(&self, change: &Change) -> Response {
+    ///
+    /// `expected` : le nom et le numéro d'un groupe qui doit être encore le même.
+    fn change(&self, change: &Change, expected: Option<(&str, u64)>) -> Response {
         let mut store = self.store();
+        if let Some((name, id)) = expected
+            && store.group_id(name) != Some(id)
+        {
+            return Response::Refused(Refusal::GroupReplaced(name.to_owned()));
+        }
         let mut changed = store.clone();
         let removed = match changed.apply(change, &self.permanent) {
             Ok(removed) => removed,
