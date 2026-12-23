@@ -215,7 +215,7 @@ in
         t.assertIn("  Outgoing\n    everything\n", pc.succeed(loquet("status", lang="en_US")))
         t.assertEqual(
             json.loads(pc.succeed(loquet("status --json"))),
-            {"groups": [{
+            {"lockdown": False, "groups": [{
                 "name": "friends",
                 "permanent": True,
                 "active": True,

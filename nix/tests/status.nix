@@ -54,7 +54,7 @@ in
 
     with subtest("status --json donne le même JSON dans toutes les langues"):
         for env in ["LANG=fr_FR.UTF-8", "LANG=en_US.UTF-8"]:
-            t.assertEqual(json.loads(pc.succeed(loquet("status --json", env=env))), {"groups": []})
+            t.assertEqual(json.loads(pc.succeed(loquet("status --json", env=env))), {"lockdown": False, "groups": []})
 
     with subtest("une commande inconnue est expliquée et rend 2"):
         status, output = pc.execute(loquet("ouvrir"))
