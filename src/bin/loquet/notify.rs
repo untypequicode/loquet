@@ -8,6 +8,7 @@ use std::{
     os::fd::{AsFd, BorrowedFd, OwnedFd},
     path::Path,
     process::{Child, Command, Stdio},
+    thread::{self, JoinHandle},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -57,9 +58,11 @@ enum Popup {
     Closed,
 }
 
-pub fn run(messages: &Messages) -> Result<(), String> {
+pub fn run(messages: &'static Messages) -> Result<(), String> {
     let watch = Watch::new().map_err(|error| format!("{OPENINGS_CHANGED_PATH}: {error}"))?;
     let mut notices: Vec<Notice> = Vec::new();
+    // À part : le mot de passe d'un accès sensible peut se faire attendre.
+    let mut extensions: Vec<JoinHandle<()>> = Vec::new();
     loop {
         watch.forget().map_err(|error| error.to_string())?;
         let status = fetch_status(messages)?;
@@ -91,6 +94,12 @@ pub fn run(messages: &Messages) -> Result<(), String> {
             .min();
         let wait = next.filter(|next| !notices.is_empty() || *next <= SHORT_WAIT);
         let Some(wait) = wait else {
+            if !extensions.is_empty() {
+                for extension in extensions.drain(..) {
+                    let _ = extension.join();
+                }
+                continue;
+            }
             wake_up_in(next);
             // systemd ne voit pas les changements faits pendant qu'on tourne.
             if watch.has_changed().map_err(|error| error.to_string())? {
@@ -103,13 +112,19 @@ pub fn run(messages: &Messages) -> Result<(), String> {
         let clicked = watch
             .wait(if retries { wait.min(RETRY) } else { wait }, &mut notices)
             .map_err(|error| error.to_string())?;
-        for request in clicked {
-            if let Err(explanation) = apply(request, messages) {
-                let shown = notify_send(messages.not_extended, &explanation).status();
-                if let Err(error) = shown {
-                    eprintln!("notify-send: {error}");
-                }
-            }
+        extensions.extend(
+            clicked
+                .into_iter()
+                .map(|request| thread::spawn(move || extend(request, messages))),
+        );
+    }
+}
+
+fn extend(request: Request, messages: &Messages) {
+    if let Err(explanation) = apply(request, messages) {
+        let shown = notify_send(messages.not_extended, &explanation).status();
+        if let Err(error) = shown {
+            eprintln!("notify-send: {error}");
         }
     }
 }

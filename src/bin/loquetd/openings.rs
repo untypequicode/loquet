@@ -3,11 +3,20 @@
 
 use std::{collections::BTreeSet, time::Duration};
 
-use loquet::protocol::{Group, Lasting, MAX_SECONDS, Opening, Refusal, Scope};
+use loquet::protocol::{
+    Group, Lasting, MAX_SECONDS, Opening, Ports, Reach, Refusal, Scope, Target,
+};
 use rustix::time::{ClockId, clock_gettime};
 use serde::{Deserialize, Serialize};
 
-use crate::access::{Grant, check_scope, contains, grants, overlap};
+use crate::{
+    access::{Extent, Grant, check_scope, grants, incoming_ports},
+    ports::{common, is_empty},
+    services::Catalog,
+};
+
+/// Au-delà, un accès sensible est refusé.
+pub const MAX_SENSITIVE: Duration = Duration::from_secs(8 * 60 * 60);
 
 const DEFAULT_DURATION: Duration = Duration::from_secs(2 * 60 * 60);
 
@@ -29,6 +38,10 @@ struct Current {
     scope: Scope,
     /// L'échéance, sur l'horloge de [`now`]. Absente jusqu'au redémarrage.
     until: Option<Duration>,
+    /// Le début, que les prolongations ne changent pas. Sans lui, le démarrage : un
+    /// accès sensible en dure d'autant moins.
+    #[serde(default)]
+    since: Duration,
     /// Voir [`Opening::seconds_given`].
     #[serde(default)]
     given: Option<Duration>,
@@ -76,6 +89,7 @@ impl Openings {
             group: group.name.clone(),
             scope,
             until,
+            since: now,
             given: until.map(|until| until - now),
         });
         Ok(())
@@ -115,8 +129,38 @@ impl Openings {
         Ok(())
     }
 
+    pub fn id(&self, group: &str, scope: &Scope) -> Option<u64> {
+        self.get(group, scope).map(|current| current.id)
+    }
+
+    /// Vrai si l'ouverture dure plus, depuis son début, que ne le peut un accès sensible.
+    pub fn is_too_long_for_sensitive(&self, group: &str, scope: &Scope) -> bool {
+        self.get(group, scope).is_some_and(|current| {
+            current
+                .until
+                .is_none_or(|until| until > current.since + MAX_SENSITIVE)
+        })
+    }
+
+    fn get(&self, group: &str, scope: &Scope) -> Option<&Current> {
+        self.current
+            .iter()
+            .find(|current| current.group == group && current.scope == *scope)
+    }
+
     /// Fermer ce qui l'est déjà réussit.
-    pub fn close(&mut self, group: &Group, scope: &Scope) -> Result<(), Refusal> {
+    pub fn close(
+        &mut self,
+        group: &Group,
+        scope: &Scope,
+        catalog: &Catalog,
+    ) -> Result<(), Refusal> {
+        if let Some(Reach { target, .. }) = &scope.permission
+            && let Target::Service(name) = target
+            && catalog.get(name).is_none()
+        {
+            return Err(Refusal::UnknownService(name.clone()));
+        }
         check_scope(
             group,
             &Scope {
@@ -130,10 +174,12 @@ impl Openings {
             }
             self.closed.insert(group.name.clone());
         }
-        self.current
-            .retain(|current| current.group != group.name || !contains(scope, &current.scope));
+        let closed = Extent::new(scope, catalog);
+        self.current.retain(|current| {
+            current.group != group.name || !closed.contains(&Extent::new(&current.scope, catalog))
+        });
         let mut left = self.for_group(group);
-        if left.any(|current| overlap(scope, &current.scope)) {
+        if left.any(|current| closed.overlaps(&Extent::new(&current.scope, catalog))) {
             return Err(Refusal::WiderOpening);
         }
         Ok(())
@@ -166,6 +212,23 @@ impl Openings {
         });
     }
 
+    /// Un accès devenu sensible après son ouverture, par exemple parce que son service
+    /// vient d'être marqué, ne garde pas une durée qu'on lui refuserait maintenant.
+    pub fn shorten_sensitive(&mut self, groups: &[Group], sensitive: &Ports, now: Duration) {
+        let latest = now + MAX_SENSITIVE;
+        for current in &mut self.current {
+            if current.until.is_none_or(|until| until > latest)
+                && find(groups, &current.group).is_some_and(|group| {
+                    !group.permanent
+                        && !is_empty(&common(&incoming_ports(group, &current.scope), sensitive))
+                })
+            {
+                current.until = Some(latest);
+                current.given = Some(MAX_SENSITIVE);
+            }
+        }
+    }
+
     /// Faux pour un groupe permanent qui n'a pas été fermé.
     pub fn is_restricted_now(&self, group: &Group) -> bool {
         !group.permanent || self.closed.contains(&group.name)
@@ -173,11 +236,19 @@ impl Openings {
 
     /// Ce que donnent les ouvertures en cours.
     pub fn grants(&self, groups: &[Group]) -> Vec<Grant> {
-        self.current
-            .iter()
-            .filter_map(|current| Some((find(groups, &current.group)?, current)))
-            .flat_map(|(group, current)| grants(group, &current.scope, current.until))
+        self.each(groups)
+            .flat_map(|(group, scope, until)| grants(group, scope, until))
             .collect()
+    }
+
+    /// Chaque ouverture : son groupe, sa partie et son échéance.
+    pub fn each<'a>(
+        &'a self,
+        groups: &'a [Group],
+    ) -> impl Iterator<Item = (&'a Group, &'a Scope, Option<Duration>)> {
+        self.current.iter().filter_map(|current| {
+            Some((find(groups, &current.group)?, &current.scope, current.until))
+        })
     }
 
     /// Les ouvertures d'un groupe, au format de `status`.

@@ -75,6 +75,57 @@ let
     server.save()
     GLib.MainLoop().run()
   '';
+
+  # Un agent polkit graphique : il note ce qu'on lui demande, puis donne le mot de passe
+  # quand /tmp/password existe.
+  agent = ''
+    import os, subprocess
+
+    import dbus, dbus.mainloop.glib, dbus.service, gi
+    gi.require_version("Polkit", "1.0")
+    gi.require_version("PolkitAgent", "1.0")
+    from gi.repository import GLib, Polkit, PolkitAgent
+
+    class Agent(dbus.service.Object):
+        def answer(self):
+            if not os.path.exists("/tmp/password"):
+                return True
+            self.session.response("secret")
+            return False
+
+        @dbus.service.method(
+            "org.freedesktop.PolicyKit1.AuthenticationAgent",
+            "sssa{ss}sa(sa{sv})",
+            "",
+            async_callbacks=("done", "failed"),
+        )
+        def BeginAuthentication(
+            self, action, message, icon, details, cookie, identities, done, failed
+        ):
+            owner = Polkit.UnixUser.new_for_name("owner")
+            self.session = PolkitAgent.Session.new(owner, cookie)
+            self.session.connect("request", lambda *_: GLib.timeout_add(100, self.answer))
+            self.session.connect("completed", lambda *_: done())
+            self.session.initiate()
+            with open("/tmp/asked", "w") as file:
+                file.write(action)
+
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.SystemBus()
+    agent = Agent(bus, "/test/agent")
+    session = subprocess.check_output(
+        ["loginctl", "show-user", "owner", "--property=Display", "--value"], text=True
+    ).strip()
+    authority = bus.get_object("org.freedesktop.PolicyKit1", "/org/freedesktop/PolicyKit1/Authority")
+    authority.RegisterAuthenticationAgent(
+        ("unix-session", dbus.Dictionary({"session-id": session}, signature="sv")),
+        "fr_FR.UTF-8",
+        "/test/agent",
+        dbus_interface="org.freedesktop.PolicyKit1.Authority",
+    )
+    open("/tmp/agent", "w").close()
+    GLib.MainLoop().run()
+  '';
 in
 {
   name = "loquet-notification";
@@ -92,6 +143,13 @@ in
 
     pc =
       { pkgs, ... }:
+      let
+        python = pkgs.python3.withPackages (packages: [
+          packages.dbus-python
+          packages.pygobject3
+        ]);
+        script = name: text: "${python}/bin/python3 ${pkgs.writeText name text}";
+      in
       {
         imports = [
           network.nodes.pc
@@ -112,11 +170,23 @@ in
         };
 
         # Le compte est connecté, d'abord sans bureau.
-        users.users.owner.linger = true;
+        users.users.owner = {
+          linger = true;
+          password = "secret";
+          extraGroups = [ "wheel" ];
+        };
         systemd.user = {
           targets.desktop = {
             bindsTo = [ "graphical-session.target" ];
             before = [ "graphical-session.target" ];
+          };
+          services.agent = {
+            path = [ pkgs.systemd ];
+            environment.GI_TYPELIB_PATH = lib.makeSearchPath "lib/girepository-1.0" [
+              pkgs.polkit.out
+              pkgs.glib.out
+            ];
+            serviceConfig.ExecStart = script "agent.py" agent;
           };
           services.desktop = {
             # Prêt après la session, comme certains bureaux.
@@ -127,14 +197,7 @@ in
               Type = "dbus";
               ExecStartPre = "${pkgs.coreutils}/bin/sleep 8";
               BusName = "org.freedesktop.Notifications";
-              ExecStart =
-                let
-                  python = pkgs.python3.withPackages (packages: [
-                    packages.dbus-python
-                    packages.pygobject3
-                  ]);
-                in
-                "${python}/bin/python3 ${pkgs.writeText "desktop.py" desktop}";
+              ExecStart = script "desktop.py" desktop;
             };
           };
         };
@@ -156,8 +219,8 @@ in
             output = pc.succeed(loquet(args, user))
         return output
 
-    def refused(args, explanation, code=1):
-        status, output = pc.execute(loquet(args))
+    def refused(args, explanation, code=1, user="owner"):
+        status, output = pc.execute(loquet(args, user))
         t.assertEqual(status, code, output)
         t.assertIn(explanation, output)
 
@@ -378,9 +441,91 @@ in
         nothing_runs()
         t.assertEqual(len(history()), before + 1)
 
+    run("service add Flux tcp 3600", "service mark Flux")
+
+    with subtest("sans personne pour donner le mot de passe, un accès sensible n'est pas prolongé"):
+        run("open jeux in tcp 3600 --for 303s", user="root")
+        start_drip()
+        id, popup = wait_for_popup(15)
+        t.assertEqual(popup["body"], "jeux: tous les membres, Entrant TCP 3600, encore 5 min")
+        refused("extend jeux in tcp 3600", "Mot de passe non donné")
+        mouse("Click", id)
+        pc.wait_until_succeeds("grep 'Mot de passe non donn' /tmp/shown", timeout=15)
+        [(id, popup)] = shown().items()
+        t.assertEqual(popup["summary"], "Accès non prolongé")
+        t.assertLessEqual(seconds_left(), 300)
+        t.assertTrue(drip_moves())
+        mouse("Dismiss", id)
+        run("close jeux")
+        # Le reste se prolonge sans mot de passe.
+        run("open jeux in tcp 8080", "extend jeux in tcp 8080", "close jeux")
+
+    with subtest("le bouton demande le mot de passe d'un accès sensible, puis prolonge"):
+        pc.wait_until_tty_matches("1", "login: ")
+        pc.send_chars("owner\n")
+        pc.wait_until_tty_matches("1", "Password: ")
+        pc.send_chars("secret\n")
+        pc.wait_until_succeeds("pgrep -u owner bash")
+        pc.succeed(session("start agent"))
+        pc.wait_for_file("/tmp/agent", timeout=30)
+
+        run("open jeux in tcp 3600 --for 303s", user="root")
+        start_drip()
+        id, _ = wait_for_popup(15)
+        mouse("Click", id)
+        pc.wait_until_succeeds("grep open-sensitive /tmp/asked", timeout=15)
+        t.assertLessEqual(seconds_left(), 300)
+        pc.succeed("touch /tmp/password")
+        pc.wait_until_succeeds(loquet("status") + " | grep -E 'encore 3[45] min'", timeout=15)
+        t.assertTrue(drip_moves())
+        run("close jeux")
+        t.assertFalse(drip_moves())
+
+    with subtest("le mot de passe ne vaut que pour l'ouverture d'alors"):
+        for reopened in [False, True]:
+            pc.succeed("rm -f /tmp/password /tmp/asked /tmp/output")
+            run("open jeux in tcp 3600 --for 1h", user="root")
+            pc.execute(loquet("extend jeux in tcp 3600") + " >/tmp/output &")
+            pc.wait_until_succeeds("grep open-sensitive /tmp/asked", timeout=15)
+            run("close jeux")
+            if reopened:
+                run("open jeux in tcp 3600 --for 10min", user="root")
+            pc.succeed("touch /tmp/password")
+            pc.wait_until_succeeds("grep 'pas en cours' /tmp/output", timeout=15)
+            if reopened:
+                t.assertLessEqual(seconds_left(), 600)
+                run("close jeux")
+            else:
+                t.assertEqual(openings(), [])
+
+    with subtest("un accès sensible dure 8 h au maximum, prolongations comprises"):
+        run("open jeux --for 1h", "extend jeux --for 3h", "extend jeux --for 4h", user="root")
+        refused("extend jeux --for 1s", "8 h au maximum", user="root")
+        t.assertTrue(8 * 3600 - 60 < seconds_left() <= 8 * 3600)
+        run("close jeux")
+        # Devenu sensible après coup, il garde la limite depuis son début.
+        run("service add Autre tcp 8080", "open jeux in tcp 8080 --for 7h", "extend jeux in tcp 8080 --for 2h")
+        run("service mark Autre")
+        refused("extend jeux in tcp 8080 --for 1s", "8 h au maximum", user="root")
+        run("close jeux", "service remove Autre", user="root")
+
+    with subtest("une ouverture d'avant une mise à jour reste limitée et prolongeable"):
+        run("open jeux --for 1h", user="root")
+        file = "/run/loquetd/openings.json"
+        old = json.loads(pc.succeed(f"cat {file}"))
+        del old["last_id"]
+        for opening in old["current"]:
+            for field in ["id", "since", "given"]:
+                del opening[field]
+        pc.succeed("systemctl stop loquetd.service", f"echo '{json.dumps(old)}' > {file}")
+        refused("extend jeux --for 7h", "8 h au maximum", user="root")
+        run("extend jeux", user="root")
+        t.assertTrue(5300 < seconds_left() <= 5400)
+        run("close jeux")
+
     with subtest("la session fermée, l'expiration fonctionne encore"):
         pc.succeed(session("stop graphical-session.target desktop.target"))
-        run("open jeux --for 20s")
+        run("open jeux in tcp 8080 --for 20s")
         bob.succeed(http(8080))
         pc.sleep(20)
         bob.fail(http(8080))
