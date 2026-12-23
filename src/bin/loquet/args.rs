@@ -26,6 +26,9 @@ pub enum Command {
         question: Question,
         json: bool,
     },
+    ExportNix {
+        group: String,
+    },
     Change(Change),
     Open {
         group: String,
@@ -124,6 +127,11 @@ pub fn parse() -> Result<Command, UsageError> {
         let question = words.question()?;
         words.end()?;
         return Ok(Command::Check { question, json });
+    }
+    if command == "export-nix" {
+        let group = words.next()?;
+        words.end()?;
+        return Ok(Command::ExportNix { group });
     }
     if command == "notify" {
         words.end()?;

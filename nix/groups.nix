@@ -75,10 +75,16 @@ let
     description = "Les adresses de l'appareil sur le lien du groupe.";
   };
 
-  member.options.devices = lib.mkOption {
-    type = lib.types.attrsOf (lib.types.submodule device);
-    default = { };
-    description = "Les appareils du membre. Tous ont ses autorisations.";
+  member.options = {
+    devices = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule device);
+      default = { };
+      description = "Les appareils du membre. Tous ont ses autorisations.";
+    };
+
+    # Les autorisations de ce seul membre, ajoutées à celles du groupe.
+    incoming = permissions;
+    outgoing = permissions;
   };
 
   group =
