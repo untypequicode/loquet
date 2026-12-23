@@ -1,8 +1,8 @@
 //! Les adresses qui passent par chaque lien : celles des membres des groupes
-//! permanents et de ce qui est ouvert, et elles seules.
+//! permanents, de ce qui est ouvert et de Mes PC, et elles seules.
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     fs::{self, File},
     io,
     net::IpAddr,
@@ -19,16 +19,19 @@ use crate::{
     imports::{self, is_imported},
     network::Network,
     openings::Openings,
+    own_devices,
+    store::Store,
 };
 
 /// Met à jour les liens sans les couper. Un lien arrêté lira ses adresses dans
 /// [`RUNTIME_DIR`] quand il montera. Un lien importé démarre et s'arrête au besoin.
-/// `groups` : sans les adresses désactivées.
+/// `config` et `groups` : sans les adresses désactivées.
 pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Result<()> {
     let mut grants_now = openings.grants(groups);
     let whole = Scope::default();
     let permanent = groups.iter().filter(|group| group.permanent);
     grants_now.extend(permanent.flat_map(|group| grants(group, &whole, None)));
+    grants_now.extend(own_devices::grants(config));
 
     fs::create_dir_all(directory())?;
     let lock = File::create(lock_file())?;
@@ -80,18 +83,18 @@ pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Res
 }
 
 /// Active un lien importé qui vient d'être créé, avec ses adresses du moment.
-pub fn start(name: &str, server_key: &str) -> io::Result<()> {
+pub fn start(config: &Config, store: &Store, name: &str, server_key: &str) -> io::Result<()> {
     // [`update`] change les adresses avant de regarder si le lien est actif : avec ce
     // verrou, l'un des deux voit toujours les dernières.
     let lock = File::open(lock_file())?;
     lock.lock()?;
     run("ip", &["link", "set", "dev", name, "up"])?;
     // Le noyau connaît maintenant l'adresse du serveur, même donné par son nom.
-    let network = Network::read(&BTreeMap::new());
+    let network = Network::read(config, store);
     let addresses = fs::read_to_string(directory().join(name))?
         .lines()
         .filter_map(|prefix| prefix.split('/').next()?.parse().ok())
-        .filter(|address| network.forbids(address).is_none())
+        .filter(|address| network.forbids(Some(name), address).is_none())
         .collect();
     route(name, server_key, &addresses)
 }
