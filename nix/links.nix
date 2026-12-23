@@ -76,6 +76,14 @@ let
           fi
         done
 
+        # Les membres des groupes permanents, et ce que loquetd a ouvert.
+        prefixes=$(
+          {
+            printf '%s\n' ${lib.escapeShellArgs prefixes}
+            cat /run/loquetd/links/${name} 2> /dev/null || true
+          } | sed '/^$/d' | sort -u
+        )
+
         ip link add dev ${name} type wireguard
         trap 'ip link delete dev ${name}' EXIT
 
@@ -85,14 +93,14 @@ let
           ${lib.optionalString hasPresharedKey ''preshared-key "$CREDENTIALS_DIRECTORY/preshared-key"''} \
           endpoint ${lib.escapeShellArg link.server.endpoint} \
           persistent-keepalive 25 \
-          allowed-ips ${lib.escapeShellArg (lib.concatStringsSep "," prefixes)}
+          allowed-ips "$(echo "$prefixes" | paste -sd ,)"
         ${lib.concatMapStrings (own: ''
           ip address add ${address.toHostPrefix own} dev ${name}
         '') link.addresses}
         ip link set dev ${name} ${lib.optionalString (link.mtu != null) "mtu ${toString link.mtu}"} up
-        ${lib.concatMapStrings (prefix: ''
-          ip route add ${prefix} dev ${name}
-        '') prefixes}
+        for prefix in $prefixes; do
+          ip route replace "$prefix" dev ${name}
+        done
         trap - EXIT
       '';
       preStop = "ip link delete dev ${name}";

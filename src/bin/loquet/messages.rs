@@ -44,6 +44,21 @@ pub struct Messages {
     pub save_failed: &'static str,
     pub delete_config: &'static str,
     pub still_in: &'static str,
+    pub invalid_duration: &'static str,
+    pub unknown_link: &'static str,
+    pub no_link: &'static str,
+    pub always_open: &'static str,
+    pub wider_opening: &'static str,
+    pub filter_failed: &'static str,
+    pub closed: &'static str,
+    pub open: &'static str,
+    pub partly_open: &'static str,
+    pub openings: &'static str,
+    pub whole_group: &'static str,
+    pub until_reboot: &'static str,
+    /// `{}` : le temps restant.
+    pub time_left: &'static str,
+    pub day: &'static str,
 }
 
 const FRENCH: Messages = Messages {
@@ -51,8 +66,12 @@ const FRENCH: Messages = Messages {
 Utilisation :
   loquet status [--json]                              Affiche les groupes et leur état
 
+  loquet open <groupe> [--member <membre>] [<autorisation>] [--for <durée> | --until-reboot]
+  loquet close <groupe> [--member <membre>] [<autorisation>]
+
   loquet group add <groupe>                           Crée un groupe, éteint
   loquet group rename <groupe> <nouveau nom>
+  loquet group link <groupe> <lien>                   Inutile s'il n'y a qu'un lien
   loquet group remove <groupe>
 
   loquet member add <groupe> <membre>                 Demande le mot de passe
@@ -64,6 +83,8 @@ Utilisation :
   loquet permission add <groupe> [--member <membre>] in|out tcp|udp <port>
   loquet permission remove <groupe> [--member <membre>] in|out tcp|udp <port>
 
+<durée> : 30min, 2h, 1h30... 2 h par défaut. Un groupe permanent fermé se rouvre sans limite.
+<autorisation> : une seule des autorisations, écrite comme dans « permission add ».
 <port> : un port (80) ou une plage (3000-3999).
 in : ce que les membres peuvent joindre sur ce PC. out : ce que ce PC peut joindre
 chez eux. Tout est permis en sortie jusqu'au premier port « out » du groupe, et
@@ -108,6 +129,22 @@ sans « - » au début ni espace au début ou à la fin.",
     save_failed: "Impossible d'enregistrer le changement : {}",
     delete_config: "Pense à supprimer la config de « {} » sur le serveur WireGuard.",
     still_in: " Ce membre est encore dans : {}.",
+    invalid_duration: "Durée invalide : ",
+    unknown_link: "Aucun lien « {} » dans services.loquet.links.",
+    no_link: "Loquet ne sait pas par quel lien joindre les membres de « {} ». \
+Choisis-le avec « loquet group link <groupe> <lien> », parmi ceux de services.loquet.links.",
+    always_open: "Le groupe permanent « {} » est déjà ouvert, sans limite de durée.",
+    wider_opening: "Cet accès fait partie d'une ouverture plus large, que « loquet status » affiche. \
+Ferme-la en entier. Rien n'a changé.",
+    filter_failed: "Le pare-feu a refusé le changement : {}. Rien n'a changé.",
+    closed: "fermé",
+    open: "ouvert",
+    partly_open: "ouvert en partie",
+    openings: "Ouvertures",
+    whole_group: "tous les membres",
+    until_reboot: "jusqu'au redémarrage",
+    time_left: "encore {}",
+    day: "j",
 };
 
 const ENGLISH: Messages = Messages {
@@ -115,8 +152,12 @@ const ENGLISH: Messages = Messages {
 Usage:
   loquet status [--json]                            Show the groups and their state
 
+  loquet open <group> [--member <member>] [<permission>] [--for <duration> | --until-reboot]
+  loquet close <group> [--member <member>] [<permission>]
+
   loquet group add <group>                          Create a group, turned off
   loquet group rename <group> <new name>
+  loquet group link <group> <link>                  Not needed with a single link
   loquet group remove <group>
 
   loquet member add <group> <member>                Asks for the password
@@ -128,6 +169,8 @@ Usage:
   loquet permission add <group> [--member <member>] in|out tcp|udp <port>
   loquet permission remove <group> [--member <member>] in|out tcp|udp <port>
 
+<duration>: 30min, 2h, 1h30... 2 h by default. A closed permanent group reopens with no limit.
+<permission>: a single one of the permissions, written as in \"permission add\".
 <port>: one port (80) or a range (3000-3999).
 in: what members can reach on this PC. out: what this PC can reach on their devices.
 Everything is allowed out until the group gets its first \"out\" port, and
@@ -172,6 +215,22 @@ with no leading \"-\" and no leading or trailing space.",
     save_failed: "Could not save the change: {}",
     delete_config: "Remember to delete the config of \"{}\" on the WireGuard server.",
     still_in: " This member is still in: {}.",
+    invalid_duration: "Invalid duration: ",
+    unknown_link: "No link \"{}\" in services.loquet.links.",
+    no_link: "Loquet does not know which link leads to the members of \"{}\". \
+Choose it with \"loquet group link <group> <link>\", among those of services.loquet.links.",
+    always_open: "The permanent group \"{}\" is already open, with no time limit.",
+    wider_opening: "This access is part of a wider opening, shown by \"loquet status\". \
+Close that one entirely. Nothing changed.",
+    filter_failed: "The firewall refused the change: {}. Nothing changed.",
+    closed: "closed",
+    open: "open",
+    partly_open: "partly open",
+    openings: "Openings",
+    whole_group: "all members",
+    until_reboot: "until reboot",
+    time_left: "{} left",
+    day: "d",
 };
 
 impl Messages {
@@ -186,6 +245,9 @@ impl Messages {
             }
             UsageError::InvalidAddress(address) => format!("{}{address}", self.invalid_address),
             UsageError::InvalidPort(port) => format!("{}{port}", self.invalid_port),
+            UsageError::InvalidDuration(duration) => {
+                format!("{}{duration}", self.invalid_duration)
+            }
         })
     }
 
@@ -207,6 +269,11 @@ impl Messages {
             Refusal::GroupReplaced(name) => (self.group_replaced, name.clone()),
             Refusal::Busy => (self.busy, String::new()),
             Refusal::SaveFailed(error) => (self.save_failed, error.clone()),
+            Refusal::UnknownLink(name) => (self.unknown_link, name.clone()),
+            Refusal::NoLink(name) => (self.no_link, name.clone()),
+            Refusal::AlwaysOpen(name) => (self.always_open, name.clone()),
+            Refusal::WiderOpening => (self.wider_opening, String::new()),
+            Refusal::FilterFailed(error) => (self.filter_failed, error.clone()),
         };
         template.replace("{}", &detail)
     }
