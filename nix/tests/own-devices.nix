@@ -86,6 +86,23 @@ in
     friend = open network.nodes.bob;
 
     pc = { pkgs, ... }: {
+      virtualisation.docker.enable = true;
+      # Avec nftables, Docker ne l'active pas de lui-même.
+      boot.kernel.sysctl."net.ipv6.conf.all.forwarding" = 1;
+      environment.etc."web.tar.gz".source = pkgs.dockerTools.buildImage {
+        name = "web";
+        tag = "test";
+        copyToRoot = [
+          pkgs.busybox
+          pkgs.socat
+          (pkgs.writeTextDir "www/index.html" "container")
+          (pkgs.writeShellScriptBin "serve" ''
+            socat TCP-LISTEN:3600,fork,reuseaddr SYSTEM:'while sleep 0.2; do echo x; done' &
+            exec httpd -f -p 80 -h /www
+          '')
+        ];
+        config.Cmd = [ "serve" ];
+      };
       imports = [
         network.nodes.pc
         onTailscale
@@ -104,6 +121,12 @@ in
           publicKey = wireguard.keys.server.public;
           inherit (wireguard) endpoint;
         };
+      };
+      # laptop y est aussi : ce groupe est coupé en urgence, pas Mes PC.
+      services.loquet.groups.friends = {
+        link = "wg-friends";
+        members.alice.devices.laptop.addresses = [ wireguard.addresses.alice ];
+        incoming.tcp = [ 80 ];
       };
       environment.etc."wg-friends.key" = {
         text = wireguard.keys.pc.private;
@@ -173,6 +196,24 @@ in
         source.fail(udp(address, 5000))
         source.fail(f"ping -c1 -W3 {bare(address)}")
 
+    def start_drip(machine, address, port=3600):
+        """Une connexion qui reçoit des données sans arrêt."""
+        file = f"/tmp/drip-{port}"
+        machine.execute(f"rm -f {file}")
+        machine.execute(f"socat -u TCP:{address}:{port} CREATE:{file} >/dev/null 2>&1 &")
+        machine.wait_until_succeeds(f"test -s {file}", timeout=30)
+
+    def drip_moves(machine, port=3600):
+        size = f"stat -c %s /tmp/drip-{port}"
+        before = machine.succeed(f"sleep 1; {size}")
+        return machine.succeed(f"sleep 3; {size}") != before
+
+    def published_port_is_ours():
+        """Celui d'un conteneur : 8090 mène à son port 80."""
+        for address in PC:
+            laptop.wait_until_succeeds(http(address, 8090), timeout=60)
+            friend.fail(http(address, 8090))
+
     start_all()
     server.wait_for_unit("headscale.service")
     server.wait_for_open_port(443)
@@ -210,13 +251,41 @@ in
 
     with subtest("status liste Mes PC"):
         t.assertEqual(own_devices(), {"laptop": [bare(address) for address in LAPTOP]})
-        t.assertEqual(
-            status(),
+        t.assertIn(
             "Mes PC (toujours ouvert)\n"
             f"  laptop ({', '.join(bare(address) for address in LAPTOP)})\n\n"
-            "Aucun groupe.\n",
+            "friends (permanent)\n",
+            status(),
         )
         t.assertIn("Own devices (always open)\n", status(env="LANG=en_US.UTF-8"))
+
+    with subtest("un port publié par Docker est ouvert à Mes PC, et à personne d'autre"):
+        pc.succeed(
+            "docker load < /etc/web.tar.gz",
+            # `nat-unprotected` : Docker laisse joindre le conteneur par son adresse.
+            "docker network create --ipv6 --subnet 172.30.0.0/24 --subnet fd91::/64"
+            " -o com.docker.network.bridge.gateway_mode_ipv4=nat-unprotected"
+            " -o com.docker.network.bridge.gateway_mode_ipv6=nat-unprotected open",
+            "docker run -d --init --restart always --name web --network open --ip 172.30.0.10"
+            " -p 8090:80 -p 3601:3600 web:test",
+        )
+        published_port_is_ours()
+
+    with subtest("le reste n'est pas transmis, même à Mes PC"):
+        [node] = [n["id"] for n in headscale("nodes list") if n["given_name"] == "pc"]
+        pc.succeed("tailscale set --advertise-routes 172.30.0.0/24")
+        server.succeed(f"headscale nodes approve-routes -i {node} -r 172.30.0.0/24")
+        laptop.succeed("tailscale set --accept-routes")
+        laptop.wait_until_succeeds("ip route show table 52 | grep 172.30.0.0/24", timeout=60)
+        laptop.fail(http("172.30.0.10"))
+        # Le conteneur ne peut que répondre.
+        pc.fail(f"docker exec web wget -T 3 -qO- http://{LAPTOP[0]}/")
+        # Sans Loquet, les deux passent.
+        pc.succeed("nft flush chain inet loquet forward")
+        laptop.wait_until_succeeds(http("172.30.0.10"), timeout=30)
+        pc.succeed(f"docker exec web wget -T 3 -qO- http://{LAPTOP[0]}/")
+        pc.succeed("systemctl reload nftables.service", "tailscale set --advertise-routes=")
+        laptop.succeed("tailscale set --accept-routes=false")
 
     with subtest("les noms de Tailscale marchent encore"):
         for server_address in ["100.100.100.100", "fd7a:115c:a1e0::53"]:
@@ -287,15 +356,15 @@ in
         t.assertEqual(sorted(own_devices()), ["friend", "laptop"])
 
     with subtest("un appareil retiré perd son accès, connexion en cours comprise"):
-        friend.execute(f"socat -u TCP:{PC[0]}:3600 CREATE:/tmp/drip >/dev/null 2>&1 &")
-        friend.wait_until_succeeds("test -s /tmp/drip", timeout=30)
+        for port in [3600, 3601]:
+            start_drip(friend, PC[0], port)
         remove("friend")
         friend.wait_until_fails(http(PC[0]), timeout=60)
         pc.wait_until_succeeds(
             "! su owner -c 'loquet status --json' | grep -q friend", timeout=30
         )
-        size = friend.succeed("sleep 2; stat -c %s /tmp/drip")
-        t.assertEqual(friend.succeed("sleep 3; stat -c %s /tmp/drip"), size)
+        for port in [3600, 3601]:
+            t.assertFalse(drip_moves(friend, port), port)
         forget_identity(friend)
         # Sous l'autre compte, la même machine rejoint bien le tunnel, et rien d'autre.
         FRIEND = join(friend, "other")
@@ -317,10 +386,39 @@ in
         for source in [laptop, friend]:
             tunnel_works(source, PC[0])
 
+    with subtest("la coupure d'urgence arrête les groupes et laisse Mes PC, même après un redémarrage"):
+        PC_BY_WIREGUARD = "${wireguard.addresses.pc}"
+
+        def only_own_devices_pass():
+            t.assertTrue(json.loads(status("--json"))["lockdown"])
+            laptop.fail(http(PC_BY_WIREGUARD))
+            for address in PC:
+                reaches(laptop, address)
+                blocked(friend, address)
+            for address in LAPTOP:
+                reaches(pc, address)
+            published_port_is_ours()
+
+        laptop.wait_until_succeeds(http(PC_BY_WIREGUARD), timeout=60)
+        connections = [(laptop, PC[0], 3600), (laptop, PC[0], 3601), (pc, LAPTOP[0], 3600)]
+        for machine, address, port in connections:
+            start_drip(machine, address, port)
+        pc.succeed("su owner -c 'loquet lockdown'")
+        only_own_devices_pass()
+        pc.succeed("systemctl reload nftables.service")
+        only_own_devices_pass()
+        for machine, _, port in connections:
+            t.assertTrue(drip_moves(machine, port), (machine.name, port))
+        restart()
+        only_own_devices_pass()
+        pc.succeed("loquet lockdown --lift")
+        laptop.wait_until_succeeds(http(PC_BY_WIREGUARD), timeout=60)
+
     with subtest("au démarrage, la dernière liste connue suffit"):
         pc.succeed("touch /var/lib/not-followed")
         restart()
         pc.fail("systemctl is-active loquet-own-devices.service")
+        published_port_is_ours()
         for address in PC:
             reaches(laptop, address)
             blocked(friend, address)

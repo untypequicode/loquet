@@ -12,6 +12,7 @@ mod openings;
 mod own_devices;
 mod polkit;
 mod ports;
+mod published;
 mod services;
 mod store;
 mod tailscale;

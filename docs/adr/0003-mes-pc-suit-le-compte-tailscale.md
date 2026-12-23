@@ -16,5 +16,5 @@ La liste est suivie par un petit service (`loquet-own-devices`), abonné aux cha
 
 ## Limites
 
-- Ce PC ne transmet rien venant de Tailscale, même pour Mes PC : ni réseau local, ni nœud de sortie, ni port publié par Docker. Il ne peut pas non plus passer par le nœud de sortie ou le réseau local d'un autre appareil.
+- Ce PC ne transmet rien venant de Tailscale, même pour Mes PC, sauf vers un port publié par Docker : ni réseau local, ni nœud de sortie. Il ne peut pas non plus passer par le nœud de sortie ou le réseau local d'un autre appareil.
 - `tailscale ssh`, `serve`, `funnel` et Taildrop sont servis par `tailscaled` lui-même, avant le pare-feu. Loquet ne les voit pas : seules les règles du compte Tailscale les limitent.

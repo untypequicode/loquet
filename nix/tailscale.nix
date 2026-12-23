@@ -50,6 +50,8 @@ in
       }
       chain own_devices_out {
       }
+      chain own_devices_forward {
+      }
       include "/run/loquetd/own-devices.nf[t]"
 
       # Le DNS de Tailscale : tailscaled y répond sur ce PC, rien ne va sur le réseau.
@@ -62,6 +64,9 @@ in
         jump own_devices_out
         ip daddr 100.100.100.100 meta l4proto { tcp, udp } th dport 53 accept
         ip6 daddr fd7a:115c:a1e0::53 meta l4proto { tcp, udp } th dport 53 accept
+      }
+      chain tailscale_forward {
+        jump own_devices_forward
       }
     '';
 
