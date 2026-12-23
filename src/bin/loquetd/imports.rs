@@ -157,12 +157,12 @@ pub fn up(store_file: &Path, name: &str) -> Result<(), Box<dyn Error>> {
 /// Démarre les tunnels qui servent, arrête les autres, et revient à `until`, quand la
 /// prochaine ouverture expire : le noyau ferme l'accès seul, mais pas le tunnel.
 pub fn follow(used: &[&str], unused: &[&str], until: Option<Duration>) -> io::Result<()> {
+    if !unused.is_empty() {
+        systemctl("stop", unused)?;
+    }
     // Démarrer un tunnel déjà là ne fait rien, mais annule un arrêt en cours.
     if !used.is_empty() {
         systemctl("start", used)?;
-    }
-    if !unused.is_empty() {
-        systemctl("stop", unused)?;
     }
 
     // Il n'existe pas toujours.
