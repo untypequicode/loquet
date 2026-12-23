@@ -2,7 +2,7 @@
 //! PC. `/etc/hosts` est un lien vers ce fichier (`nix/names.nix`).
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, btree_map::Entry},
     error::Error,
     fmt::Write as _,
     fs::{self, File, Permissions},
@@ -12,9 +12,9 @@ use std::{
     path::Path,
 };
 
-use loquet::protocol::{Change, Name, NameOwner, NameProblem, Refusal};
+use loquet::protocol::{Change, Device, LinkKind, Name, NameOwner, NameProblem, Refusal};
 
-use crate::{Config, links::run, network::Network, own_devices, store::Store};
+use crate::{Config, links::run, network::Network, own_devices, shared::Shared, store::Store};
 
 /// Le même chemin que dans `nix/names.nix`. Tout le monde doit pouvoir le lire.
 const HOSTS_FILE: &str = "/var/lib/loquet-names/hosts";
@@ -25,8 +25,8 @@ const RESOLVED_SOCKET: &str = "/run/systemd/resolve/io.systemd.Resolve";
 /// La plus longue partie d'un nom de domaine.
 const MAX_LENGTH: usize = 63;
 
-/// Les appareils de chaque membre, et leurs adresses.
-type Members = BTreeMap<String, BTreeMap<String, Vec<IpAddr>>>;
+/// Les appareils de chaque membre.
+type Members = BTreeMap<String, BTreeMap<String, Device>>;
 
 /// Les noms qui ne sont pas à Loquet.
 struct Reserved {
@@ -38,7 +38,7 @@ struct Reserved {
 impl Reserved {
     fn read(config: &Config) -> io::Result<Self> {
         let hosts = fs::read_to_string(&config.hosts)?;
-        let own_devices = if config.tailscale {
+        let own_devices = if config.tailscale.is_some() {
             own_devices::status()
         } else {
             Vec::new()
@@ -109,12 +109,12 @@ pub fn list(config: &Config, store: &Store, network: &Network) -> io::Result<Vec
             primary: primary.cloned(),
             shares_address_with: None,
         });
-        names.extend(devices.iter().map(|(device, addresses)| Name {
+        names.extend(devices.iter().map(|(name, device)| Name {
             member: member.clone(),
-            device: Some(device.clone()),
+            device: Some(name.clone()),
             primary: None,
-            host: host_name(device),
-            addresses: preferred(addresses, network),
+            host: host_name(name),
+            addresses: preferred(device, network),
             problem: None,
             shares_address_with: None,
         }));
@@ -162,7 +162,9 @@ pub fn check(
 ) -> Result<(), Refusal> {
     let (member, device) = match change {
         Change::MemberAdd { member, .. } => (member, None),
-        Change::DeviceAdd { member, device, .. } => (member, Some(device)),
+        Change::DeviceAdd { member, device, .. } | Change::DeviceAttach { member, device, .. } => {
+            (member, Some(device))
+        }
         Change::DeviceRename {
             member, new_name, ..
         } => (member, Some(new_name)),
@@ -173,7 +175,7 @@ pub fn check(
     };
 
     let known = members(config, before);
-    if let Change::DeviceAdd { .. } = change
+    if let Change::DeviceAdd { .. } | Change::DeviceAttach { .. } = change
         && let Some(kept) = primary(config, before, &known, member)
     {
         after.set_primary(member.clone(), kept.clone());
@@ -249,14 +251,28 @@ fn replace(hosts: &str) -> io::Result<()> {
 /// Le même nom de membre désigne la même personne, dans NixOS comme en ligne de commande.
 fn members(config: &Config, store: &Store) -> Members {
     let mut members = Members::new();
-    for group in config.groups.iter().cloned().chain(store.groups()) {
+    let mut groups: Vec<_> = config
+        .groups
+        .iter()
+        .cloned()
+        .chain(store.groups())
+        .collect();
+    Shared::load().fill(&mut groups);
+    for group in groups {
         for member in group.members {
             let devices = members.entry(member.name).or_default();
             for device in member.devices {
-                let known = devices.entry(device.name).or_default();
-                for address in device.addresses {
-                    if !known.contains(&address) {
-                        known.push(address);
+                match devices.entry(device.name.clone()) {
+                    Entry::Vacant(entry) => _ = entry.insert(device),
+                    Entry::Occupied(entry) => {
+                        let known = entry.into_mut();
+                        for address in device.addresses {
+                            if !known.addresses.contains(&address) {
+                                known.addresses.push(address);
+                            }
+                        }
+                        known.tailscale = known.tailscale.take().or(device.tailscale);
+                        known.preferred = known.preferred.or(device.preferred);
                     }
                 }
             }
@@ -281,10 +297,16 @@ fn primary<'a>(
         .map(|(device, _)| device)
 }
 
-/// Les adresses auxquelles mène un nom : toutes celles que le réseau laisse au lien, dans
-/// l'ordre du propriétaire. C'est ici que comptera le lien préféré de l'appareil.
-fn preferred(addresses: &[IpAddr], network: &Network) -> Vec<IpAddr> {
-    let usable = addresses
+/// Les adresses auxquelles mène un nom : celles du lien préféré, dans l'ordre du
+/// propriétaire. L'autre lien ne le remplace pas quand il est en panne ou désactivé.
+fn preferred(device: &Device, network: &Network) -> Vec<IpAddr> {
+    if let Some(tailscale) = &device.tailscale
+        && (device.preferred == Some(LinkKind::Tailscale) || device.addresses.is_empty())
+    {
+        return tailscale.addresses.clone();
+    }
+    let usable = device
+        .addresses
         .iter()
         .filter(|address| network.forbids(address).is_none());
     usable.copied().collect()

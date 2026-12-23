@@ -19,7 +19,7 @@ use loquet::protocol::{Access, Group, Ports, Scope};
 
 use crate::{
     Config,
-    access::{Grant, grants},
+    access::{Grant, Via, grants},
     lockdown,
     openings::{Openings, now},
     published,
@@ -27,6 +27,9 @@ use crate::{
 
 /// Le même chemin que dans le module NixOS. Effacé au redémarrage.
 pub const RUNTIME_DIR: &str = "/run/loquetd";
+
+/// Dans `nix/filter.nix`.
+pub const ACCEPT_ON_TAILSCALE: &str = "goto accept_own_device";
 
 /// Les règles d'un ensemble d'autorisations dans une chaîne.
 pub type Rules = fn(&Config, &[Grant]) -> String;
@@ -122,6 +125,14 @@ pub fn enforce(
     ))
 }
 
+/// Tailscale : la table ne marque d'elle-même que ce qui passe par WireGuard.
+pub fn verdict(via: &Via) -> &'static str {
+    match via {
+        Via::Wireguard(_) => "accept",
+        Via::Tailscale => ACCEPT_ON_TAILSCALE,
+    }
+}
+
 pub fn is_loaded() -> io::Result<bool> {
     let table = Command::new("nft")
         .args(["list", "chain", "inet", "loquet", "openings_in"])
@@ -165,10 +176,9 @@ pub fn block(chain: &str, rules: &str) -> String {
 fn rules(config: &Config, grants: &[Grant], side: Side) -> String {
     let mut text = String::new();
     for grant in grants {
-        let Some(link) = config.links.get(&grant.link) else {
+        let Some((name, own)) = config.interface(&grant.via) else {
             continue;
         };
-        let name = &grant.link;
         let deadline = grant.until.map(deadline).unwrap_or_default();
         // Les demandes des membres, puis leurs réponses aux nôtres.
         let (requests, replies) = match side {
@@ -176,10 +186,7 @@ fn rules(config: &Config, grants: &[Grant], side: Side) -> String {
             Side::Out => (&grant.outgoing, &grant.incoming),
         };
         for family in ["ip", "ip6"] {
-            let (own, devices) = (
-                addresses(&link.addresses, family),
-                addresses(&grant.devices, family),
-            );
+            let (own, devices) = (addresses(own, family), addresses(&grant.devices, family));
             let (Some(own), Some(devices)) = (own, devices) else {
                 continue;
             };
@@ -191,11 +198,12 @@ fn rules(config: &Config, grants: &[Grant], side: Side) -> String {
                     format!("oifname \"{name}\" {family} saddr {own} {family} daddr {devices}")
                 }
             } + &deadline;
+            let verdict = verdict(&grant.via);
             for accepted in accept("original", "dport", requests)
                 .into_iter()
                 .chain(accept("reply", "sport", replies))
             {
-                _ = writeln!(text, "{matches} {accepted}");
+                _ = writeln!(text, "{matches} {accepted} {verdict}");
             }
             _ = writeln!(text, "{matches} jump icmp_errors");
             if grant.ping {
@@ -220,13 +228,13 @@ pub fn deadline(until: Duration) -> String {
 /// `port` : `dport` vers le service, `sport` pour ses réponses.
 fn accept(direction: &str, port: &str, access: &Access) -> Vec<String> {
     match access {
-        Access::All => vec![format!("ct direction {direction} accept")],
+        Access::All => vec![format!("ct direction {direction}")],
         Access::Only(Ports { tcp, udp, .. }) => [("tcp", tcp), ("udp", udp)]
             .into_iter()
             .filter(|(_, ranges)| !ranges.is_empty())
             .map(|(protocol, ranges)| {
                 let ranges = set(ranges);
-                format!("ct direction {direction} {protocol} {port} {ranges} accept")
+                format!("ct direction {direction} {protocol} {port} {ranges}")
             })
             .collect(),
     }

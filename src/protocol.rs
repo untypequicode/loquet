@@ -125,6 +125,9 @@ pub struct Status {
     /// Les noms simples des membres et de leurs appareils.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub names: Vec<Name>,
+    /// Les appareils d'autres comptes Tailscale qui ne sont encore à aucun membre.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shared_devices: Vec<SharedDevice>,
 }
 
 /// Le nom simple d'un membre ou d'un appareil, comme dans `http://<nom>:3000`. Il ne dit
@@ -196,6 +199,9 @@ pub struct Export {
     pub unreachable: Vec<IpAddr>,
     /// Retirés du groupe : ils n'existent plus et ne laissaient rien passer.
     pub lost_services: Vec<String>,
+    /// Les appareils qui perdent leur lien Tailscale : un groupe de NixOS n'en a pas.
+    #[serde(default)]
+    pub without_tailscale: Vec<String>,
 }
 
 /// De quoi déclarer un lien importé dans NixOS. Ses clés ne sortent jamais de Loquet.
@@ -242,8 +248,8 @@ pub struct Group {
     pub permanent: bool,
     /// Éteint, un groupe ne laisse rien passer.
     pub active: bool,
-    /// Le lien par lequel on joint les membres. Absent s'il n'est pas choisi alors
-    /// qu'il n'y en a pas exactement un.
+    /// Le lien WireGuard par lequel on joint les membres. Sans lui, l'interface de
+    /// Tailscale si un appareil y est ; absent sinon.
     pub link: Option<String>,
     /// Les ouvertures en cours. Aucune pour un groupe permanent qui n'a pas été fermé.
     #[serde(default)]
@@ -326,7 +332,55 @@ pub struct Member {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Device {
     pub name: String,
+    /// Pour un membre, celles sur le lien WireGuard du groupe.
     pub addresses: Vec<IpAddr>,
+    /// Le même appareil sur Tailscale, avec les mêmes autorisations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale: Option<TailscaleDevice>,
+    /// Le lien préféré, si le propriétaire l'a choisi. Sinon WireGuard, s'il y en a un.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preferred: Option<LinkKind>,
+}
+
+/// Reconnu à son numéro et à son compte : un nom et une adresse peuvent changer de
+/// machine.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TailscaleDevice {
+    pub id: String,
+    pub account_id: i64,
+    /// Vide si Tailscale ne montre plus cet appareil : il est alors bloqué.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub addresses: Vec<IpAddr>,
+}
+
+/// Un appareil d'un autre compte Tailscale, que ce PC peut joindre.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SharedDevice {
+    /// Celui de Tailscale, qui ne resservira pas.
+    pub id: String,
+    pub name: String,
+    pub account_id: i64,
+    /// Le nom de ce compte, s'il est connu et affichable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<String>,
+    pub addresses: Vec<IpAddr>,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LinkKind {
+    #[default]
+    Wireguard,
+    Tailscale,
+}
+
+impl fmt::Display for LinkKind {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        formatter.write_str(match self {
+            Self::Wireguard => "WireGuard",
+            Self::Tailscale => "Tailscale",
+        })
+    }
 }
 
 /// La partie d'un groupe concernée par une ouverture ou une fermeture.
@@ -417,6 +471,23 @@ pub enum Change {
         device: String,
         new_name: String,
     },
+    /// Associe un appareil Tailscale partagé, et crée au besoin l'appareil du membre.
+    DeviceAttach {
+        member: String,
+        device: String,
+        /// Son nom, une de ses adresses ou son numéro.
+        shared: String,
+    },
+    DeviceDetach {
+        member: String,
+        device: String,
+    },
+    /// Choisit le lien auquel mène le nom de l'appareil.
+    DevicePrefer {
+        member: String,
+        device: String,
+        link: LinkKind,
+    },
     /// Choisit l'appareil auquel mène le nom du membre.
     MemberPrimary {
         member: String,
@@ -491,6 +562,9 @@ pub struct RemovedMember {
     pub name: String,
     /// Les autres groupes limités où il est encore.
     pub still_in: Vec<String>,
+    /// Les liens par lesquels on joignait ses appareils.
+    #[serde(default)]
+    pub links: Vec<LinkKind>,
 }
 
 /// Pourquoi un changement n'a pas été fait.
@@ -561,6 +635,19 @@ pub enum Refusal {
     /// Le nom demandé ne peut pas servir de nom simple.
     NameUnavailable(String, NameProblem),
     CheckFailed(String),
+    /// Aucun appareil Tailscale d'un autre compte n'a ce nom, cette adresse ou ce numéro.
+    UnknownShared(String),
+    AmbiguousShared(String),
+    /// Cet appareil Tailscale est déjà celui de ce membre, sous ce nom.
+    AttachedElsewhere {
+        member: String,
+        device: String,
+    },
+    /// L'appareil du membre est déjà associé à un autre appareil Tailscale.
+    OtherAttachment(String),
+    LinkNotOnDevice(String, LinkKind),
+    /// Le groupe n'est joignable que par Tailscale, et ne peut pas aller dans NixOS.
+    OnlyTailscale(String),
 }
 
 /// Ce que les autorisations laissent passer dans un sens.
