@@ -1,0 +1,132 @@
+//! Mes PC : les appareils du compte Tailscale, entre lesquels tout est ouvert.
+//!
+//! La liste est suivie par un service à part (`loquet-own-devices`), pour que
+//! `loquetd` s'arrête quand il est inactif. Ses règles ont leurs propres chaînes,
+//! que rien d'autre ne modifie : ni une ouverture, ni une coupure d'urgence.
+
+use std::{
+    error::Error,
+    fmt::Write as _,
+    fs::{self, DirBuilder},
+    io,
+    net::IpAddr,
+    os::unix::fs::DirBuilderExt,
+    path::{Path, PathBuf},
+};
+
+use loquet::protocol::Device;
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    filter::{self, RUNTIME_DIR},
+    store,
+    tailscale::{self, Changes},
+};
+
+/// La dernière liste connue, dans le même dossier que dans le module NixOS.
+const SAVED: &str = "/var/lib/loquet/own-devices.json";
+
+const CHAINS: [&str; 2] = ["own_devices_in", "own_devices_out"];
+
+#[derive(Default, PartialEq, Serialize, Deserialize)]
+pub struct OwnDevices {
+    /// Les adresses de ce PC.
+    pub pc: Vec<IpAddr>,
+    pub devices: Vec<Device>,
+}
+
+impl OwnDevices {
+    /// La dernière liste connue. Vide s'il n'y en a jamais eu.
+    pub fn load() -> io::Result<Self> {
+        match fs::read(SAVED) {
+            Ok(content) => Ok(serde_json::from_slice(&content)?),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn rules(&self) -> String {
+        let devices: Vec<IpAddr> = self
+            .devices
+            .iter()
+            .flat_map(|d| d.addresses.clone())
+            .collect();
+        let (mut incoming, mut outgoing) = (String::new(), String::new());
+        for family in ["ip", "ip6"] {
+            let (Some(pc), Some(devices)) = (
+                filter::addresses(&self.pc, family),
+                filter::addresses(&devices, family),
+            ) else {
+                continue;
+            };
+            _ = writeln!(
+                incoming,
+                "{family} saddr {devices} {family} daddr {pc} accept"
+            );
+            _ = writeln!(
+                outgoing,
+                "{family} saddr {pc} {family} daddr {devices} accept"
+            );
+        }
+        filter::block(CHAINS[0], &incoming) + &filter::block(CHAINS[1], &outgoing)
+    }
+
+    fn apply(&self) -> io::Result<()> {
+        let rules = self.rules();
+        filter::replace_file(&rules_file(), rules.as_bytes())?;
+        let flush: String = CHAINS
+            .iter()
+            .map(|chain| format!("flush chain inet loquet {chain}\n"))
+            .collect();
+        filter::load(&format!("{flush}table inet loquet {{\n{rules}}}\n"))?;
+        // En dernier : un disque plein ne doit pas empêcher de retirer un appareil.
+        store::save_file(Path::new(SAVED), &serde_json::to_vec(self)?)
+    }
+}
+
+/// Inclus par la table de `nix/filter.nix`.
+fn rules_file() -> PathBuf {
+    Path::new(RUNTIME_DIR).join("own-devices.nft")
+}
+
+/// Avant le premier chargement du pare-feu depuis le démarrage : prépare les règles
+/// de la dernière liste connue. Sans elles, tout reste bloqué.
+pub fn restore() -> Result<(), Box<dyn Error>> {
+    let file = rules_file();
+    if file.exists() {
+        return Ok(());
+    }
+    let own_devices = OwnDevices::load().map_err(|error| format!("{SAVED}: {error}"))?;
+    DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(RUNTIME_DIR)?;
+    filter::replace_file(&file, own_devices.rules().as_bytes())?;
+    Ok(())
+}
+
+/// Suit les appareils du compte tant que `tailscaled` répond. Ensuite, systemd nous
+/// relance, et la dernière liste reste en place.
+pub fn follow() -> Result<(), Box<dyn Error>> {
+    // Abonné avant la première lecture : aucun changement ne passe entre les deux.
+    let mut changes = Changes::subscribe()?;
+    let mut applied = None;
+    loop {
+        let known = tailscale::own_devices()?;
+        if known.is_some() && known != applied {
+            known.iter().try_for_each(OwnDevices::apply)?;
+            applied = known;
+        }
+        changes.wait()?;
+    }
+}
+
+/// Les appareils à montrer dans `status`.
+pub fn status() -> Vec<Device> {
+    OwnDevices::load()
+        .unwrap_or_else(|error| {
+            eprintln!("{SAVED}: {error}");
+            OwnDevices::default()
+        })
+        .devices
+}

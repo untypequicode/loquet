@@ -73,6 +73,22 @@ let
     "une autre interface dans trustedInterfaces est acceptée" =
       failures { networking.firewall.trustedInterfaces = [ "br0" ]; } == [ ];
 
+    "Tailscale dans trustedInterfaces est refusé" =
+      mentions [ "trustedInterfaces" "tailscale0" ]
+        (failures {
+          services.tailscale.enable = true;
+          networking.firewall.trustedInterfaces = [ "tailscale0" ];
+        });
+
+    "Tailscale sans interface réseau est refusé" = mentions [ "userspace-networking" ] (failures {
+      services.tailscale = {
+        enable = true;
+        interfaceName = "userspace-networking";
+      };
+    });
+
+    "Tailscale est accepté" = failures { services.tailscale.enable = true; } == [ ];
+
     "un groupe dont le lien n'existe pas est refusé" = mentions [ "friends" "wg-typo" ] (failures {
       services.loquet.groups.friends.link = lib.mkForce "wg-typo";
     });

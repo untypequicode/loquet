@@ -122,7 +122,7 @@ pub fn enforce(config: &Config, groups: &[Group], openings: &Openings) -> io::Re
 }
 
 /// Une seule transaction : tout est appliqué, ou rien.
-fn load(commands: &str) -> io::Result<()> {
+pub fn load(commands: &str) -> io::Result<()> {
     let mut nft = Command::new("nft")
         .args(["-f", "-"])
         .stdin(Stdio::piped())
@@ -146,7 +146,7 @@ pub fn replace_file(path: &Path, content: &[u8]) -> io::Result<()> {
     fs::rename(temporary, path)
 }
 
-fn block(chain: &str, rules: &str) -> String {
+pub fn block(chain: &str, rules: &str) -> String {
     format!("chain {chain} {{\n{rules}}}\n")
 }
 
@@ -222,7 +222,7 @@ fn accept(direction: &str, port: &str, access: &Access) -> Vec<String> {
     }
 }
 
-fn addresses(addresses: &[IpAddr], family: &str) -> Option<String> {
+pub fn addresses(addresses: &[IpAddr], family: &str) -> Option<String> {
     let addresses: BTreeSet<&IpAddr> = addresses
         .iter()
         .filter(|address| address.is_ipv6() == (family == "ip6"))
