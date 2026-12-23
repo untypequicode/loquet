@@ -32,8 +32,17 @@ pub enum ConfigError {
     Missing(&'static str),
 }
 
-/// Crée le lien. Ce qu'il faut afficher ensuite.
-pub fn import(file: &str, name: Option<&str>, messages: &Messages) -> Result<String, String> {
+/// Une config lue, prête à importer.
+pub struct Import {
+    pub link: String,
+    /// Le fichier lu, dont le chemin est complet.
+    pub path: PathBuf,
+    /// Ce qui est gardé, remplacé et retiré.
+    pub summary: Vec<String>,
+    pub request: Request,
+}
+
+pub fn read(file: &str, name: Option<&str>, messages: &Messages) -> Result<Import, String> {
     let unreadable = |error: io::Error| format!("{file} : {error}");
     let path = fs::canonicalize(file).map_err(unreadable)?;
     let name = match name {
@@ -50,13 +59,25 @@ pub fn import(file: &str, name: Option<&str>, messages: &Messages) -> Result<Str
         .and_then(|file| file.take(MAX_FILE_BYTES).read_to_string(&mut text))
         .map_err(unreadable)?;
     let (config, removed) = parse(&text).map_err(|error| messages.config_error(&error))?;
-    drop(text);
+    Ok(Import {
+        path,
+        summary: summary(&config, &removed, messages),
+        request: Request::Import {
+            link: link.clone(),
+            config,
+        },
+        link,
+    })
+}
 
-    let mut lines = summary(&config, &removed, messages);
-    let request = Request::Import {
-        link: link.clone(),
-        config,
-    };
+/// Crée le lien. Ce qu'il faut afficher ensuite.
+pub fn import(file: &str, name: Option<&str>, messages: &Messages) -> Result<String, String> {
+    let Import {
+        link,
+        path,
+        summary: mut lines,
+        request,
+    } = read(file, name, messages)?;
     match ask(&request, messages)? {
         Response::Changed { .. } => {}
         Response::Refused(refusal) => return Err(messages.refusal(&refusal)),
@@ -75,12 +96,12 @@ pub fn import(file: &str, name: Option<&str>, messages: &Messages) -> Result<Str
     }
 }
 
-fn original_left(path: &Path, messages: &Messages) -> String {
+pub fn original_left(path: &Path, messages: &Messages) -> String {
     let path = path.display().to_string();
     messages.original_left.replace("{}", &path)
 }
 
-fn delete_if_agreed(path: &PathBuf, messages: &Messages) -> Result<String, String> {
+fn delete_if_agreed(path: &Path, messages: &Messages) -> Result<String, String> {
     let shown = path.display().to_string();
     print!("{} ", messages.delete_original.replace("{}", &shown));
     let mut answer = String::new();
@@ -90,7 +111,11 @@ fn delete_if_agreed(path: &PathBuf, messages: &Messages) -> Result<String, Strin
     if !["o", "oui", "y", "yes"].contains(&answer.trim().to_lowercase().as_str()) {
         return Ok(original_left(path, messages));
     }
-    fs::remove_file(path).map_err(|error| format!("{shown} : {error}"))?;
+    delete_original(path, messages)
+}
+
+pub fn delete_original(path: &Path, messages: &Messages) -> Result<String, String> {
+    fs::remove_file(path).map_err(|error| format!("{} : {error}", path.display()))?;
     Ok(messages.original_deleted.to_owned())
 }
 

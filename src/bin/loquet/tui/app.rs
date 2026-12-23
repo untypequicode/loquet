@@ -1,16 +1,21 @@
 //! Ce que l'interface sait et ce que font les touches, sans terminal ni socket.
 
-use std::{net::Shutdown, os::unix::net::UnixStream, sync::Arc, time::Duration};
+mod manage;
 
-use loquet::protocol::{Lasting, Refusal, Request, Response, Scope, Status};
+use std::{net::Shutdown, os::unix::net::UnixStream, path::PathBuf, sync::Arc, time::Duration};
+
+use loquet::protocol::{Lasting, Refusal, RemovedMember, Request, Response, Scope};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use rustix::time::{ClockId, clock_gettime};
 
 use super::{
-    board::{Board, Entry, scope_name},
+    board::{Board, Entry, Known, scope_name},
+    form::Form,
     text::{Texts, fill},
 };
 use crate::{Messages, args};
+
+pub use manage::{Confirm, Menu};
 
 const HALF_HOUR: u64 = 30 * 60;
 const TWO_HOURS: u64 = 2 * 60 * 60;
@@ -29,7 +34,7 @@ const INFO_LASTS: Duration = Duration::from_secs(12);
 pub struct App {
     pub messages: &'static Messages,
     pub board: Board,
-    /// La place du groupe choisi.
+    /// La place du groupe choisi. Les services et les liens viennent après.
     pub entry: usize,
     /// La ligne choisie dans le détail.
     pub row: usize,
@@ -45,6 +50,9 @@ pub struct App {
     /// Le travail qui a besoin du terminal pour demander le mot de passe.
     pub needs_terminal: Option<u64>,
     refresh: Refresh,
+    previews: Previews,
+    /// Ce qui vient d'être créé, à choisir dès qu'il apparaît.
+    created: Option<(Page, Option<Row>)>,
     /// Jusqu'où le temps restant est décompté.
     counted: Duration,
     pub quit: bool,
@@ -58,6 +66,35 @@ struct Refresh {
     last: Duration,
 }
 
+/// Les questions à `loquetd` sur ce qui est en train d'être écrit. Une seule à la fois,
+/// et seule la dernière compte.
+#[derive(Default)]
+struct Previews {
+    last: u64,
+    running: bool,
+    next: Option<(u64, Request)>,
+}
+
+/// Ce que montre le volet de droite.
+#[derive(Clone, PartialEq)]
+pub enum Page {
+    Group {
+        is_own: bool,
+        permanent: bool,
+        name: String,
+    },
+    Services,
+    Links,
+}
+
+/// Une ligne du volet de droite.
+#[derive(Clone, PartialEq)]
+pub enum Row {
+    Part(Scope),
+    Service(String),
+    Link(String),
+}
+
 pub struct Notice {
     pub is_error: bool,
     pub text: String,
@@ -68,6 +105,14 @@ pub enum Modal {
     Open(OpenForm),
     Cut,
     Help,
+    Menu(Menu),
+    Form(Form),
+    Confirm(Box<Confirm>),
+    /// Une réponse à lire, ou un rappel.
+    Message {
+        title: String,
+        lines: Vec<String>,
+    },
 }
 
 /// Une demande de changement en cours.
@@ -91,6 +136,22 @@ pub enum Purpose {
     },
     Cut,
     Lift,
+    Check,
+    Manage {
+        /// Ce qui a été rempli, à rendre en cas de refus.
+        form: Option<Box<Form>>,
+        done: String,
+        created: Option<(Page, Option<Row>)>,
+        /// Le fichier importé.
+        original: Option<PathBuf>,
+    },
+}
+
+impl Purpose {
+    /// Fermer, couper et tester ne demandent jamais de mot de passe.
+    fn may_ask_password(&self) -> bool {
+        !matches!(self, Self::Close { .. } | Self::Cut | Self::Check)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -121,7 +182,8 @@ pub struct OpenForm {
 
 /// Ce que `loquetd` a répondu, ou où en est une demande.
 pub enum Event {
-    Status(Result<Status, String>),
+    Status(Result<Known, String>),
+    Preview(u64, Result<Response, String>),
     PasswordAsked(u64, UnixStream),
     Answer(u64, Result<Response, String>),
 }
@@ -133,10 +195,10 @@ fn now() -> Duration {
 }
 
 impl App {
-    pub fn new(status: Status, messages: &'static Messages) -> Self {
+    pub fn new(known: Known, messages: &'static Messages) -> Self {
         Self {
             messages,
-            board: Board::new(status, messages),
+            board: Board::new(known, messages),
             entry: 0,
             row: 0,
             in_detail: false,
@@ -151,6 +213,8 @@ impl App {
                 last: now(),
                 ..Refresh::default()
             },
+            previews: Previews::default(),
+            created: None,
             counted: now(),
             quit: false,
         }
@@ -162,6 +226,43 @@ impl App {
 
     pub fn current(&self) -> Option<&Entry> {
         self.board.entries.get(self.entry)
+    }
+
+    fn page_at(&self, place: usize) -> Page {
+        match self.board.entries.get(place) {
+            Some(entry) => Page::Group {
+                is_own: entry.is_own,
+                permanent: entry.group.permanent,
+                name: entry.group.name.clone(),
+            },
+            None if place == self.board.entries.len() => Page::Services,
+            None => Page::Links,
+        }
+    }
+
+    pub fn page(&self) -> Page {
+        self.page_at(self.entry)
+    }
+
+    /// Combien de lignes on peut choisir à droite.
+    fn rows(&self) -> usize {
+        match self.page() {
+            Page::Group { .. } => self.current().map_or(0, Entry::rows),
+            Page::Services => self.board.services.len(),
+            Page::Links => self.board.links.len(),
+        }
+    }
+
+    fn row_at(&self, row: usize) -> Option<Row> {
+        let (services, links) = (&self.board.services, &self.board.links);
+        match self.page() {
+            Page::Group { .. } => {
+                let entry = self.current().filter(|entry| row < entry.rows())?;
+                Some(Row::Part(entry.scope_at(row)))
+            }
+            Page::Services => Some(Row::Service(services.get(row)?.service.name.clone())),
+            Page::Links => Some(Row::Link(links.get(row)?.name.clone())),
+        }
     }
 
     /// Le groupe de ce nom. Mes PC n'en est pas un pour `loquetd`.
@@ -273,46 +374,50 @@ impl App {
                 }
             }
             Event::Answer(id, result) => self.finish(id, result),
+            Event::Preview(id, result) => self.show_preview(id, result),
         }
     }
 
-    fn show_status(&mut self, result: Result<Status, String>) {
+    fn show_status(&mut self, result: Result<Known, String>) {
         self.refresh.running = false;
         // Quelque chose a changé entre-temps : une autre demande va suivre.
         if self.refresh.needed {
             return;
         }
-        let status = match result {
-            Ok(status) => status,
+        let known = match result {
+            Ok(known) => known,
             Err(explanation) => {
                 self.outdated = Some(explanation);
                 return;
             }
         };
         self.outdated = None;
-        let identity = |entry: &Entry| {
-            (
-                entry.is_own,
-                entry.group.permanent,
-                entry.group.name.clone(),
-            )
-        };
-        let chosen = self.current().map(identity);
-        let target = self.target();
-        self.board = Board::new(status, self.messages);
+        let mut chosen = (
+            self.page(),
+            self.in_detail.then(|| self.row_at(self.row)).flatten(),
+        );
+        self.board = Board::new(known, self.messages);
         self.counted = now();
 
+        let created = self.created.take();
         // Le choix reste sur la même chose, même si la liste a changé.
-        let entries = &self.board.entries;
-        let same = entries.iter().position(|e| Some(identity(e)) == chosen);
-        self.entry = same.unwrap_or(self.entry.min(entries.len().saturating_sub(1)));
-        let rows = self.current().map_or(0, Entry::rows);
-        self.in_detail &= rows > 0 && same.is_some();
-        self.row = match self.current() {
-            Some(entry) if self.in_detail => (0..rows)
-                .find(|row| entry.scope_at(*row) == target)
-                .unwrap_or_else(|| self.row.min(rows - 1)),
-            _ => 0,
+        let last = self.board.entries.len() + 1;
+        let find = |page: &Page| (0..=last).find(|place| self.page_at(*place) == *page);
+        if let Some(created) = created
+            && find(&created.0).is_some()
+        {
+            chosen = created;
+        }
+        let same = find(&chosen.0);
+        self.entry = same.unwrap_or(self.entry.min(last));
+        let rows = self.rows();
+        self.in_detail = rows > 0 && same.is_some() && chosen.1.is_some();
+        self.row = if self.in_detail {
+            (0..rows)
+                .find(|row| self.row_at(*row) == chosen.1)
+                .unwrap_or_else(|| self.row.min(rows - 1))
+        } else {
+            0
         };
         let groups: Vec<&str> = self
             .board
@@ -340,7 +445,8 @@ impl App {
         let job = self.jobs.remove(index);
         self.refresh.needed = true;
         match result {
-            Ok(Response::Changed { .. }) => self.succeed(job.purpose),
+            Ok(Response::Changed { removed, .. }) => self.succeed(job.purpose, &removed),
+            Ok(Response::Check(check)) => self.show_check(&check),
             Ok(Response::LockedDown { not_saved }) => {
                 self.board.cut();
                 if let Some(error) = not_saved {
@@ -350,10 +456,13 @@ impl App {
             Ok(Response::Refused(Refusal::NotAuthorized | Refusal::NoAgent)) | Err(_)
                 if job.cancelled =>
             {
-                self.info(self.texts().password_cancelled);
+                let cancelled = self.texts().password_cancelled;
+                if !self.give_back(job.purpose, cancelled) {
+                    self.info(cancelled);
+                }
             }
             Ok(Response::Refused(refusal)) => {
-                let explanation = self.messages.refusal(&refusal);
+                let explanation = self.explain(&refusal);
                 match (refusal, job.purpose) {
                     // Pour corriger la durée sans tout refaire.
                     (Refusal::SensitiveTooLong(_), Purpose::Open(form))
@@ -364,19 +473,19 @@ impl App {
                             ..form
                         }));
                     }
-                    _ => self.error(explanation),
+                    (_, purpose) => self.fail(purpose, &explanation),
                 }
             }
             // Le pire à taire : le propriétaire croirait que tout est coupé.
             Err(explanation) if matches!(job.purpose, Purpose::Cut) => {
                 self.error(fill(self.messages.lockdown_failed, &[&explanation]));
             }
-            Err(explanation) => self.error(explanation),
-            Ok(_) => self.error(self.messages.version_mismatch),
+            Err(explanation) => self.fail(job.purpose, &explanation),
+            Ok(_) => self.fail(job.purpose, self.messages.version_mismatch),
         }
     }
 
-    fn succeed(&mut self, purpose: Purpose) {
+    fn succeed(&mut self, purpose: Purpose, removed: &[RemovedMember]) {
         let texts = self.texts();
         match purpose {
             Purpose::Open(form) => {
@@ -401,8 +510,21 @@ impl App {
                 }
                 self.info(text);
             }
-            Purpose::Cut => {}
+            Purpose::Cut | Purpose::Check => {}
             Purpose::Lift => self.info(texts.lifted),
+            Purpose::Manage {
+                done,
+                created,
+                original,
+                ..
+            } => {
+                self.created = created;
+                self.info(done);
+                if let Some(original) = original {
+                    self.offer_deletion(original);
+                }
+                self.remind(removed);
+            }
         }
     }
 
@@ -446,7 +568,7 @@ impl App {
     /// Abandonne ce qui attend, ou pourrait attendre, un mot de passe.
     pub fn cancel_password(&mut self) {
         for job in &mut self.jobs {
-            if matches!(job.purpose, Purpose::Close { .. } | Purpose::Cut) {
+            if !job.purpose.may_ask_password() {
                 continue;
             }
             job.cancelled = true;
@@ -458,9 +580,8 @@ impl App {
 
     /// Une seule question à la fois. Vrai s'il y en a déjà une, et le dit.
     fn is_asking_already(&mut self) -> bool {
-        let asking = self.jobs.iter().any(|job| {
-            !job.cancelled && !matches!(job.purpose, Purpose::Close { .. } | Purpose::Cut)
-        });
+        let mut jobs = self.jobs.iter();
+        let asking = jobs.any(|job| !job.cancelled && job.purpose.may_ask_password());
         if asking {
             self.info(self.texts().password_already_asked);
         }
@@ -494,7 +615,9 @@ impl App {
             self.quit |= key.code == KeyCode::Char('c');
             return;
         }
-        if key.code == KeyCode::Char('!') {
+        // Pendant une coupure il n'y a plus d'urgence : dans un texte, « ! » s'écrit.
+        let writes = self.board.lockdown && !is_tiny && self.takes_text();
+        if key.code == KeyCode::Char('!') && !writes {
             self.emergency();
             return;
         }
@@ -508,15 +631,24 @@ impl App {
         }
         match self.modals.pop() {
             None => self.main_key(key.code),
-            Some(_) if key.code == KeyCode::Esc => {}
+            Some(modal) if key.code == KeyCode::Esc => self.dismiss(modal),
             Some(Modal::Help) => {}
+            // Ce rappel ou cette réponse ne doit pas disparaître par une touche en trop.
+            Some(Modal::Message { .. }) if key.code == KeyCode::Enter => {}
+            Some(message @ Modal::Message { .. }) => self.modals.push(message),
             Some(Modal::Cut) if key.code == KeyCode::Enter => {
                 self.modals.clear();
                 // Son ouverture serait refusée de toute façon.
                 self.cancel_password();
                 self.start(Request::Lockdown, Purpose::Cut);
             }
+            Some(Modal::Cut) if key.code == KeyCode::Tab && !is_tiny && self.takes_text() => {
+                self.write("!");
+            }
             Some(Modal::Cut) => self.modals.push(Modal::Cut),
+            Some(Modal::Menu(menu)) => self.menu_key(key.code, menu),
+            Some(Modal::Form(form)) => self.manage_key(key.code, form),
+            Some(Modal::Confirm(confirm)) => self.confirm_key(key.code, *confirm),
             Some(Modal::Open(form)) => self.form_key(key.code, form),
         }
     }
@@ -533,7 +665,7 @@ impl App {
     }
 
     fn main_key(&mut self, code: KeyCode) {
-        let rows = self.current().map_or(0, Entry::rows);
+        let rows = self.rows();
         match code {
             KeyCode::Char('q') => self.quit = true,
             KeyCode::Char('?') => self.modals.push(Modal::Help),
@@ -546,6 +678,7 @@ impl App {
             KeyCode::Up | KeyCode::Char('k') => self.choose(self.entry.saturating_sub(1)),
             KeyCode::Down | KeyCode::Char('j') => self.choose(self.entry + 1),
             KeyCode::Tab => self.in_detail = !self.in_detail && rows > 0,
+            KeyCode::Enter if self.in_detail => self.modify(),
             KeyCode::Right | KeyCode::Enter | KeyCode::Char('l') => self.in_detail = rows > 0,
             KeyCode::Left | KeyCode::Char('h') => self.in_detail = false,
             KeyCode::Esc if self.password_wait().is_some() => self.cancel_password(),
@@ -553,12 +686,16 @@ impl App {
             KeyCode::Esc => self.in_detail = false,
             KeyCode::Char('o') => self.ask_open(),
             KeyCode::Char('f') => self.close(),
+            KeyCode::Char('a') => self.add(),
+            KeyCode::Char('m') => self.modify(),
+            KeyCode::Char('s') | KeyCode::Delete => self.remove(),
+            KeyCode::Char('t') => self.test(),
             _ => {}
         }
     }
 
     fn choose(&mut self, entry: usize) {
-        self.entry = entry.min(self.board.entries.len().saturating_sub(1));
+        self.entry = entry.min(self.board.entries.len() + 1);
         self.row = 0;
     }
 
@@ -585,7 +722,7 @@ impl App {
                 self.start(request, Purpose::Reopen(group));
             }
         } else if entry.group.link.is_none() {
-            self.error(self.messages.refusal(&Refusal::NoLink(group)));
+            self.error(self.explain(&Refusal::NoLink(group)));
         } else {
             let extends = entry.extendable(&scope).map(|opening| opening.id);
             self.modals.push(Modal::Open(OpenForm {
