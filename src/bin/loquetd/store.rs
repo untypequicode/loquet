@@ -130,6 +130,7 @@ impl Store {
             incoming: Access::Only(group.incoming.clone()),
             outgoing: group.outgoing.clone(),
             sensitive: Vec::new(),
+            sensitive_permissions: Vec::new(),
         })
     }
 

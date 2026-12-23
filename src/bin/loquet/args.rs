@@ -336,7 +336,7 @@ impl Words {
 }
 
 /// `45s`, `30min`, `2h`, `1h30` ou `1j`, en secondes.
-fn duration(word: String) -> Result<u64, UsageError> {
+pub fn duration(word: String) -> Result<u64, UsageError> {
     let invalid = || UsageError::InvalidDuration(word.clone());
     let (mut total, mut after_hours) = (0_u64, false);
     let mut rest = word.as_str();
