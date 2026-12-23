@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     filter::{self, RUNTIME_DIR},
-    published, store,
+    published, signal_change, store,
     tailscale::{self, Changes},
 };
 
@@ -46,6 +46,10 @@ impl OwnDevices {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(error) => Err(error),
         }
+    }
+
+    fn names(&self) -> Vec<String> {
+        self.devices.iter().map(|d| d.name.clone()).collect()
     }
 
     fn rules(&self) -> String {
@@ -116,11 +120,21 @@ pub fn follow() -> Result<(), Box<dyn Error>> {
     // Abonné avant la première lecture : aucun changement ne passe entre les deux.
     let mut changes = Changes::subscribe()?;
     let mut applied = None;
+    let mut names = OwnDevices::load().map(|saved| saved.names()).ok();
     loop {
         let known = tailscale::own_devices()?;
         if known.is_some() && known != applied {
             known.iter().try_for_each(OwnDevices::apply)?;
+            // Un nom de Mes PC l'emporte sur le même nom chez un membre.
+            let new_names = known.as_ref().map(OwnDevices::names);
+            if names != new_names {
+                if let Err(error) = crate::refresh() {
+                    eprintln!("cannot update the names: {error}");
+                }
+                names = new_names;
+            }
             applied = known;
+            signal_change();
         }
         changes.wait()?;
     }

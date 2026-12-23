@@ -82,6 +82,16 @@ let
       description = "Les appareils du membre. Tous ont ses autorisations.";
     };
 
+    primaryDevice = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "laptop";
+      description = ''
+        L'appareil auquel mène le nom du membre, comme dans `http://alice:3000`. Inutile s'il
+        n'en a qu'un.
+      '';
+    };
+
     # Les autorisations de ce seul membre, ajoutées à celles du groupe.
     incoming = permissions;
     outgoing = permissions;
