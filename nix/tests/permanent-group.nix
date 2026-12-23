@@ -217,6 +217,8 @@ in
                 "name": "friends",
                 "permanent": True,
                 "active": True,
+                "link": "wg-friends",
+                "openings": [],
                 "members": [{
                     "name": "alice",
                     "devices": [
