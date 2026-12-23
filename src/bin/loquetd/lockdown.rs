@@ -96,21 +96,22 @@ pub fn write_rules(locked: bool) -> io::Result<()> {
 /// Les commandes qui remplissent ou vident les chaînes. Elles échouent si la table
 /// ne les a pas : les créer ferait croire à une coupure sans effet.
 pub fn transaction(locked: bool) -> String {
-    format!(
-        "flush chain inet loquet groups_in\n\
-         flush chain inet loquet groups_out\n\
-         table inet loquet {{\n{}}}\n",
-        groups_rules(locked)
-    )
+    let flush: String = filter::CHAINS
+        .iter()
+        .map(|(suffix, _)| format!("flush chain inet loquet groups_{suffix}\n"))
+        .collect();
+    format!("{flush}table inet loquet {{\n{}}}\n", groups_rules(locked))
 }
 
 fn groups_rules(locked: bool) -> String {
     if locked {
         return String::new();
     }
-    ["in", "out"]
-        .map(|side| {
-            format!("chain groups_{side} {{\njump permanent_{side}\njump openings_{side}\n}}\n")
+    filter::CHAINS
+        .iter()
+        .map(|(suffix, _)| {
+            let jumps = format!("jump permanent_{suffix}\njump openings_{suffix}\n");
+            filter::block(&format!("groups_{suffix}"), &jumps)
         })
-        .concat()
+        .collect()
 }
