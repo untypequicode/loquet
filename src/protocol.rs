@@ -22,60 +22,177 @@ const MAX_MESSAGE_BYTES: u64 = 1024 * 1024;
 #[serde(rename_all = "snake_case")]
 pub enum Request {
     Status,
+    Change(Change),
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Response {
     Status(Status),
+    /// Le changement est fait et conservé.
+    Changed {
+        /// Les membres retirés d'un groupe.
+        removed: Vec<RemovedMember>,
+    },
+    /// Rien n'a changé.
+    Refused(Refusal),
     /// Demande illisible, par exemple après une mise à jour d'un seul des deux
     /// programmes.
     BadRequest,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Status {
     pub groups: Vec<Group>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Group {
     pub name: String,
     /// Déclaré dans NixOS, et actif dès le démarrage.
     pub permanent: bool,
+    /// Éteint, un groupe ne laisse rien passer.
+    pub active: bool,
     pub members: Vec<Member>,
     pub incoming: Access,
     pub outgoing: Access,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Member {
     pub name: String,
     pub devices: Vec<Device>,
+    /// Les autorisations de ce seul membre, ajoutées à celles du groupe.
+    #[serde(default)]
+    pub incoming: Ports,
+    #[serde(default)]
+    pub outgoing: Ports,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Device {
     pub name: String,
     pub addresses: Vec<IpAddr>,
 }
 
-/// Ce que les autorisations laissent passer dans un sens.
+/// Un changement des groupes limités.
 #[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Change {
+    GroupAdd {
+        group: String,
+    },
+    GroupRename {
+        group: String,
+        new_name: String,
+    },
+    GroupRemove {
+        group: String,
+    },
+    MemberAdd {
+        group: String,
+        member: String,
+    },
+    MemberRemove {
+        group: String,
+        member: String,
+    },
+    /// Crée l'appareil, ou lui ajoute des adresses.
+    DeviceAdd {
+        member: String,
+        device: String,
+        addresses: Vec<IpAddr>,
+    },
+    /// Sans adresse, tout l'appareil est retiré.
+    DeviceRemove {
+        member: String,
+        device: String,
+        addresses: Vec<IpAddr>,
+    },
+    PermissionAdd(Permission),
+    PermissionRemove(Permission),
+}
+
+/// Le droit, pour un groupe ou l'un de ses membres, de joindre des ports dans un sens.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Permission {
+    pub group: String,
+    /// Le membre seul concerné, ou tout le groupe.
+    pub member: Option<String>,
+    pub direction: Direction,
+    pub target: Target,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Direction {
+    Incoming,
+    Outgoing,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Target {
+    /// Tout, ce qui n'existe que pour le sortant d'un groupe.
+    All,
+    Ports(Protocol, PortRange),
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Protocol {
+    Tcp,
+    Udp,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RemovedMember {
+    pub name: String,
+    /// Les autres groupes limités où il est encore.
+    pub still_in: Vec<String>,
+}
+
+/// Pourquoi un changement n'a pas été fait.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    /// Le groupe est déclaré dans NixOS.
+    PermanentGroup(String),
+    /// Le membre n'existe que dans des groupes déclarés dans NixOS.
+    PermanentMember(String),
+    UnknownGroup(String),
+    GroupExists(String),
+    UnknownMember(String),
+    AlreadyMember(String),
+    NotMember(String),
+    UnknownDevice(String),
+    UnknownAddress(IpAddr),
+    UnknownPermission,
+    InvalidName(String),
+    /// Le mot de passe n'a pas été donné.
+    NotAuthorized,
+    /// Trop de demandes attendent un mot de passe.
+    Busy,
+    SaveFailed(String),
+}
+
+/// Ce que les autorisations laissent passer dans un sens.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Access {
     All,
     Only(Ports),
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Ports {
     pub tcp: Vec<PortRange>,
     pub udp: Vec<PortRange>,
 }
 
 /// Les deux bornes sont comprises. Un port seul est une plage d'un port.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PortRange {
     pub from: u16,
     pub to: u16,
@@ -103,6 +220,15 @@ impl Connection {
             stream,
             deadline: Instant::now() + timeout,
         }
+    }
+
+    /// Repart pour un nouveau délai, après une attente que l'autre ne maîtrise pas.
+    pub fn restart_timeout(&mut self, timeout: Duration) {
+        self.deadline = Instant::now() + timeout;
+    }
+
+    pub fn stream(&self) -> &UnixStream {
+        &self.stream
     }
 
     pub fn send(&mut self, message: &impl Serialize) -> io::Result<()> {
@@ -149,4 +275,12 @@ impl Write for Connection {
     fn flush(&mut self) -> io::Result<()> {
         self.stream.flush()
     }
+}
+
+/// Faux si le nom ne peut pas être affiché ni retapé sans ambiguïté.
+pub fn is_valid_name(name: &str) -> bool {
+    (1..=63).contains(&name.chars().count())
+        && !name.starts_with('-')
+        && name.trim() == name
+        && !name.chars().any(char::is_control)
 }
