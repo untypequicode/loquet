@@ -5,7 +5,7 @@ use std::net::IpAddr;
 
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::{ConflictKind, Protocol};
+use crate::protocol::{ConflictKind, LinkKind, Protocol};
 
 /// Ce membre peut-il joindre ce port de ce PC ?
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -30,6 +30,8 @@ pub struct Check {
 pub struct AddressCheck {
     pub device: String,
     pub address: IpAddr,
+    #[serde(default)]
+    pub via: LinkKind,
     #[serde(flatten)]
     pub verdict: Verdict,
 }
@@ -57,6 +59,10 @@ pub enum Blocked {
     },
     LinkStopped {
         link: String,
+    },
+    /// Tailscale ne montre plus cet appareil, ou ne répond pas.
+    NotShared {
+        device: String,
     },
     /// Rien d'ouvert dans ce groupe ne donne l'accès.
     GroupOff {

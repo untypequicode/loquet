@@ -31,7 +31,8 @@ let
           }) member.devices;
         }) group.members;
       }) cfg.groups;
-      tailscale = config.services.tailscale.enable;
+      tailscale =
+        if config.services.tailscale.enable then config.services.tailscale.interfaceName else null;
       hosts = pkgs.concatText "hosts" config.networking.hostFiles;
       primaries = cfg.primaryDevices;
       inherit (cfg) services;

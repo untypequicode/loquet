@@ -4,6 +4,7 @@ mod access;
 mod approval;
 mod check;
 mod declared;
+mod devices;
 mod export;
 mod filter;
 mod imports;
@@ -18,6 +19,7 @@ mod polkit;
 mod ports;
 mod published;
 mod services;
+mod shared;
 mod store;
 mod tailscale;
 
@@ -55,7 +57,7 @@ use rustix::{
     io::retry_on_intr,
 };
 
-use access::incoming_ports;
+use access::{Via, incoming_ports};
 use approval::{Approval, Snapshot};
 use declared::Declared;
 use network::Network;
@@ -63,6 +65,7 @@ use openings::{Openings, find, is_declared_twice, now};
 use polkit::Answer;
 use serde::Deserialize;
 use services::Catalog;
+use shared::Shared;
 use store::Store;
 
 /// Un client muet ou trop lent ne doit pas bloquer les suivants.
@@ -89,7 +92,7 @@ const READY_TIMEOUT: Duration = Duration::from_secs(15);
 struct ConfigFile {
     links: BTreeMap<String, Link>,
     chains: BTreeMap<String, String>,
-    tailscale: bool,
+    tailscale: Option<String>,
     hosts: PathBuf,
     primaries: BTreeMap<String, String>,
     #[serde(flatten)]
@@ -104,8 +107,10 @@ struct Config {
     groups: Vec<Group>,
     /// Le début du nom des chaînes nftables de chaque groupe permanent.
     chains: BTreeMap<String, String>,
-    /// Tailscale est là, et Mes PC avec lui.
-    tailscale: bool,
+    /// L'interface de Tailscale, s'il est là, et Mes PC avec lui.
+    tailscale: Option<String>,
+    /// Les adresses de ce PC sur Tailscale, si un autre compte y partage un appareil.
+    tailscale_addresses: Vec<IpAddr>,
     /// Les hôtes déclarés dans NixOS, au format de `/etc/hosts`.
     hosts: PathBuf,
     /// Les appareils principaux choisis dans NixOS, par membre.
@@ -125,12 +130,28 @@ struct Link {
 }
 
 impl Config {
-    /// Ajoute les liens importés à ceux de NixOS.
+    /// Ajoute les liens importés à ceux de NixOS, et ce que Tailscale dit de ce PC.
     fn with_imported(mut self, store: &Store) -> Self {
         let imported = store.links().iter();
         self.links
             .extend(imported.map(|(name, link)| (name.clone(), link.into())));
+        self.tailscale_addresses = Shared::load().pc;
         self
+    }
+
+    /// L'interface d'un lien, et les adresses de ce PC dessus.
+    fn interface(&self, via: &Via) -> Option<(&str, &[IpAddr])> {
+        match via {
+            Via::Wireguard(name) => {
+                let (name, link) = self.links.get_key_value(name)?;
+                Some((name, &link.addresses))
+            }
+            Via::Tailscale => Some((self.tailscale.as_deref()?, &self.tailscale_addresses)),
+        }
+    }
+
+    fn interfaces(&self) -> impl Iterator<Item = &String> {
+        self.links.keys().chain(&self.tailscale)
     }
 }
 
@@ -166,6 +187,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command] if command == "refresh" => refresh(),
         [command] if command == "restore-own-devices" => own_devices::restore(),
         [command] if command == "follow-own-devices" => own_devices::follow(),
+        [command] if command == "withdraw-shared-devices" => shared::withdraw(),
         [command] if command == "usable" => print_usable(),
         [command, lockdown_file] if command == "boot" => {
             Ok(lockdown::boot(lockdown_file.as_ref())?)
@@ -190,7 +212,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [config_file, store_file] => serve(config_file.as_ref(), store_file.as_ref()),
         _ => Err(
             "usage: loquetd <config> <restricted groups> | rules <config> | refresh \
-                   | restore-own-devices | follow-own-devices \
+                   | restore-own-devices | follow-own-devices | withdraw-shared-devices \
                    | usable | network-changed <config> <restricted groups> \
                   | write-hosts <config> <restricted groups> \
                   | up <restricted groups> <link> | boot <lockdown>"
@@ -304,6 +326,7 @@ fn read_config(path: &Path) -> Result<Config, Box<dyn Error>> {
         groups,
         chains: config.chains,
         tailscale: config.tailscale,
+        tailscale_addresses: Vec::new(),
         hosts: config.hosts,
         primaries: config.primaries,
         services,
@@ -335,6 +358,7 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
             | Request::LiftLockdown),
         ) => {
             service.name_opening(&mut request);
+            name_shared_device(&mut request);
             match service.request(&request, &Approval::default()) {
                 Ok(response) => {
                     // Chiffrer la clé d'un lien a pu prendre du temps.
@@ -424,9 +448,12 @@ impl Service {
         let mut groups: Vec<Group> = store.groups().collect();
         for group in &mut groups {
             if group.link.is_none() {
-                group.link.clone_from(&only_link);
+                let tailscale = self.config.tailscale.as_ref();
+                let tailscale = tailscale.filter(|_| shared::has_tailscale(group));
+                group.link = only_link.as_ref().or(tailscale).cloned();
             }
         }
+        Shared::load().fill(&mut groups);
         groups.extend(self.config.groups.iter().cloned());
         let catalog = store.catalog(&self.config.services);
         for group in &mut groups {
@@ -449,7 +476,8 @@ impl Service {
                 !locked && (!openings.is_restricted_now(group) || !group.openings.is_empty());
         }
         groups.sort_by(|a, b| a.name.cmp(&b.name));
-        let own_devices = self.config.tailscale.then(own_devices::status);
+        let tailscale = self.config.tailscale.as_ref();
+        let own_devices = tailscale.map(|_| own_devices::status());
         let network = Network::read(&self.config(store).links);
         let conflicts = network.conflicts(&groups);
         let names = names::list(&self.config, store, &network).unwrap_or_else(|error| {
@@ -457,6 +485,7 @@ impl Service {
             Vec::new()
         });
         Response::Status(Status {
+            shared_devices: Shared::load().unattached(&mut groups),
             own_devices,
             lockdown: locked,
             groups,
@@ -656,7 +685,9 @@ impl Service {
         let (store, openings) = (&state.store, &mut state.openings);
         let groups = self.groups(store);
         let group = find(&groups, name).ok_or_else(|| Refusal::UnknownGroup(name.into()))?;
-        if let Some(link) = &group.link {
+        if let Some(link) = &group.link
+            && group.link != self.config.tailscale
+        {
             self.check_link(store, link)?;
         }
         openings.open(group, scope.clone(), lasting, now())?;
@@ -771,7 +802,7 @@ impl Service {
         let mut state = self.state();
         state.locked = true;
         state.openings.close_all();
-        let cut = lockdown::cut(&self.config(&state.store).links);
+        let cut = lockdown::cut(self.config(&state.store).interfaces());
         let saved = lockdown::save(&self.lockdown_file);
         // Oublie aussi les ouvertures dans les fichiers et sur les liens.
         if let Err(error) = self.enforce(&state) {
@@ -863,6 +894,16 @@ impl Service {
             eprintln!("names: {error}");
         }
         Ok(())
+    }
+}
+
+/// L'appareil Tailscale à associer est celui d'avant l'attente du mot de passe, même si un
+/// autre prend son nom ou son adresse entre-temps.
+fn name_shared_device(request: &mut Request) {
+    if let Request::Change(Change::DeviceAttach { shared, .. }) = request
+        && let Ok(found) = Shared::load().find(shared)
+    {
+        shared.clone_from(&found.id);
     }
 }
 

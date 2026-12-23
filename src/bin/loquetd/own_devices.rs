@@ -19,7 +19,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     filter::{self, RUNTIME_DIR},
-    published, signal_change, store,
+    published,
+    shared::Applied,
+    signal_change, store,
     tailscale::{self, Changes},
 };
 
@@ -28,8 +30,7 @@ const SAVED: &str = "/var/lib/loquet/own-devices.json";
 
 const CHAINS: [&str; 3] = ["own_devices_in", "own_devices_out", "own_devices_forward"];
 
-/// Dans `nix/filter.nix`.
-const ACCEPT: &str = "goto accept_own_device";
+const ACCEPT: &str = filter::ACCEPT_ON_TAILSCALE;
 
 #[derive(Default, PartialEq, Serialize, Deserialize)]
 pub struct OwnDevices {
@@ -120,9 +121,10 @@ pub fn follow() -> Result<(), Box<dyn Error>> {
     // Abonné avant la première lecture : aucun changement ne passe entre les deux.
     let mut changes = Changes::subscribe()?;
     let mut applied = None;
+    let mut shared_applied = Applied::at_start();
     let mut names = OwnDevices::load().map(|saved| saved.names()).ok();
     loop {
-        let known = tailscale::own_devices()?;
+        let (known, shared) = tailscale::devices()?.unzip();
         if known.is_some() && known != applied {
             known.iter().try_for_each(OwnDevices::apply)?;
             // Un nom de Mes PC l'emporte sur le même nom chez un membre.
@@ -136,6 +138,8 @@ pub fn follow() -> Result<(), Box<dyn Error>> {
             applied = known;
             signal_change();
         }
+        // Après Mes PC : un appareil qui change de compte en est déjà sorti.
+        shared_applied.follow(shared.unwrap_or_default())?;
         changes.wait()?;
     }
 }

@@ -27,6 +27,10 @@ _À éviter_ : ami, utilisateur, pair
 Une machine d'un **Membre**, joignable à une ou plusieurs adresses. Elle hérite des **Autorisations** de son **Membre**.
 _À éviter_ : hôte, client, pair
 
+**Appareil partagé** (`Shared device`):
+Une machine d'un autre compte Tailscale, que ce PC peut joindre. Elle n'a accès à rien tant qu'elle n'est pas associée à un **Appareil** d'un **Membre**.
+_À éviter_ : invité
+
 **Appareil principal** (`Primary device`):
 L'**Appareil** désigné par le nom de son **Membre**.
 
@@ -41,7 +45,7 @@ Le réseau privé par lequel on joint un **Appareil** : WireGuard ou Tailscale.
 _À éviter_ : connexion, tunnel, invitation
 
 **Lien préféré** (`Preferred link`):
-Le **Lien** auquel mène le nom d'un **Appareil** qui en a plusieurs. Il ne change pas ses **Autorisations**.
+Le **Lien** auquel mène le nom d'un **Appareil** qui en a plusieurs. Il ne change pas ses **Autorisations**, et Loquet n'en change jamais seul.
 
 **Service** (`Service`):
 Un nom donné à un ou plusieurs ports, commun à tous les **Groupes**, comme « Minecraft ». Loquet en fournit, NixOS et le propriétaire en ajoutent.
