@@ -1,10 +1,14 @@
 //! Le service root de Loquet, démarré à la demande par son socket systemd.
 
 mod access;
+mod approval;
+mod declared;
 mod filter;
 mod links;
 mod openings;
 mod polkit;
+mod ports;
+mod services;
 mod store;
 
 use std::{
@@ -28,16 +32,20 @@ use std::{
 };
 
 use loquet::protocol::{
-    Change, Connection, Group, Lasting, Refusal, RemovedMember, Request, Response, SOCKET_PATH,
-    Scope, Status,
+    Change, Connection, Direction, Group, Lasting, Refusal, RemovedMember, Request, Response,
+    SOCKET_PATH, Scope, Status,
 };
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::retry_on_intr,
 };
 
+use access::incoming_ports;
+use approval::{Approval, Snapshot};
+use declared::Declared;
 use openings::{Openings, find, now};
 use serde::Deserialize;
+use services::Catalog;
 use store::Store;
 
 /// Un client muet ou trop lent ne doit pas bloquer les suivants.
@@ -56,14 +64,27 @@ const REFRESH_TIMEOUT: Duration = Duration::from_secs(15);
 /// Chacune occupe un fil et un `pkcheck` tant que la personne n'a pas répondu.
 const MAX_PENDING_PASSWORDS: usize = 4;
 
-/// Ce que déclare NixOS, et qui ne change pas pendant l'exécution.
+/// Le temps que le client prépare de quoi demander le mot de passe.
+const READY_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// La configuration telle que l'écrit NixOS.
 #[derive(Deserialize)]
+struct ConfigFile {
+    links: BTreeMap<String, Link>,
+    chains: BTreeMap<String, String>,
+    #[serde(flatten)]
+    declared: Declared,
+}
+
+/// Ce que déclare NixOS, et qui ne change pas pendant l'exécution.
 struct Config {
     links: BTreeMap<String, Link>,
     /// Les groupes permanents.
     groups: Vec<Group>,
     /// Le début du nom des chaînes nftables de chaque groupe permanent.
     chains: BTreeMap<String, String>,
+    /// Les services de Loquet et de NixOS.
+    services: Catalog,
 }
 
 #[derive(Deserialize)]
@@ -156,10 +177,19 @@ fn report(result: io::Result<()>) {
 
 /// Ce que déclare NixOS, écrit par son module.
 fn read_config(path: &Path) -> Result<Config, Box<dyn Error>> {
-    let config = fs::read(path)
+    let config: ConfigFile = fs::read(path)
         .and_then(|content| Ok(serde_json::from_slice(&content)?))
         .map_err(|error| format!("{}: {error}", path.display()))?;
-    Ok(config)
+    let (groups, services) = config
+        .declared
+        .resolve()
+        .map_err(|error| format!("{}: {error}", path.display()))?;
+    Ok(Config {
+        links: config.links,
+        groups,
+        chains: config.chains,
+        services,
+    })
 }
 
 /// Attend un client. Faux si personne n'est venu avant [`IDLE_TIMEOUT`].
@@ -172,38 +202,32 @@ fn has_client(listener: &UnixListener) -> io::Result<bool> {
 fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
     let response = match client.receive() {
         Ok(Request::Status) => service.status(),
-        // Ajouter un membre attend une personne : sans bloquer les autres clients.
-        Ok(Request::Change(change @ Change::MemberAdd { .. })) => {
-            return add_member(service, client, change);
+        Ok(Request::Services) => {
+            let catalog = service.state().store.catalog(&service.config.services);
+            Response::Services(catalog.all().cloned().collect())
         }
-        Ok(Request::Change(change)) => service.change(&change, None),
-        Ok(Request::Open {
-            group,
-            scope,
-            lasting,
-        }) => service.open(&group, &scope, lasting),
+        Ok(request @ (Request::Change(_) | Request::Open { .. })) => {
+            match service.request(&request, &Approval::default()) {
+                Ok(response) => response,
+                Err(needed) => return ask_password(service, client, request, needed),
+            }
+        }
         Ok(Request::Close { group, scope }) => service.close(&group, &scope),
         Ok(Request::Refresh) => service.update(|_| Ok(Vec::new())),
+        Ok(Request::ReadyForPassword) => Response::BadRequest,
         Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
         Err(error) => return Err(error),
     };
     client.send(&response)
 }
 
-fn add_member(service: &Arc<Service>, mut client: Connection, change: Change) -> io::Result<()> {
-    let Change::MemberAdd { group, .. } = &change else {
-        unreachable!("only called for a new member")
-    };
-    let group = group.clone();
-    // Inutile de demander le mot de passe pour un changement impossible.
-    let (possible, group_id) = {
-        let store = &service.state().store;
-        let possible = store.clone().apply(&change, &service.config.groups);
-        (possible, store.group_id(&group))
-    };
-    if let Err(refusal) = possible {
-        return client.send(&Response::Refused(refusal));
-    }
+/// Demande le mot de passe, sans bloquer les autres clients pendant l'attente.
+fn ask_password(
+    service: &Arc<Service>,
+    mut client: Connection,
+    request: Request,
+    needed: Box<Approval>,
+) -> io::Result<()> {
     if service.pending_passwords.load(Ordering::SeqCst) >= MAX_PENDING_PASSWORDS {
         return client.send(&Response::Refused(Refusal::Busy));
     }
@@ -212,18 +236,26 @@ fn add_member(service: &Arc<Service>, mut client: Connection, change: Change) ->
     service.pending_passwords.fetch_add(1, Ordering::SeqCst);
     let service = Arc::clone(service);
     thread::spawn(move || {
-        let response = match caller.may_add_member(client.stream()) {
-            // Le mot de passe valait pour le groupe d'alors, pas pour un autre
-            // créé depuis sous le même nom.
-            Ok(true) => service.change(&change, group_id.map(|id| (group.as_str(), id))),
-            Ok(false) => Response::Refused(Refusal::NotAuthorized),
-            Err(error) => {
-                eprintln!("pkcheck: {error}");
-                Response::Refused(Refusal::NotAuthorized)
-            }
+        let mut approve = || {
+            client.send(&Response::PasswordNeeded {
+                sensitive: needed.sensitive.clone(),
+            })?;
+            client.restart_timeout(READY_TIMEOUT);
+            let response = match client.receive()? {
+                Request::ReadyForPassword => match caller.may(needed.action(), client.stream()) {
+                    Ok(true) => service.request_approved(&request, &needed),
+                    Ok(false) => Response::Refused(Refusal::NotAuthorized),
+                    Err(error) => {
+                        eprintln!("pkcheck: {error}");
+                        Response::Refused(Refusal::NotAuthorized)
+                    }
+                },
+                _ => Response::BadRequest,
+            };
+            client.restart_timeout(CLIENT_TIMEOUT);
+            client.send(&response)
         };
-        client.restart_timeout(CLIENT_TIMEOUT);
-        report(client.send(&response));
+        report(approve());
         service.pending_passwords.fetch_sub(1, Ordering::SeqCst);
     });
     Ok(())
@@ -247,58 +279,127 @@ impl Service {
             }
         }
         groups.extend(self.config.groups.iter().cloned());
+        let catalog = store.catalog(&self.config.services);
+        for group in &mut groups {
+            catalog.fill(group);
+        }
         groups
     }
 
     fn status(&self) -> Response {
         let State { store, openings } = &*self.state();
         let mut groups = self.groups(store);
+        let catalog = store.catalog(&self.config.services);
         let now = now();
         for group in &mut groups {
             group.openings = openings.describe(group, now);
+            group.sensitive = catalog.sensitive_names(&incoming_ports(group, &Scope::default()));
             group.active = !openings.is_restricted_now(group) || !group.openings.is_empty();
         }
         groups.sort_by(|a, b| a.name.cmp(&b.name));
         Response::Status(Status { groups })
     }
 
-    fn open(&self, name: &str, scope: &Scope, lasting: Lasting) -> Response {
-        self.update(|State { store, openings }| {
-            let groups = self.groups(store);
-            let group = find(&groups, name).ok_or_else(|| Refusal::UnknownGroup(name.into()))?;
-            if let Some(link) = &group.link {
-                self.check_link(link)?;
+    /// Fait ce qui est demandé, ou rend ce que le mot de passe doit encore approuver.
+    fn request(&self, request: &Request, approved: &Approval) -> Result<Response, Box<Approval>> {
+        let mut missing = None;
+        let mut sensitive = Vec::new();
+        let response = self.update(|state| {
+            // Une ouverture expirée ne donne ni ne coûte plus rien.
+            state.openings.prune(&self.groups(&state.store), now());
+            let before = state.clone();
+            let removed = match request {
+                Request::Change(change) => self.change(state, change)?,
+                Request::Open {
+                    group,
+                    scope,
+                    lasting,
+                } => self.open(state, group, scope, *lasting)?,
+                _ => unreachable!("only called to change or open"),
+            };
+
+            let (before, after) = (self.snapshot(&before), self.snapshot(state));
+            let mut needed = Approval::needed(request, &before, &after, now())?;
+            if let Request::Change(Change::MemberAdd { group, .. }) = request {
+                needed.new_member_in = Some((group.clone(), state.store.group_id(group)));
             }
-            openings.open(group, scope.clone(), lasting, now())?;
-            Ok(Vec::new())
+            if !approved.covers(&needed) {
+                missing = Some(Box::new(needed));
+                return Err(Refusal::NotAuthorized);
+            }
+            if let Request::Change(change) = request {
+                sensitive = sensitive_additions(change, &after.catalog);
+            }
+            Ok(removed)
+        });
+        match (missing, response) {
+            (Some(needed), _) => Err(needed),
+            (None, Response::Changed { removed, .. }) => {
+                Ok(Response::Changed { removed, sensitive })
+            }
+            (None, response) => Ok(response),
+        }
+    }
+
+    /// Le mot de passe valait pour la demande d'alors. Si elle ouvre davantage
+    /// maintenant, il ne suffit plus.
+    fn request_approved(&self, request: &Request, approved: &Approval) -> Response {
+        self.request(request, approved).unwrap_or_else(|needed| {
+            Response::Refused(match needed.new_member_in {
+                // Un autre groupe créé depuis sous le même nom.
+                Some(group) if approved.new_member_in.as_ref() != Some(&group) => {
+                    Refusal::GroupReplaced(group.0)
+                }
+                _ => Refusal::ChangedWhileWaiting,
+            })
         })
+    }
+
+    fn snapshot<'a>(&self, state: &'a State) -> Snapshot<'a> {
+        Snapshot {
+            groups: self.groups(&state.store),
+            openings: &state.openings,
+            catalog: state.store.catalog(&self.config.services),
+        }
+    }
+
+    fn open(
+        &self,
+        State { store, openings }: &mut State,
+        name: &str,
+        scope: &Scope,
+        lasting: Lasting,
+    ) -> Result<Vec<RemovedMember>, Refusal> {
+        let groups = self.groups(store);
+        let group = find(&groups, name).ok_or_else(|| Refusal::UnknownGroup(name.into()))?;
+        if let Some(link) = &group.link {
+            self.check_link(link)?;
+        }
+        openings.open(group, scope.clone(), lasting, now())?;
+        Ok(Vec::new())
     }
 
     fn close(&self, name: &str, scope: &Scope) -> Response {
         self.update(|State { store, openings }| {
             let groups = self.groups(store);
             let group = find(&groups, name).ok_or_else(|| Refusal::UnknownGroup(name.into()))?;
-            openings.close(group, scope)?;
+            openings.close(group, scope, &store.catalog(&self.config.services))?;
             Ok(Vec::new())
         })
     }
 
-    /// `expected` : le nom et le numéro d'un groupe qui doit être encore le même.
-    fn change(&self, change: &Change, expected: Option<(&str, u64)>) -> Response {
-        self.update(|State { store, openings }| {
-            if let Some((name, id)) = expected
-                && store.group_id(name) != Some(id)
-            {
-                return Err(Refusal::GroupReplaced(name.to_owned()));
-            }
-            let removed = store.apply(change, &self.config.groups)?;
-            match change {
-                Change::GroupLink { link, .. } => self.check_link(link)?,
-                Change::GroupRename { group, new_name } => openings.rename(group, new_name),
-                _ => {}
-            }
-            Ok(removed)
-        })
+    fn change(
+        &self,
+        State { store, openings }: &mut State,
+        change: &Change,
+    ) -> Result<Vec<RemovedMember>, Refusal> {
+        let removed = store.apply(change, &self.config.groups, &self.config.services)?;
+        match change {
+            Change::GroupLink { link, .. } => self.check_link(link)?,
+            Change::GroupRename { group, new_name } => openings.rename(group, new_name),
+            _ => {}
+        }
+        Ok(removed)
     }
 
     fn check_link(&self, name: &str) -> Result<(), Refusal> {
@@ -320,7 +421,15 @@ impl Service {
             Ok(removed) => removed,
             Err(refusal) => return Response::Refused(refusal),
         };
-        changed.openings.prune(&self.groups(&changed.store), now());
+        let groups = self.groups(&changed.store);
+        let sensitive = changed
+            .store
+            .catalog(&self.config.services)
+            .sensitive_ports();
+        changed.openings.prune(&groups, now());
+        changed
+            .openings
+            .shorten_sensitive(&groups, &sensitive, now());
 
         // Fermer doit marcher même avec un disque plein.
         let must_save = changed.store != state.store;
@@ -341,7 +450,10 @@ impl Service {
             return Response::Refused(refusal);
         }
         *state = changed;
-        Response::Changed { removed }
+        Response::Changed {
+            removed,
+            sensitive: Vec::new(),
+        }
     }
 
     /// Fait suivre le pare-feu et les liens.
@@ -358,6 +470,20 @@ impl Service {
         }
         Ok(())
     }
+}
+
+/// Les services sensibles contenus dans ce que la personne vient d'ajouter, même si
+/// rien n'est encore ouvert.
+fn sensitive_additions(change: &Change, catalog: &Catalog) -> Vec<String> {
+    let mut ports = match change {
+        Change::PermissionAdd(permission) if permission.direction == Direction::Incoming => {
+            catalog.select(permission).unwrap_or_default()
+        }
+        Change::ServiceAdd { service, .. } => catalog.ports(service),
+        _ => return Vec::new(),
+    };
+    catalog.fill_ports(&mut ports);
+    catalog.sensitive_names(&ports)
 }
 
 /// Le socket que systemd a ouvert pour nous (voir `sd_listen_fds(3)`).

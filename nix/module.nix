@@ -8,7 +8,7 @@
 let
   cfg = config.services.loquet;
 
-  # Pour loquetd, avec les groupes au format de `src/protocol.rs`.
+  # Pour loquetd, au format de `src/bin/loquetd/declared.rs`.
   configFile = pkgs.writeText "loquet-config.json" (
     builtins.toJSON {
       links = lib.mapAttrs (_: link: {
@@ -19,10 +19,8 @@ let
         name: _: "group_${builtins.substring 0 16 (builtins.hashString "sha256" name)}"
       ) cfg.groups;
       groups = lib.mapAttrsToList (name: group: {
-        inherit (group) link;
+        inherit (group) link incoming outgoing;
         inherit name;
-        permanent = true;
-        active = true;
         members = lib.mapAttrsToList (name: member: {
           inherit name;
           devices = lib.mapAttrsToList (name: device: {
@@ -30,9 +28,8 @@ let
             inherit (device) addresses;
           }) member.devices;
         }) group.members;
-        incoming.only = group.incoming;
-        outgoing = if group.outgoing == null then "all" else { only = group.outgoing; };
       }) cfg.groups;
+      inherit (cfg) services;
     }
   );
 in
@@ -72,7 +69,7 @@ in
 
     users.groups.loquet.members = cfg.users;
 
-    # Le mot de passe demandé pour ajouter un membre.
+    # Le mot de passe demandé pour ajouter un membre ou ouvrir un accès sensible.
     security.polkit.enable = true;
 
     systemd.sockets.loquetd = {
