@@ -1,18 +1,22 @@
 //! La commande `loquet`, sans droits root : elle demande tout à `loquetd`.
 
+mod agent;
+mod args;
 mod messages;
 
 use std::{
-    ffi::OsString,
     io::{self, Write},
     os::unix::net::UnixStream,
     process::ExitCode,
     time::Duration,
 };
 
-use lexopt::prelude::*;
-use loquet::protocol::{Access, Connection, Group, Member, Request, Response, SOCKET_PATH, Status};
+use loquet::protocol::{
+    Access, Change, Connection, Group, Member, Ports, Request, Response, SOCKET_PATH, Status,
+};
 
+use agent::Agent;
+use args::Command;
 use messages::Messages;
 
 const USAGE_ERROR: u8 = 2;
@@ -20,55 +24,37 @@ const USAGE_ERROR: u8 = 2;
 /// Assez pour que `loquetd` démarre et serve d'abord quelques autres clients.
 const SERVICE_TIMEOUT: Duration = Duration::from_secs(15);
 
-enum Command {
-    Help,
-    Status { json: bool },
-}
-
-enum UsageError {
-    MissingCommand,
-    UnknownCommand(OsString),
-    UnexpectedArgument(String),
-}
-
-impl From<lexopt::Error> for UsageError {
-    fn from(error: lexopt::Error) -> Self {
-        Self::UnexpectedArgument(match error {
-            lexopt::Error::UnexpectedOption(option) => option,
-            lexopt::Error::UnexpectedArgument(value)
-            | lexopt::Error::UnexpectedValue { value, .. } => value.display().to_string(),
-            other => other.to_string(),
-        })
-    }
-}
+/// Le temps de taper un mot de passe, et de se tromper.
+const PASSWORD_TIMEOUT: Duration = Duration::from_secs(300);
 
 fn main() -> ExitCode {
     let messages = Messages::from_env();
 
-    let output = match parse_args() {
-        Ok(Command::Help) => messages.usage.to_owned(),
-        Ok(Command::Status { json }) => match fetch_status(messages) {
-            Ok(status) if json => {
+    let result = match args::parse() {
+        Ok(Command::Help) => Ok(messages.usage.to_owned()),
+        Ok(Command::Status { json }) => fetch_status(messages).map(|status| {
+            if json {
                 serde_json::to_string(&status).expect("a status is always valid JSON")
+            } else {
+                describe(&status, messages)
             }
-            Ok(status) => describe(&status, messages),
-            Err(message) => {
-                eprintln!("{message}");
-                return ExitCode::FAILURE;
-            }
-        },
+        }),
+        Ok(Command::Change(change)) => apply(change, messages),
         Err(error) => {
-            match error {
-                UsageError::MissingCommand => {}
-                UsageError::UnknownCommand(name) => {
-                    eprintln!("{}{}\n", messages.unknown_command, name.display());
-                }
-                UsageError::UnexpectedArgument(argument) => {
-                    eprintln!("{}{argument}\n", messages.unexpected_argument);
-                }
+            if let Some(explanation) = messages.usage_error(&error) {
+                eprintln!("{explanation}\n");
             }
             eprintln!("{}", messages.usage);
             return ExitCode::from(USAGE_ERROR);
+        }
+    };
+
+    let output = match result {
+        Ok(output) if output.is_empty() => return ExitCode::SUCCESS,
+        Ok(output) => output,
+        Err(message) => {
+            eprintln!("{message}");
+            return ExitCode::FAILURE;
         }
     };
 
@@ -79,45 +65,45 @@ fn main() -> ExitCode {
     }
 }
 
-fn parse_args() -> Result<Command, UsageError> {
-    let mut parser = lexopt::Parser::from_env();
-    match parser.next()? {
-        None => Err(UsageError::MissingCommand),
-        Some(Short('h') | Long("help")) => Ok(Command::Help),
-        Some(Value(name)) if name == "status" => {
-            let mut json = false;
-            while let Some(argument) = parser.next()? {
-                match argument {
-                    Long("json") => json = true,
-                    Short('h') | Long("help") => return Ok(Command::Help),
-                    _ => return Err(argument.unexpected().into()),
-                }
-            }
-            Ok(Command::Status { json })
+/// Fait faire le changement. Ce qu'il faut afficher ensuite, souvent rien.
+fn apply(change: Change, messages: &Messages) -> Result<String, String> {
+    let (_agent, timeout) = match change {
+        Change::MemberAdd { .. } => (Agent::start(), PASSWORD_TIMEOUT),
+        _ => (None, SERVICE_TIMEOUT),
+    };
+    match ask(&Request::Change(change), timeout, messages)? {
+        Response::Changed { removed } => {
+            let reminders: Vec<String> = removed
+                .iter()
+                .map(|member| messages.reminder(member))
+                .collect();
+            Ok(reminders.join("\n"))
         }
-        Some(Value(name)) => Err(UsageError::UnknownCommand(name)),
-        Some(argument) => Err(argument.unexpected().into()),
+        Response::Refused(refusal) => Err(messages.refusal(&refusal)),
+        Response::Status(_) | Response::BadRequest => Err(messages.version_mismatch.to_owned()),
     }
 }
 
 /// L'état donné par `loquetd`, ou l'explication à afficher.
 fn fetch_status(messages: &Messages) -> Result<Status, String> {
-    match ask(&Request::Status) {
-        Ok(Response::Status(status)) => Ok(status),
-        Ok(Response::BadRequest) => Err(messages.version_mismatch.to_owned()),
-        Err(error) if error.kind() == io::ErrorKind::InvalidData => {
-            Err(messages.version_mismatch.to_owned())
-        }
-        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
-            Err(messages.not_allowed.to_owned())
-        }
-        Err(error) => Err(format!("{} ({error})", messages.service_unavailable)),
+    match ask(&Request::Status, SERVICE_TIMEOUT, messages)? {
+        Response::Status(status) => Ok(status),
+        _ => Err(messages.version_mismatch.to_owned()),
     }
 }
 
-fn ask(request: &Request) -> io::Result<Response> {
+/// La réponse de `loquetd`, ou pourquoi il n'y en a pas.
+fn ask(request: &Request, timeout: Duration, messages: &Messages) -> Result<Response, String> {
+    exchange(request, timeout).map_err(|error| match error.kind() {
+        io::ErrorKind::InvalidData => messages.version_mismatch.to_owned(),
+        io::ErrorKind::PermissionDenied => messages.not_allowed.to_owned(),
+        _ => format!("{} ({error})", messages.service_unavailable),
+    })
+}
+
+fn exchange(request: &Request, timeout: Duration) -> io::Result<Response> {
     let stream = UnixStream::connect(SOCKET_PATH)?;
-    let mut service = Connection::new(stream, SERVICE_TIMEOUT);
+    let mut service = Connection::new(stream, timeout);
     service.send(request)?;
     service.receive()
 }
@@ -136,11 +122,20 @@ fn describe(status: &Status, messages: &Messages) -> String {
 
 fn describe_group(group: &Group, messages: &Messages) -> String {
     let mut lines = vec![group.name.clone()];
-    if group.permanent {
-        lines[0] += &format!(" ({})", messages.permanent);
+    let state = match (group.permanent, group.active) {
+        (true, _) => Some(messages.permanent),
+        (false, false) => Some(messages.off),
+        (false, true) => None,
+    };
+    if let Some(state) = state {
+        lines[0] += &format!(" ({state})");
     }
 
-    let members = group.members.iter().map(describe_member).collect();
+    let members = group
+        .members
+        .iter()
+        .flat_map(|member| describe_member(member, messages))
+        .collect();
     for (title, details) in [
         (messages.members, members),
         (
@@ -161,24 +156,43 @@ fn describe_group(group: &Group, messages: &Messages) -> String {
     lines.join("\n")
 }
 
-fn describe_member(member: &Member) -> String {
+fn describe_member(member: &Member, messages: &Messages) -> Vec<String> {
     let devices: Vec<String> = member
         .devices
         .iter()
         .map(|device| format!("{} ({})", device.name, join(&device.addresses)))
         .collect();
-    format!("{}: {}", member.name, devices.join(", "))
+    let devices = if devices.is_empty() {
+        messages.no_devices.to_owned()
+    } else {
+        devices.join(", ")
+    };
+    let mut lines = vec![format!("{}: {devices}", member.name)];
+    for (title, ports) in [
+        (messages.incoming, &member.incoming),
+        (messages.outgoing, &member.outgoing),
+    ] {
+        let ports = describe_ports(ports);
+        if !ports.is_empty() {
+            lines.push(format!("  {title}: {}", ports.join(", ")));
+        }
+    }
+    lines
 }
 
 fn describe_access(access: &Access, messages: &Messages) -> Vec<String> {
     match access {
         Access::All => vec![messages.everything.to_owned()],
-        Access::Only(ports) => [("TCP", &ports.tcp), ("UDP", &ports.udp)]
-            .into_iter()
-            .filter(|(_, ranges)| !ranges.is_empty())
-            .map(|(protocol, ranges)| format!("{protocol} {}", join(ranges)))
-            .collect(),
+        Access::Only(ports) => describe_ports(ports),
     }
+}
+
+fn describe_ports(ports: &Ports) -> Vec<String> {
+    [("TCP", &ports.tcp), ("UDP", &ports.udp)]
+        .into_iter()
+        .filter(|(_, ranges)| !ranges.is_empty())
+        .map(|(protocol, ranges)| format!("{protocol} {}", join(ranges)))
+        .collect()
 }
 
 fn join(items: &[impl ToString]) -> String {

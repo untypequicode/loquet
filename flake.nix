@@ -45,6 +45,7 @@
             loquetModule = self.nixosModules.loquet;
           };
           permanent-group = vmTest ./nix/tests/permanent-group.nix;
+          restricted-group = vmTest ./nix/tests/restricted-group.nix;
           status = vmTest ./nix/tests/status.nix;
         }
       );
