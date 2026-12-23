@@ -3,7 +3,7 @@
 
 use std::env;
 
-use loquet::protocol::{Refusal, RemovedMember};
+use loquet::protocol::{Conflict, ConflictKind, Refusal, RemovedMember};
 
 use crate::args::UsageError;
 
@@ -66,6 +66,17 @@ pub struct Messages {
     pub no_opening_in_lockdown: &'static str,
     pub no_lockdown: &'static str,
     pub lockdown_failed: &'static str,
+    pub conflicts: &'static str,
+    /// `{}` : l'interface.
+    pub local_network: &'static str,
+    /// `{}` : une des raisons qui suivent.
+    pub address_disabled: &'static str,
+    pub address_refused: &'static str,
+    pub own_address: &'static str,
+    pub gateway: &'static str,
+    pub wireguard_server: &'static str,
+    pub dns_server: &'static str,
+    pub unreadable_network: &'static str,
 }
 
 const FRENCH: Messages = Messages {
@@ -166,6 +177,16 @@ Lève-la d'abord avec « loquet lockdown --lift ».",
     no_lockdown: "Aucune coupure d'urgence n'est en cours.",
     lockdown_failed: "LA COUPURE A ÉCHOUÉ, des accès sont peut-être encore ouverts : {}. \
 Pour tout arrêter, débranche le réseau ou lance « sudo systemctl stop 'loquet-link-*' ».",
+    conflicts: "Conflits d'adresses",
+    local_network: "existe aussi sur le réseau local ({}). \
+Quand l'accès est ouvert, le lien l'emporte pour cette seule adresse.",
+    address_disabled: "désactivée tant que le conflit dure : {}.",
+    address_refused: "Adresse refusée : {}. Rien n'a changé.",
+    own_address: "c'est une adresse de ce PC, ou une adresse spéciale",
+    gateway: "c'est l'adresse de la box ou d'une autre passerelle",
+    wireguard_server: "c'est l'adresse d'un serveur WireGuard, joint hors du lien",
+    dns_server: "c'est l'adresse du serveur DNS du réseau local",
+    unreadable_network: "Loquet n'a pas pu lire l'état du réseau de ce PC",
 };
 
 const ENGLISH: Messages = Messages {
@@ -266,6 +287,16 @@ Lift it first with \"loquet lockdown --lift\".",
     no_lockdown: "No lockdown is in effect.",
     lockdown_failed: "THE LOCKDOWN FAILED, some access may still be open: {}. \
 To stop everything, unplug the network or run \"sudo systemctl stop 'loquet-link-*'\".",
+    conflicts: "Address conflicts",
+    local_network: "also exists on the local network ({}). \
+While access is open, the link wins for this address only.",
+    address_disabled: "disabled while the conflict lasts: {}.",
+    address_refused: "Address refused: {}. Nothing changed.",
+    own_address: "it is an address of this PC, or a special address",
+    gateway: "it is the address of the router or another gateway",
+    wireguard_server: "it is the address of a WireGuard server, reached outside the link",
+    dns_server: "it is the address of the local network's DNS server",
+    unreadable_network: "Loquet could not read the network state of this PC",
 };
 
 impl Messages {
@@ -312,8 +343,39 @@ impl Messages {
             Refusal::Lockdown => (self.no_opening_in_lockdown, String::new()),
             Refusal::NoLockdown => (self.no_lockdown, String::new()),
             Refusal::LockdownFailed(error) => (self.lockdown_failed, error.clone()),
+            Refusal::AddressConflict(address, kind) => (
+                self.address_refused,
+                format!("{address}, {}", self.conflict_reason(kind)),
+            ),
         };
         template.replace("{}", &detail)
+    }
+
+    /// Une ligne de `status`.
+    pub fn conflict(&self, conflict: &Conflict) -> String {
+        let Conflict {
+            member,
+            device,
+            address,
+            kind,
+        } = conflict;
+        let template = match kind {
+            ConflictKind::LocalNetwork(_) => self.local_network,
+            _ => self.address_disabled,
+        };
+        let consequence = template.replace("{}", self.conflict_reason(kind));
+        format!("{member}: {device} ({address}) {consequence}")
+    }
+
+    fn conflict_reason<'a>(&self, kind: &'a ConflictKind) -> &'a str {
+        match kind {
+            ConflictKind::LocalNetwork(interface) => interface,
+            ConflictKind::OwnAddress => self.own_address,
+            ConflictKind::Gateway => self.gateway,
+            ConflictKind::WireguardServer => self.wireguard_server,
+            ConflictKind::DnsServer => self.dns_server,
+            ConflictKind::UnreadableNetwork => self.unreadable_network,
+        }
     }
 
     /// Le rappel après le retrait d'un membre.

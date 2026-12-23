@@ -19,11 +19,12 @@ use crate::{
 };
 
 /// Met à jour les liens sans les couper. Un lien arrêté lira ses adresses dans
-/// [`RUNTIME_DIR`] quand il montera.
+/// [`RUNTIME_DIR`] quand il montera. `groups` : sans les adresses désactivées.
 pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Result<()> {
     let mut grants_now = openings.grants(groups);
     let whole = Scope::default();
-    grants_now.extend(config.groups.iter().flat_map(|g| grants(g, &whole, None)));
+    let permanent = groups.iter().filter(|group| group.permanent);
+    grants_now.extend(permanent.flat_map(|group| grants(group, &whole, None)));
 
     let directory = Path::new(RUNTIME_DIR).join("links");
     fs::create_dir_all(&directory)?;
@@ -81,11 +82,11 @@ fn route(
     Ok(())
 }
 
-fn host_prefix(address: &IpAddr) -> String {
+pub fn host_prefix(address: &IpAddr) -> String {
     format!("{address}/{}", if address.is_ipv6() { 128 } else { 32 })
 }
 
-fn run(program: &str, arguments: &[&str]) -> io::Result<Output> {
+pub fn run(program: &str, arguments: &[&str]) -> io::Result<Output> {
     let output = Command::new(program).args(arguments).output()?;
     if output.status.success() {
         Ok(output)

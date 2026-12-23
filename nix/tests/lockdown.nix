@@ -185,6 +185,13 @@ in
         pc.succeed("systemctl start loquetd.socket")
         t.assertIs(is_locked_down(), True)
 
+    with subtest("un changement de réseau ne lève pas la coupure"):
+        def change_network():
+            pc.succeed("ip address add 10.99.0.1/24 dev eth2", "sleep 8")
+            pc.succeed("ip address del 10.99.0.1/24 dev eth2", "sleep 8")
+        t.assertEqual(probe_during(change_network), set())
+        t.assertIs(is_locked_down(), True)
+
     with subtest("la coupure tient après un arrêt brutal, sans moment d'ouverture"):
         def boot():
             pc.crash()
