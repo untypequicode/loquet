@@ -39,6 +39,7 @@
             );
         in
         {
+          docker = vmTest ./nix/tests/docker.nix;
           module = import ./nix/tests/module.nix {
             inherit lib pkgs;
             inherit (lib) nixosSystem;
