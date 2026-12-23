@@ -1,111 +1,31 @@
 # Mes PC, vérifié avec du vrai trafic par Tailscale : laptop est du même compte que
-# le PC, friend est d'un autre compte. headscale remplace le serveur de Tailscale.
-#
-# headscale ne sait pas partager un appareil entre deux comptes : ce cas est joué
-# par un autre compte du même serveur, que le PC voit de la même façon.
+# le PC, friend est d'un autre compte.
 { lib, loquetModule }:
 
 let
   network = import ./network.nix { inherit lib loquetModule; };
   inherit (network) serverAddress wireguard;
 
-  echo = import ./echo.nix;
-
-  # Un certificat de test : la clé n'a aucune valeur.
-  certificate =
-    pkgs:
-    pkgs.runCommand "test-certificate" { nativeBuildInputs = [ pkgs.openssl ]; } ''
-      mkdir $out
-      openssl req -x509 -newkey rsa:2048 -sha256 -days 36500 -nodes \
-        -subj /CN=headscale -addext subjectAltName=DNS:headscale \
-        -out $out/cert.pem -keyout $out/key.pem
-    '';
-
-  onTailscale = { pkgs, ... }: {
-    imports = [ echo ];
-    services.tailscale.enable = true;
-    networking.hosts.${serverAddress} = [ "headscale" ];
-    security.pki.certificateFiles = [ "${certificate pkgs}/cert.pem" ];
-  };
-
-  # Sans Loquet, tout y entre : un échec vient donc du PC.
-  open = node: {
-    imports = [
-      node
-      onTailscale
-    ];
-    networking.firewall.trustedInterfaces = [
-      "eth1"
-      "tailscale0"
-    ];
-  };
+  tailscale = import ./headscale.nix { inherit serverAddress; };
+  inherit (tailscale) open;
 in
 {
   name = "loquet-own-devices";
 
   nodes = {
-    server = { pkgs, ... }: {
-      imports = [ network.nodes.server ];
-      services.headscale = {
-        enable = true;
-        settings = {
-          server_url = "https://headscale";
-          derp = {
-            server = {
-              enabled = true;
-              region_id = 999;
-              stun_listen_addr = "0.0.0.0:3478";
-            };
-            urls = [ ];
-          };
-          dns = {
-            base_domain = "tailnet";
-            override_local_dns = false;
-          };
-        };
-      };
-      services.nginx = {
-        enable = true;
-        virtualHosts.headscale = {
-          onlySSL = true;
-          sslCertificate = "${certificate pkgs}/cert.pem";
-          sslCertificateKey = "${certificate pkgs}/key.pem";
-          locations."/" = {
-            proxyPass = "http://127.0.0.1:8080";
-            proxyWebsockets = true;
-          };
-        };
-      };
-      networking.firewall = {
-        allowedTCPPorts = [ 443 ];
-        allowedUDPPorts = [ 3478 ];
-      };
-    };
+    server.imports = [
+      network.nodes.server
+      tailscale.server
+    ];
 
     laptop = open network.nodes.alice;
     friend = open network.nodes.bob;
 
     pc = { pkgs, ... }: {
-      virtualisation.docker.enable = true;
-      # Avec nftables, Docker ne l'active pas de lui-même.
-      boot.kernel.sysctl."net.ipv6.conf.all.forwarding" = 1;
-      environment.etc."web.tar.gz".source = pkgs.dockerTools.buildImage {
-        name = "web";
-        tag = "test";
-        copyToRoot = [
-          pkgs.busybox
-          pkgs.socat
-          (pkgs.writeTextDir "www/index.html" "container")
-          (pkgs.writeShellScriptBin "serve" ''
-            socat TCP-LISTEN:3600,fork,reuseaddr SYSTEM:'while sleep 0.2; do echo x; done' &
-            exec httpd -f -p 80 -h /www
-          '')
-        ];
-        config.Cmd = [ "serve" ];
-      };
       imports = [
         network.nodes.pc
-        onTailscale
+        tailscale.onTailscale
+        tailscale.webImage
       ];
       environment.systemPackages = [ pkgs.dig ];
       # Sans DNS habituel, Tailscale ne prend pas en charge ses noms.
@@ -139,15 +59,7 @@ in
     };
   };
 
-  testScript = ''
-    import json
-
-    def http(host, port=80):
-        return f"curl -sf --noproxy '*' -m 3 http://{host}:{port}/"
-
-    def udp(host, port):
-        return f"echo hello | socat -t2 - UDP:{host}:{port} | grep hello"
-
+  testScript = tailscale.helpers + ''
     def status(args="", env="LANG=fr_FR.UTF-8"):
         return pc.succeed(f"su owner -c '{env} loquet status {args} 2>&1'")
 
@@ -161,41 +73,6 @@ in
         [name] = [n for n in json.loads(status("--json"))["names"] if n["device"] == device]
         return name["problem"]
 
-    def headscale(args):
-        return json.loads(server.succeed(f"headscale {args} -o json"))
-
-    def join(machine, account):
-        machine.succeed(
-            "tailscale up --login-server https://headscale --timeout 60s --force-reauth"
-            f" --auth-key {keys[account]}",
-            timeout=90,
-        )
-        found = machine.succeed("tailscale ip").split()
-        t.assertEqual(len(found), 2)
-        return found[0], f"[{found[1]}]"
-
-    def remove(name):
-        """Retire l'appareil du compte, sans que sa machine y soit pour rien."""
-        [node] = [n["id"] for n in headscale("nodes list") if n["given_name"] == name]
-        server.succeed(f"headscale nodes delete -i {node} --force")
-
-    def forget_identity(machine):
-        """La machine revient comme un appareil neuf."""
-        machine.succeed(
-            "systemctl stop tailscaled.service",
-            "rm -rf /var/lib/tailscale/*",
-            "systemctl start tailscaled.service",
-        )
-
-    def bare(address):
-        return address.strip("[]")
-
-    def tunnel_works(source, target):
-        """Le tunnel marche : ce qui ne passe pas est donc bloqué par le pare-feu."""
-        # `--tsmp` : par le tunnel chiffré. Sans lui, seul le chemin est essayé, et il répond
-        # avant que les deux machines aient refait leurs clés après un redémarrage.
-        source.wait_until_succeeds(f"tailscale ping --tsmp -c 3 --timeout 3s {bare(target)}", timeout=60)
-
     def reaches(source, address):
         for port in [80, 3500, 8080]:
             source.succeed(http(address, port))
@@ -207,34 +84,13 @@ in
         source.fail(udp(address, 5000))
         source.fail(f"ping -c1 -W3 {bare(address)}")
 
-    def start_drip(machine, address, port=3600):
-        """Une connexion qui reçoit des données sans arrêt."""
-        file = f"/tmp/drip-{port}"
-        machine.execute(f"rm -f {file}")
-        machine.execute(f"socat -u TCP:{address}:{port} CREATE:{file} >/dev/null 2>&1 &")
-        machine.wait_until_succeeds(f"test -s {file}", timeout=30)
-
-    def drip_moves(machine, port=3600):
-        size = f"stat -c %s /tmp/drip-{port}"
-        before = machine.succeed(f"sleep 1; {size}")
-        return machine.succeed(f"sleep 3; {size}") != before
-
     def published_port_is_ours():
         """Celui d'un conteneur : 8090 mène à son port 80."""
         for address in PC:
             laptop.wait_until_succeeds(http(address, 8090), timeout=60)
             friend.fail(http(address, 8090))
 
-    start_all()
-    server.wait_for_unit("headscale.service")
-    server.wait_for_open_port(443)
-    for machine in [laptop, friend, pc]:
-        machine.wait_for_unit("tailscaled.service")
-
-    keys = {}
-    for account in ["owner", "other"]:
-        user = headscale(f"users create {account}")["id"]
-        keys[account] = headscale(f"preauthkeys create -u {user} --reusable --expiration 24h")["key"]
+    start_headscale(["owner", "other"], [laptop, friend, pc])
 
     with subtest("sans autre appareil, Mes PC est vide"):
         PC = join(pc, "owner")

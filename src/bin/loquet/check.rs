@@ -7,7 +7,7 @@ use std::{
 
 use loquet::{
     check::{Blocked, Check, Doubt, Question, Verdict},
-    protocol::{Request, Response},
+    protocol::{LinkKind, Request, Response},
 };
 
 use crate::{ask, join, messages::Messages};
@@ -79,6 +79,10 @@ pub fn describe(check: &Check, messages: &Messages) -> String {
         }
     }
     lines.push(messages.check_limit.to_owned());
+    let mut addresses = check.addresses.iter();
+    if addresses.any(|address| address.via == LinkKind::Tailscale) {
+        lines.push(messages.check_tailscale_limit.to_owned());
+    }
     lines.join("\n")
 }
 
@@ -91,6 +95,7 @@ fn reason(verdict: &Verdict, messages: &Messages) -> Option<String> {
             Blocked::NoAddress { group } => (messages.no_address, group.clone()),
             Blocked::NoLink { group } => (messages.no_link, group.clone()),
             Blocked::LinkStopped { link } => (messages.link_stopped, link.clone()),
+            Blocked::NotShared { device } => (messages.not_shared, device.clone()),
             Blocked::GroupOff { group } => (messages.group_off, group.clone()),
             Blocked::OpeningExpired { group } => (messages.opening_expired, group.clone()),
             Blocked::NotPermitted => (messages.not_permitted, String::new()),

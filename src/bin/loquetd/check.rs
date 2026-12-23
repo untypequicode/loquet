@@ -4,12 +4,12 @@ use std::net::IpAddr;
 
 use loquet::{
     check::{AddressCheck, Blocked, Check, Doubt, Question, Verdict},
-    protocol::{Access, Group, PortRange, Ports, Protocol, Refusal, Scope},
+    protocol::{Access, Device, Group, LinkKind, PortRange, Ports, Protocol, Refusal, Scope},
 };
 
 use crate::{
     Config,
-    access::{Grant, grants, incoming_ports},
+    access::{Grant, Via, grants, incoming_ports},
     imports::is_imported,
     links::is_running,
     listening::Listening,
@@ -34,6 +34,8 @@ pub fn check(
     question: &Question,
 ) -> Result<Check, Refusal> {
     let mut devices = Vec::new();
+    // Ceux que Tailscale ne montre plus.
+    let mut not_shared = Vec::new();
     // Les groupes où ce membre n'a pas encore d'adresse.
     let mut without_address = Vec::new();
     for group in groups {
@@ -42,9 +44,15 @@ pub fn check(
             continue;
         };
         let listed = member.devices.iter().flat_map(|device| {
-            let addresses = device.addresses.iter();
-            addresses.map(|address| (&device.name, address))
+            addresses(device).map(|(link, address)| (&device.name, link, address))
         });
+        not_shared.extend(member.devices.iter().filter_map(|device| {
+            let tailscale = device.tailscale.as_ref()?;
+            tailscale
+                .addresses
+                .is_empty()
+                .then_some((group, &device.name))
+        }));
         let mut has_none = true;
         for device in listed {
             has_none = false;
@@ -86,22 +94,28 @@ pub fn check(
             (permitted, Verdict::No(Blocked::NoAddress { group: name }))
         })
         .collect();
-    let mut addresses = Vec::new();
-    for (device, address) in devices {
+    found.extend(not_shared.into_iter().map(|(group, device)| {
+        let permitted = checker.allows(&incoming_ports(group, &member));
+        let device = device.clone();
+        (permitted, Verdict::No(Blocked::NotShared { device }))
+    }));
+    let mut answers = Vec::new();
+    for (device, link, address) in devices {
         // Le filtrage ne connaît que les adresses : un groupe compte même si c'est un
         // autre membre qui y a celle-ci.
         let best = groups
             .iter()
             .zip(&usable)
-            .filter(|(group, _)| has_address(group, address))
-            .map(|(group, usable)| checker.in_group(group, usable, address))
+            .filter(|(group, _)| has_address(group, link, address))
+            .map(|(group, usable)| checker.in_group(group, usable, link, address))
             .max_by_key(progress)
             .filter(|_| !locked)
             .unwrap_or_else(|| cut.clone());
         found.push(best.clone());
-        addresses.push(AddressCheck {
+        answers.push(AddressCheck {
             device: device.clone(),
             address: *address,
+            via: link,
             verdict: best.1,
         });
     }
@@ -113,13 +127,22 @@ pub fn check(
     Ok(Check {
         question: question.clone(),
         verdict,
-        addresses,
+        addresses: answers,
     })
 }
 
-fn has_address(group: &Group, address: &IpAddr) -> bool {
+/// Les adresses d'un appareil, sur ses deux liens.
+fn addresses(device: &Device) -> impl Iterator<Item = (LinkKind, &IpAddr)> {
+    let wireguard = device.addresses.iter();
+    let tailscale = device.tailscale.iter().flat_map(|device| &device.addresses);
+    wireguard
+        .map(|address| (LinkKind::Wireguard, address))
+        .chain(tailscale.map(|address| (LinkKind::Tailscale, address)))
+}
+
+fn has_address(group: &Group, link: LinkKind, address: &IpAddr) -> bool {
     let mut devices = group.members.iter().flat_map(|member| &member.devices);
-    devices.any(|device| device.addresses.contains(address))
+    devices.any(|device| addresses(device).any(|known| known == (link, address)))
 }
 
 /// De plusieurs groupes ou adresses, on explique celui à qui il manque le moins. Un
@@ -129,17 +152,18 @@ fn progress((permitted, verdict): &(bool, Verdict)) -> (bool, u8) {
         Verdict::No(blocked) => match blocked {
             Blocked::Lockdown => 0,
             Blocked::NoAddress { .. } => 1,
-            Blocked::NoLink { .. } => 2,
-            Blocked::LinkStopped { .. } => 3,
-            Blocked::GroupOff { .. } => 4,
-            Blocked::OpeningExpired { .. } => 5,
-            Blocked::NotPermitted => 6,
-            Blocked::AddressDisabled { .. } => 7,
-            Blocked::NotListening => 8,
-            Blocked::ListensElsewhere { .. } => 9,
+            Blocked::NotShared { .. } => 2,
+            Blocked::NoLink { .. } => 3,
+            Blocked::LinkStopped { .. } => 4,
+            Blocked::GroupOff { .. } => 5,
+            Blocked::OpeningExpired { .. } => 6,
+            Blocked::NotPermitted => 7,
+            Blocked::AddressDisabled { .. } => 8,
+            Blocked::NotListening => 9,
+            Blocked::ListensElsewhere { .. } => 10,
         },
-        Verdict::Unknown(_) => 10,
-        Verdict::Yes => 11,
+        Verdict::Unknown(_) => 11,
+        Verdict::Yes => 12,
     };
     (*permitted, step)
 }
@@ -147,19 +171,29 @@ fn progress((permitted, verdict): &(bool, Verdict)) -> (bool, u8) {
 impl Checker<'_> {
     /// Si le groupe a l'autorisation, et ce qu'il donne à cette adresse.
     /// `usable` : le même groupe, sans les adresses désactivées.
-    fn in_group(&self, group: &Group, usable: &Group, address: &IpAddr) -> (bool, Verdict) {
-        let whole = Scope::default();
-        let permitted = self.gives(&grants(group, &whole, None), address);
-        let blocked = |reason| (permitted, Verdict::No(reason));
+    fn in_group(
+        &self,
+        group: &Group,
+        usable: &Group,
+        link: LinkKind,
+        address: &IpAddr,
+    ) -> (bool, Verdict) {
         let name = || group.name.clone();
+        let via = match link {
+            LinkKind::Wireguard => group.link.clone().map(Via::Wireguard),
+            LinkKind::Tailscale => Some(Via::Tailscale),
+        };
+        let Some(via) = via else {
+            return (false, Verdict::No(Blocked::NoLink { group: name() }));
+        };
+        let whole = Scope::default();
+        let permitted = self.gives(&grants(group, &whole, None), &via, address);
+        let blocked = |reason| (permitted, Verdict::No(reason));
 
-        let link = group.link.as_ref();
-        let Some((link_name, link)) = link.and_then(|name| self.config.links.get_key_value(name))
-        else {
+        let Some((interface, own)) = self.config.interface(&via) else {
             return blocked(Blocked::NoLink { group: name() });
         };
-        let own: Vec<IpAddr> = link
-            .addresses
+        let own: Vec<IpAddr> = own
             .iter()
             .filter(|own| own.is_ipv6() == address.is_ipv6())
             .copied()
@@ -178,15 +212,16 @@ impl Checker<'_> {
         };
         // Un lien importé s'arrête de lui-même quand rien d'ouvert ne l'utilise : la
         // raison est alors plus loin.
-        let should_run = !is_imported(link_name) || !granted(usable).is_empty();
-        if should_run && !is_running(link_name) {
+        let should_run =
+            !is_imported(interface) || granted(usable).iter().any(|grant| grant.via == via);
+        if should_run && !is_running(interface) {
             return blocked(Blocked::LinkStopped {
-                link: link_name.clone(),
+                link: interface.to_owned(),
             });
         }
 
         let open = granted(group);
-        if !self.gives(&open, address) {
+        if !self.gives(&open, &via, address) {
             let expired: Vec<Grant> = self
                 .openings
                 .expired(group)
@@ -195,10 +230,12 @@ impl Checker<'_> {
             // Sans l'autorisation, seul compte que le membre entier soit ouvert.
             let covers = |grants: &[Grant]| {
                 if permitted {
-                    self.gives(grants, address)
+                    self.gives(grants, &via, address)
                 } else {
                     let mut grants = grants.iter();
-                    grants.any(|grant| grant.ping && grant.devices.contains(address))
+                    grants.any(|grant| {
+                        grant.ping && grant.via == via && grant.devices.contains(address)
+                    })
                 }
             };
             return blocked(if covers(&open) {
@@ -210,15 +247,19 @@ impl Checker<'_> {
             });
         }
 
-        if let Some(conflict) = self.network.forbids(address) {
+        // Rien d'autre que Tailscale ne règle les routes vers ses appareils.
+        if link == LinkKind::Wireguard
+            && let Some(conflict) = self.network.forbids(address)
+        {
             return blocked(Blocked::AddressDisabled { conflict });
         }
-        (true, self.at_service(link_name, &own))
+        (true, self.at_service(interface, &own))
     }
 
-    fn gives(&self, grants: &[Grant], address: &IpAddr) -> bool {
+    fn gives(&self, grants: &[Grant], via: &Via, address: &IpAddr) -> bool {
         grants.iter().any(|grant| {
-            grant.devices.contains(address)
+            grant.via == *via
+                && grant.devices.contains(address)
                 && match &grant.incoming {
                     Access::All => true,
                     Access::Only(ports) => self.allows(ports),

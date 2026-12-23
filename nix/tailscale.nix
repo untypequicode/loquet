@@ -1,4 +1,5 @@
-# Mes PC : les appareils du compte Tailscale entrent, tout le reste est bloqué.
+# Mes PC : les appareils du compte Tailscale entrent. Ceux d'autres comptes n'entrent que
+# par les groupes de leur membre, comme par WireGuard. Tout le reste est bloqué.
 {
   config,
   lib,
@@ -94,14 +95,20 @@ in
 
       # Il attend que tailscaled annonce un changement, sans rien relire entre-temps.
       loquet-own-devices = {
-        description = "Suivi des appareils du compte Tailscale pour Loquet";
+        description = "Suivi des appareils Tailscale pour Loquet";
         bindsTo = [ "tailscaled.service" ];
-        after = [ "tailscaled.service" ];
+        after = [
+          "tailscaled.service"
+          "loquetd.socket"
+        ];
         wantedBy = [ "tailscaled.service" ];
         startLimitIntervalSec = 0;
         path = [ pkgs.nftables ];
         serviceConfig = {
           ExecStart = "${loquetd} follow-own-devices";
+          # Les appareils des membres, au contraire de Mes PC, sont bloqués sans nouvelles
+          # de tailscaled.
+          ExecStopPost = "${loquetd} withdraw-shared-devices";
           Restart = "always";
           RestartSec = 5;
 

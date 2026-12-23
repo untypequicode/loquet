@@ -8,10 +8,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use loquet::protocol::{Device, is_valid_name};
+use loquet::protocol::{Device, SharedDevice, is_valid_name};
 use serde::Deserialize;
 
-use crate::own_devices::OwnDevices;
+use crate::{own_devices::OwnDevices, shared::Shared};
 
 const SOCKET: &str = "/run/tailscale/tailscaled.sock";
 
@@ -33,11 +33,23 @@ struct Status {
     #[serde(rename = "Self")]
     pc: Option<Node>,
     peer: Option<HashMap<String, Node>>,
+    /// Les comptes, par numéro.
+    user: Option<HashMap<i64, User>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct User {
+    #[serde(default)]
+    login_name: String,
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Node {
+    /// Fixe pour un appareil enregistré, et jamais réutilisé.
+    #[serde(rename = "ID", default)]
+    id: String,
     #[serde(rename = "UserID")]
     user_id: i64,
     /// Le compte qui partage l'appareil, s'il n'en est pas le propriétaire.
@@ -53,32 +65,45 @@ struct Node {
     dns_name: String,
 }
 
-/// Les appareils du compte de ce PC. Rien si `tailscaled` ne les connaît pas encore,
-/// ou plus : la dernière liste reste alors valable.
-pub fn own_devices() -> io::Result<Option<OwnDevices>> {
+/// Les appareils du compte de ce PC, et ceux d'autres comptes. Rien si `tailscaled` ne les
+/// connaît pas encore, ou plus : la dernière liste de Mes PC reste alors valable.
+pub fn devices() -> io::Result<Option<(OwnDevices, Shared)>> {
     let mut content = Vec::new();
     request("/localapi/v0/status")?.read_to_end(&mut content)?;
     Ok(select(serde_json::from_slice(&content)?))
 }
 
-fn select(status: Status) -> Option<OwnDevices> {
+fn select(status: Status) -> Option<(OwnDevices, Shared)> {
     let pc = status.pc.filter(|_| status.backend_state == "Running")?;
     let addresses = pc.addresses.clone().filter(|own| !own.is_empty())?;
     if pc.user_id == 0 {
         return None;
     }
-    let mut devices: Vec<Device> = status
-        .peer
-        .unwrap_or_default()
-        .into_values()
-        .filter(|peer| peer.is_same_account(&pc))
-        .filter_map(Node::into_device)
-        .collect();
+    let peers = status.peer.unwrap_or_default().into_values();
+    let (own, others): (Vec<_>, Vec<_>) = peers.partition(|peer| peer.is_same_account(&pc));
+    let mut devices: Vec<Device> = own.into_iter().filter_map(Node::into_device).collect();
     devices.sort_by(|a, b| (&a.name, &a.addresses).cmp(&(&b.name, &b.addresses)));
-    Some(OwnDevices {
+
+    let users = status.user.unwrap_or_default();
+    let mut shared: Vec<SharedDevice> = others
+        .into_iter()
+        .filter(|peer| peer.is_other_account(&pc))
+        .filter_map(|peer| peer.into_shared(&users))
+        .collect();
+    shared.sort_by(|a, b| (&a.name, &a.id).cmp(&(&b.name, &b.id)));
+    let shared = if shared.is_empty() {
+        Shared::default()
+    } else {
+        Shared {
+            pc: addresses.clone(),
+            devices: shared,
+        }
+    };
+    let own = OwnDevices {
         pc: addresses,
         devices,
-    })
+    };
+    Some((own, shared))
 }
 
 impl Node {
@@ -89,6 +114,14 @@ impl Node {
             // Un appareil étiqueté n'est plus à un compte, et tous ont alors le même
             // numéro de compte : seules les mêmes étiquettes désignent les nôtres.
             && self.sorted_tags() == pc.sorted_tags()
+    }
+
+    /// Un appareil que quelqu'un d'autre nous laisse joindre. Un appareil étiqueté sans
+    /// personne qui le partage est à notre réseau, ou à un service de Tailscale.
+    fn is_other_account(&self, pc: &Self) -> bool {
+        let has_tags = !self.sorted_tags().is_empty();
+        let owned_by_other = !has_tags && self.user_id != 0 && self.user_id != pc.user_id;
+        !self.id.is_empty() && !self.sharee_node && (self.sharer_id != 0 || owned_by_other)
     }
 
     fn sorted_tags(&self) -> Vec<&String> {
@@ -105,7 +138,32 @@ impl Node {
         } else {
             addresses.first()?.to_string()
         };
-        (!addresses.is_empty()).then_some(Device { name, addresses })
+        (!addresses.is_empty()).then_some(Device {
+            name,
+            addresses,
+            tailscale: None,
+            preferred: None,
+        })
+    }
+
+    fn into_shared(self, users: &HashMap<i64, User>) -> Option<SharedDevice> {
+        let id = self.id.clone();
+        let account_id = match self.sharer_id {
+            0 => self.user_id,
+            sharer => sharer,
+        };
+        let account = users.get(&account_id).map(|user| user.login_name.clone());
+        let Device {
+            name, addresses, ..
+        } = self.into_device()?;
+        Some(SharedDevice {
+            id,
+            name,
+            account_id,
+            // Choisi par quelqu'un d'autre : il ne doit pas dérégler le terminal.
+            account: account.filter(|account| is_valid_name(account)),
+            addresses,
+        })
     }
 }
 

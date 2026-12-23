@@ -511,13 +511,13 @@ in
         sees("Retirer « carol » de « jeux »")
         t.assertIsNotNone(member("jeux", "carol"))
         keys("Enter")
-        sees("À faire sur le serveur WireGuard", "supprimer la config de « carol »")
+        sees("À faire en dehors de Loquet", "supprimer la config de « carol »")
         # Une touche en trop ne le fait pas disparaître.
         keys("Down", "x")
         sees("supprimer la config de « carol »")
         capture("rappel")
         keys("Enter")
-        sees_no("À faire sur le serveur WireGuard")
+        sees_no("À faire en dehors de Loquet")
         t.assertIsNone(member("jeux", "carol"))
 
     with subtest("supprimer un groupe, après confirmation"):

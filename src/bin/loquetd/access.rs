@@ -3,7 +3,8 @@
 use std::{net::IpAddr, time::Duration};
 
 use loquet::protocol::{
-    Access, Direction, Group, PortRange, Ports, Protocol, Reach, Refusal, Scope, Target,
+    Access, Direction, Group, Member, PortRange, Ports, Protocol, Reach, Refusal, Scope,
+    TailscaleDevice, Target,
 };
 
 use crate::{
@@ -11,10 +12,20 @@ use crate::{
     services::Catalog,
 };
 
+/// Un lien par lequel un groupe est joint.
+#[derive(Clone, PartialEq)]
+pub enum Via {
+    Wireguard(String),
+    Tailscale,
+}
+
 /// Ce que des appareils peuvent échanger avec ce PC par un lien.
 pub struct Grant {
-    pub link: String,
+    pub via: Via,
     pub devices: Vec<IpAddr>,
+    /// Les appareils Tailscale concernés, même ceux qui n'ont pas d'adresse en ce moment :
+    /// ils en retrouveront une sans rien demander.
+    pub attached: Vec<TailscaleDevice>,
     /// Sans nom de service : seulement des ports.
     pub incoming: Access,
     pub outgoing: Access,
@@ -24,11 +35,17 @@ pub struct Grant {
     pub until: Option<Duration>,
 }
 
-/// Tout ce que donne cette partie du groupe quand elle est ouverte.
+/// Tout ce que donne cette partie du groupe quand elle est ouverte. La même chose par
+/// chaque lien : seules les adresses changent.
 pub fn grants(group: &Group, scope: &Scope, until: Option<Duration>) -> Vec<Grant> {
-    let Some(link) = &group.link else {
-        return Vec::new();
-    };
+    let wireguard = group.link.clone().map(Via::Wireguard);
+    let links = wireguard.into_iter().chain([Via::Tailscale]);
+    links
+        .flat_map(|via| grants_by(via, group, scope, until))
+        .collect()
+}
+
+fn grants_by(via: Via, group: &Group, scope: &Scope, until: Option<Duration>) -> Vec<Grant> {
     let members: Vec<_> = group
         .members
         .iter()
@@ -39,27 +56,38 @@ pub fn grants(group: &Group, scope: &Scope, until: Option<Duration>) -> Vec<Gran
                 .is_none_or(|name| *name == member.name)
         })
         .collect();
-    let addresses = |member: &loquet::protocol::Member| -> Vec<IpAddr> {
+    let addresses = |member: &Member| -> Vec<IpAddr> {
         let devices = member.devices.iter();
+        let addresses = devices.filter_map(|device| match via {
+            Via::Wireguard(_) => Some(&device.addresses),
+            Via::Tailscale => device.tailscale.as_ref().map(|device| &device.addresses),
+        });
+        addresses.flatten().copied().collect()
+    };
+    let attached = |member: &Member| -> Vec<TailscaleDevice> {
+        let devices = member.devices.iter().filter(|_| via == Via::Tailscale);
         devices
-            .flat_map(|device| device.addresses.clone())
+            .filter_map(|device| device.tailscale.clone())
             .collect()
     };
-    let grant = |devices, incoming: &Access, outgoing: &Access| Grant {
-        link: link.clone(),
-        devices,
+    let grant = |members: &[&Member], incoming: &Access, outgoing: &Access| Grant {
+        via: via.clone(),
+        devices: members
+            .iter()
+            .flat_map(|member| addresses(member))
+            .collect(),
+        attached: members.iter().flat_map(|member| attached(member)).collect(),
         incoming: narrow(incoming, Direction::Incoming, scope),
         outgoing: narrow(outgoing, Direction::Outgoing, scope),
         ping: scope.permission.is_none(),
         until,
     };
 
-    let everyone = members.iter().flat_map(|member| addresses(member));
-    let mut grants = vec![grant(everyone.collect(), &group.incoming, &group.outgoing)];
+    let mut grants = vec![grant(&members, &group.incoming, &group.outgoing)];
     grants.extend(members.iter().map(|member| {
         let incoming = Access::Only(member.incoming.clone());
         let outgoing = Access::Only(member.outgoing.clone());
-        grant(addresses(member), &incoming, &outgoing)
+        grant(&[*member], &incoming, &outgoing)
     }));
 
     let mut first = true;
@@ -67,7 +95,7 @@ pub fn grants(group: &Group, scope: &Scope, until: Option<Duration>) -> Vec<Gran
         // Un groupe actif sans aucun port permet encore le ping.
         let pings = std::mem::take(&mut first) && grant.ping;
         let is_empty = |access: &Access| *access == Access::Only(Ports::default());
-        !grant.devices.is_empty()
+        !(grant.devices.is_empty() && grant.attached.is_empty())
             && (pings || !is_empty(&grant.incoming) || !is_empty(&grant.outgoing))
     });
     grants

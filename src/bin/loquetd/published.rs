@@ -6,7 +6,7 @@ use loquet::protocol::{Access, Ports};
 use crate::{
     Config,
     access::Grant,
-    filter::{addresses, deadline, set},
+    filter::{addresses, deadline, set, verdict},
 };
 
 /// Docker a déjà remplacé l'adresse et le port de ce PC par ceux du conteneur. On
@@ -18,16 +18,14 @@ use crate::{
 pub fn rules(config: &Config, grants: &[Grant]) -> String {
     let mut text = String::new();
     for grant in grants {
-        let Some(link) = config.links.get(&grant.link) else {
+        let Some((name, own)) = config.interface(&grant.via) else {
             continue;
         };
-        let name = &grant.link;
         let deadline = grant.until.map(deadline).unwrap_or_default();
         for family in ["ip", "ip6"] {
-            let (Some(own), Some(devices)) = (
-                addresses(&link.addresses, family),
-                addresses(&grant.devices, family),
-            ) else {
+            let (Some(own), Some(devices)) =
+                (addresses(own, family), addresses(&grant.devices, family))
+            else {
                 continue;
             };
             let request = format!("iifname \"{name}\" {family} saddr {devices}");
@@ -35,7 +33,7 @@ pub fn rules(config: &Config, grants: &[Grant]) -> String {
             let own = format!("{family} daddr {own}");
             for port in published(&grant.incoming) {
                 let origin = format!("{own}{port}{deadline}");
-                text += &exchange(&request, &reply, &origin, "accept");
+                text += &exchange(&request, &reply, &origin, verdict(&grant.via));
             }
         }
     }
