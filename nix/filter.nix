@@ -46,6 +46,9 @@ in
         chain input {
           type filter hook input priority filter; policy accept;
           iifname @links goto from_link
+          # Une machine d'un autre réseau qui utilise l'adresse d'un membre : les
+          # réponses iraient au membre, par le lien.
+          fib saddr oifname @links drop
         }
 
         chain output {

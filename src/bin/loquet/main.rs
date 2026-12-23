@@ -141,12 +141,17 @@ fn describe(status: &Status, messages: &Messages) -> String {
     if status.groups.is_empty() {
         return messages.no_groups.to_owned();
     }
-    let groups: Vec<String> = status
+    let mut sections: Vec<String> = status
         .groups
         .iter()
         .map(|group| describe_group(group, messages))
         .collect();
-    groups.join("\n\n")
+    if !status.conflicts.is_empty() {
+        let conflicts = status.conflicts.iter();
+        let lines: Vec<String> = conflicts.map(|c| messages.conflict(c)).collect();
+        sections.push(format!("{}\n  {}", messages.conflicts, lines.join("\n  ")));
+    }
+    sections.join("\n\n")
 }
 
 fn describe_group(group: &Group, messages: &Messages) -> String {
