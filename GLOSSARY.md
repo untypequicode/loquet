@@ -51,6 +51,9 @@ _À éviter_ : règle, partage
 La période pendant laquelle un **Groupe limité**, un seul de ses **Membres** ou une seule **Autorisation** est actif, avec ou sans durée. Ouvrir un **Membre** laisse les autres bloqués. Elle ne survit pas à un redémarrage.
 _À éviter_ : session, activation
 
+**Prolongation** (`Extension`):
+Du temps ajouté à une **Ouverture** en cours, sans couper ses échanges. Elle ne rouvre jamais ce qui a été fermé ou a expiré.
+
 **Accès sensible** (`Sensitive access`):
 Un accès qui permettrait de prendre le contrôle du PC ou de lire ses données, comme SSH, T3 Code ou une base de données. Il est reconnu à ses ports, sous n'importe quel nom et même au milieu d'une plage. Ce que ce PC joint chez les autres n'en est jamais un.
 

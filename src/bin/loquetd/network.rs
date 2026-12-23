@@ -32,6 +32,10 @@ const APPLIED_FILE: &str = "network.json";
 /// Avec systemd-resolved, le premier fichier ne cite que ce PC.
 const DNS_FILES: [&str; 2] = ["/etc/resolv.conf", "/run/systemd/resolve/resolv.conf"];
 
+/// La table des routes de Tailscale. Elles ne mènent à aucun réseau local de ce PC, et
+/// changent avec chaque appareil.
+const TAILSCALE_TABLE: &str = "52";
+
 /// Un changement de réseau arrive en plusieurs messages : on attend le calme, mais
 /// pas indéfiniment.
 const QUIET: Timespec = Timespec {
@@ -128,6 +132,9 @@ impl Network {
     }
 
     fn add(&mut self, route: Route, links: &BTreeMap<String, Link>) {
+        if route.table.as_deref() == Some(TAILSCALE_TABLE) {
+            return;
+        }
         let mut has_gateway = false;
         for hop in [route.hop].into_iter().chain(route.nexthops) {
             let gateway = hop.gateway.or(hop.via.map(|via| via.host));
