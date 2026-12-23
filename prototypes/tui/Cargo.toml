@@ -1,0 +1,13 @@
+[package]
+name = "tui-mockup"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Un espace de travail à part : le vrai paquet ne voit pas cette maquette.
+[workspace]
+
+[dependencies]
+jiff = "0.2"
+ratatui = "0.30.2"
+signal-hook = "0.3"
