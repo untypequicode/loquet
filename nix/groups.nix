@@ -1,40 +1,73 @@
-# Les groupes permanents : qui, par quel lien, et avec quelles autorisations.
+# Les groupes permanents : qui, par quel lien, et avec quelles autorisations. Et les
+# services nommés, qui servent à tous les groupes.
 { config, lib, ... }:
 
 let
   cfg = config.services.loquet;
   address = import ./address.nix { inherit lib; };
 
+  bounds = lib.genAttrs [ "from" "to" ] (
+    _:
+    lib.mkOption {
+      type = lib.types.port;
+      description = "Une des deux bornes, comprise dans la plage.";
+    }
+  );
+
+  orSinglePort = lib.types.coercedTo lib.types.port (port: {
+    from = port;
+    to = port;
+  });
+
   portRange = lib.types.submodule {
-    options = lib.genAttrs [ "from" "to" ] (
-      _:
-      lib.mkOption {
-        type = lib.types.port;
-        description = "Une des deux bornes, comprise dans la plage.";
-      }
-    );
+    options = bounds // {
+      except = lib.mkOption {
+        type = lib.types.listOf (
+          lib.types.either lib.types.str (orSinglePort (lib.types.submodule { options = bounds; }))
+        );
+        default = [ ];
+        example = [ "T3 Code" ];
+        description = "Les ports, plages ou services à retirer de la plage.";
+      };
+    };
   };
 
   ports = lib.genAttrs [ "tcp" "udp" ] (
     protocol:
     lib.mkOption {
-      type = lib.types.listOf (
-        lib.types.coercedTo lib.types.port (port: {
-          from = port;
-          to = port;
-        }) portRange
-      );
+      type = lib.types.listOf (orSinglePort portRange);
       default = [ ];
       example = [
         443
         {
           from = 3000;
           to = 3999;
+          except = [ "T3 Code" ];
         }
       ];
       description = "Les ports et plages de ports ${lib.toUpper protocol} autorisés.";
     }
   );
+
+  permissions = ports // {
+    services = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "Minecraft" ];
+      description = "Les services autorisés, par leur nom : ceux de `services.loquet.services` et ceux fournis avec Loquet.";
+    };
+  };
+
+  service.options = ports // {
+    sensitive = lib.mkOption {
+      type = lib.types.nullOr lib.types.bool;
+      default = null;
+      description = ''
+        Si ouvrir ce service demande le mot de passe. Sans valeur, le service n'est pas
+        sensible, sauf s'il remplace un service sensible fourni avec Loquet.
+      '';
+    };
+  };
 
   device.options.addresses = lib.mkOption {
     type = lib.types.nonEmptyListOf address.type;
@@ -64,10 +97,10 @@ let
           description = "Les membres du groupe.";
         };
 
-        incoming = ports;
+        incoming = permissions;
 
         outgoing = lib.mkOption {
-          type = lib.types.nullOr (lib.types.submodule { options = ports; });
+          type = lib.types.nullOr (lib.types.submodule { options = permissions; });
           default = null;
           description = "Ce que ce PC peut joindre chez les membres. Tout si l'option est absente.";
         };
@@ -88,6 +121,13 @@ let
     };
 in
 {
+  options.services.loquet.services = lib.mkOption {
+    type = lib.types.attrsOf (lib.types.submodule service);
+    default = { };
+    example.Factorio.udp = [ 34197 ];
+    description = "Les services ajoutés au catalogue. Un service qui a le nom d'un de ceux fournis avec Loquet le remplace.";
+  };
+
   options.services.loquet.groups = lib.mkOption {
     type = lib.types.attrsOf (lib.types.submodule group);
     default = { };
