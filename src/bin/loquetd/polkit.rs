@@ -14,6 +14,7 @@ use rustix::net::sockopt::socket_peercred;
 #[derive(Clone, Copy)]
 pub enum Action {
     AddMember,
+    LiftLockdown,
     OpenSensitive,
     UnmarkSensitive,
 }
@@ -22,6 +23,7 @@ impl Action {
     fn id(self) -> &'static str {
         match self {
             Self::AddMember => "io.github.untypequicode.loquet.add-member",
+            Self::LiftLockdown => "io.github.untypequicode.loquet.lift-lockdown",
             Self::OpenSensitive => "io.github.untypequicode.loquet.open-sensitive",
             Self::UnmarkSensitive => "io.github.untypequicode.loquet.unmark-sensitive",
         }

@@ -59,6 +59,8 @@ fn main() -> ExitCode {
         Ok(Command::Import { file, name }) => import::import(&file, name.as_deref(), messages),
         Ok(Command::LinkRemove { link }) => apply(Request::LinkRemove { link }, messages),
         Ok(Command::Close { group, scope }) => apply(Request::Close { group, scope }, messages),
+        Ok(Command::Lockdown { lift: false }) => apply(Request::Lockdown, messages),
+        Ok(Command::Lockdown { lift: true }) => apply(Request::LiftLockdown, messages),
         Err(error) => {
             if let Some(explanation) = messages.usage_error(&error) {
                 eprintln!("{explanation}\n");
@@ -101,6 +103,10 @@ fn apply(request: Request, messages: &Messages) -> Result<String, String> {
             }
             Ok(notes.join("\n"))
         }
+        Response::LockedDown { not_saved: None } => Ok(messages.locked_down.to_owned()),
+        Response::LockedDown {
+            not_saved: Some(error),
+        } => Err(messages.lockdown_not_saved.replace("{}", &error)),
         Response::Refused(refusal) => Err(messages.refusal(&refusal)),
         _ => Err(messages.version_mismatch.to_owned()),
     }
@@ -160,10 +166,12 @@ fn exchange(request: &Request, messages: &Messages) -> io::Result<Response> {
 }
 
 fn describe(status: &Status, messages: &Messages) -> String {
+    let mut sections = Vec::new();
+    if status.lockdown {
+        sections.push(messages.lockdown.to_owned());
+    }
     let own_devices = status.own_devices.iter();
-    let mut sections: Vec<String> = own_devices
-        .map(|devices| own_devices::describe(devices, messages))
-        .collect();
+    sections.extend(own_devices.map(|devices| own_devices::describe(devices, messages)));
     if status.groups.is_empty() {
         sections.push(messages.no_groups.to_owned());
     }
@@ -174,7 +182,7 @@ fn describe(status: &Status, messages: &Messages) -> String {
         let lines: Vec<String> = conflicts.map(|c| messages.conflict(c)).collect();
         sections.push(format!("{}\n  {}", messages.conflicts, lines.join("\n  ")));
     }
-    sections.join("\n\n")
+    parts.join("\n\n")
 }
 
 fn describe_group(group: &Group, messages: &Messages) -> String {
