@@ -18,26 +18,34 @@ use serde::{Deserialize, Serialize};
 pub struct Store {
     groups: BTreeMap<String, RestrictedGroup>,
     /// Les membres d'au moins un groupe, avec leurs appareils.
-    members: BTreeMap<String, BTreeMap<String, Vec<IpAddr>>>,
+    members: BTreeMap<String, Devices>,
+    /// Le numéro du prochain groupe créé.
+    next_id: u64,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
 struct RestrictedGroup {
+    /// Distingue deux groupes qui ont porté le même nom.
+    id: u64,
     members: BTreeMap<String, Allowed>,
     incoming: Ports,
     outgoing: Access,
 }
 
-impl Default for RestrictedGroup {
+impl RestrictedGroup {
     /// Rien n'entre, et tout sort quand le groupe est actif.
-    fn default() -> Self {
+    fn new(id: u64) -> Self {
         Self {
+            id,
             members: BTreeMap::new(),
             incoming: Ports::default(),
             outgoing: Access::All,
         }
     }
 }
+
+/// Les appareils d'un membre, avec leurs adresses.
+type Devices = BTreeMap<String, Vec<IpAddr>>;
 
 #[derive(Clone, Default, Serialize, Deserialize)]
 struct Allowed {
@@ -61,10 +69,18 @@ impl Store {
         file.write_all(&serde_json::to_vec(self)?)?;
         file.sync_all()?;
         fs::rename(&temporary, path)?;
-        if let Some(directory) = path.parent() {
-            File::open(directory)?.sync_all()?;
+        // Le nouveau fichier est en place : échouer ici ferait annoncer un refus
+        // pour un changement qui sera là au prochain démarrage.
+        if let Some(directory) = path.parent()
+            && let Err(error) = File::open(directory).and_then(|directory| directory.sync_all())
+        {
+            eprintln!("{}: {error}", directory.display());
         }
         Ok(())
+    }
+
+    pub fn group_id(&self, name: &str) -> Option<u64> {
+        self.groups.get(name).map(|group| group.id)
     }
 
     /// Les groupes au format de `status`.
@@ -115,7 +131,8 @@ impl Store {
             Change::GroupAdd { group } => {
                 self.check_free_name(group, permanent)?;
                 self.groups
-                    .insert(group.clone(), RestrictedGroup::default());
+                    .insert(group.clone(), RestrictedGroup::new(self.next_id));
+                self.next_id += 1;
             }
             Change::GroupRename { group, new_name } => {
                 let renamed = self.take_group(group, permanent)?;
@@ -124,7 +141,10 @@ impl Store {
             }
             Change::GroupRemove { group } => {
                 let members = self.take_group(group, permanent)?.members;
-                removed = members.into_keys().map(|name| self.forget(name)).collect();
+                removed = members
+                    .into_keys()
+                    .map(|name| self.forget_if_unused(name))
+                    .collect();
             }
             Change::MemberAdd { group, member } => {
                 check_name(member)?;
@@ -144,7 +164,7 @@ impl Store {
                 {
                     return Err(Refusal::NotMember(member.clone()));
                 }
-                removed.push(self.forget(member.clone()));
+                removed.push(self.forget_if_unused(member.clone()));
             }
             Change::DeviceAdd {
                 member,
@@ -153,7 +173,7 @@ impl Store {
             } => {
                 check_name(device)?;
                 let known = self
-                    .member(member, permanent)?
+                    .devices_mut(member, permanent)?
                     .entry(device.clone())
                     .or_default();
                 for address in addresses {
@@ -167,7 +187,7 @@ impl Store {
                 device,
                 addresses,
             } => {
-                let devices = self.member(member, permanent)?;
+                let devices = self.devices_mut(member, permanent)?;
                 let Some(known) = devices.get_mut(device) else {
                     return Err(Refusal::UnknownDevice(device.clone()));
                 };
@@ -210,11 +230,7 @@ impl Store {
             .ok_or_else(|| unknown_group(name, permanent))
     }
 
-    fn member(
-        &mut self,
-        name: &str,
-        permanent: &[Group],
-    ) -> Result<&mut BTreeMap<String, Vec<IpAddr>>, Refusal> {
+    fn devices_mut(&mut self, name: &str, permanent: &[Group]) -> Result<&mut Devices, Refusal> {
         self.members.get_mut(name).ok_or_else(|| {
             let mut members = permanent.iter().flat_map(|group| &group.members);
             if members.any(|member| member.name == name) {
@@ -226,7 +242,7 @@ impl Store {
     }
 
     /// Après le retrait d'un groupe : un membre sans groupe disparaît, appareils compris.
-    fn forget(&mut self, name: String) -> RemovedMember {
+    fn forget_if_unused(&mut self, name: String) -> RemovedMember {
         let still_in: Vec<String> = self
             .groups
             .iter()
