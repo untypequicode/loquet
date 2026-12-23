@@ -5,7 +5,12 @@ use std::env;
 
 use loquet::protocol::{Conflict, ConflictKind, Refusal, RemovedMember};
 
-use crate::{args::UsageError, import::ConfigError, names};
+use crate::{
+    args::UsageError,
+    import::ConfigError,
+    names,
+    tui::text::{self, Texts},
+};
 
 pub struct Messages {
     pub usage: &'static str,
@@ -165,11 +170,14 @@ pub struct Messages {
     /// `{}` : le nom du secret.
     pub export_private_key: &'static str,
     pub export_preshared_key: &'static str,
+    /// Ce que seule l'interface affiche.
+    pub tui: Texts,
 }
 
 const FRENCH: Messages = Messages {
     usage: "\
 Utilisation :
+  loquet                                              Ouvre l'interface dans le terminal
   loquet status [--json]                              Affiche les groupes et leur état
   loquet check <membre> [tcp|udp] <port> [--json]     Dit si le membre peut joindre ce port, et sinon pourquoi
 
@@ -405,11 +413,13 @@ PrivateKey, dans la config WireGuard d'origine, dans un fichier secret hors du N
 ici son chemin. Avec agenix, « age.secrets.{}.file = ./{}.age; » crée celui-ci.",
     export_preshared_key: "À fournir de la même façon : la valeur de PresharedKey. Avec agenix, \
 « age.secrets.{}.file = ./{}.age; ».",
+    tui: text::FRENCH,
 };
 
 const ENGLISH: Messages = Messages {
     usage: "\
 Usage:
+  loquet                                            Open the interface in the terminal
   loquet status [--json]                            Show the groups and their state
   loquet check <member> [tcp|udp] <port> [--json]   Tell whether the member can reach this port, and if not why
 
@@ -645,6 +655,7 @@ PrivateKey, from the original WireGuard config, in a secret file outside the Nix
 its path here. With agenix, \"age.secrets.{}.file = ./{}.age;\" creates this one.",
     export_preshared_key: "To provide in the same way: the value of PresharedKey. With agenix, \
 \"age.secrets.{}.file = ./{}.age;\".",
+    tui: text::ENGLISH,
 };
 
 impl Messages {
@@ -682,7 +693,7 @@ impl Messages {
             Refusal::UnknownPermission => (self.unknown_permission, String::new()),
             // Le nom refusé peut contenir de quoi dérégler le terminal.
             Refusal::InvalidName(name) => (self.invalid_name, name.escape_debug().to_string()),
-            Refusal::NotAuthorized => (self.not_authorized, String::new()),
+            Refusal::NotAuthorized | Refusal::NoAgent => (self.not_authorized, String::new()),
             Refusal::GroupReplaced(name) => (self.group_replaced, name.clone()),
             Refusal::Busy => (self.busy, String::new()),
             Refusal::SaveFailed(error) => (self.save_failed, error.clone()),
