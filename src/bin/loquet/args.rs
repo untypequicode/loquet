@@ -196,6 +196,10 @@ pub fn parse() -> Result<Command, UsageError> {
             group: words.next()?,
             member: words.next()?,
         },
+        ("member", "primary") => Change::MemberPrimary {
+            member: words.next()?,
+            device: words.next()?,
+        },
         ("device", "add") => Change::DeviceAdd {
             member: words.next()?,
             device: words.next()?,
@@ -211,6 +215,11 @@ pub fn parse() -> Result<Command, UsageError> {
             member: words.next()?,
             device: words.next()?,
             addresses: words.addresses()?,
+        },
+        ("device", "rename") => Change::DeviceRename {
+            member: words.next()?,
+            device: words.next()?,
+            new_name: words.next()?,
         },
         ("permission", "add") => Change::PermissionAdd(words.permission(member, except)?),
         ("permission", "remove") => Change::PermissionRemove(words.permission(member, except)?),

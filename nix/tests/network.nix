@@ -141,6 +141,8 @@ in
         2
       ];
       networking.primaryIPAddress = lib.mkForce "192.168.1.20";
+      # Le cadre de test y déclare chaque machine, ce qui prendrait les noms des membres.
+      networking.extraHosts = lib.mkForce "";
       i18n.defaultLocale = "fr_FR.UTF-8";
       environment.systemPackages = [ pkgs.wireguard-tools ];
       services.loquet = {
