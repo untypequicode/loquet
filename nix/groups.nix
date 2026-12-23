@@ -75,10 +75,22 @@ let
     description = "Les adresses de l'appareil sur le lien du groupe.";
   };
 
-  member.options.devices = lib.mkOption {
-    type = lib.types.attrsOf (lib.types.submodule device);
-    default = { };
-    description = "Les appareils du membre. Tous ont ses autorisations.";
+  member.options = {
+    devices = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.submodule device);
+      default = { };
+      description = "Les appareils du membre. Tous ont ses autorisations.";
+    };
+
+    primaryDevice = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "laptop";
+      description = ''
+        L'appareil auquel mène le nom du membre, comme dans `http://alice:3000`. Inutile s'il
+        n'en a qu'un.
+      '';
+    };
   };
 
   group =

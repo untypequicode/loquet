@@ -7,6 +7,7 @@ mod filter;
 mod imports;
 mod links;
 mod lockdown;
+mod names;
 mod network;
 mod openings;
 mod own_devices;
@@ -84,6 +85,8 @@ struct ConfigFile {
     links: BTreeMap<String, Link>,
     chains: BTreeMap<String, String>,
     tailscale: bool,
+    hosts: PathBuf,
+    primaries: BTreeMap<String, String>,
     #[serde(flatten)]
     declared: Declared,
 }
@@ -98,6 +101,10 @@ struct Config {
     chains: BTreeMap<String, String>,
     /// Tailscale est là, et Mes PC avec lui.
     tailscale: bool,
+    /// Les hôtes déclarés dans NixOS, au format de `/etc/hosts`.
+    hosts: PathBuf,
+    /// Les appareils principaux choisis dans NixOS, par membre.
+    primaries: BTreeMap<String, String>,
     /// Les services de Loquet et de NixOS.
     services: Catalog,
 }
@@ -159,6 +166,9 @@ fn main() -> Result<(), Box<dyn Error>> {
             );
             Ok(())
         }
+        [command, config_file, store_file] if command == "write-hosts" => {
+            names::write_at_boot(&read_config(config_file.as_ref())?, store_file.as_ref())
+        }
         [command, store_file, link] if command == "up" => {
             let link = link.to_str().ok_or("unknown link")?;
             imports::up(store_file.as_ref(), link)
@@ -168,6 +178,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "usage: loquetd <config> <restricted groups> | rules <config> | refresh \
                    | restore-own-devices | follow-own-devices \
                    | usable | network-changed <config> <restricted groups> \
+                  | write-hosts <config> <restricted groups> \
                   | up <restricted groups> <link> | boot <lockdown>"
                 .into(),
         ),
@@ -279,6 +290,8 @@ fn read_config(path: &Path) -> Result<Config, Box<dyn Error>> {
         groups,
         chains: config.chains,
         tailscale: config.tailscale,
+        hosts: config.hosts,
+        primaries: config.primaries,
         services,
     })
 }
@@ -412,12 +425,18 @@ impl Service {
         }
         groups.sort_by(|a, b| a.name.cmp(&b.name));
         let own_devices = self.config.tailscale.then(own_devices::status);
-        let conflicts = Network::read(&self.config(store).links).conflicts(&groups);
+        let network = Network::read(&self.config(store).links);
+        let conflicts = network.conflicts(&groups);
+        let names = names::list(&self.config, store, &network).unwrap_or_else(|error| {
+            eprintln!("cannot list the names: {error}");
+            Vec::new()
+        });
         Response::Status(Status {
             own_devices,
             lockdown: locked,
             groups,
             conflicts,
+            names,
         })
     }
 
@@ -577,6 +596,7 @@ impl Service {
     }
 
     fn change(&self, state: &mut State, change: &Change) -> Result<Vec<RemovedMember>, Refusal> {
+        let before = state.store.clone();
         let (store, openings) = (&mut state.store, &mut state.openings);
         let removed = store.apply(change, &self.config.groups, &self.config.services)?;
         match change {
@@ -592,6 +612,7 @@ impl Service {
             Change::GroupRename { group, new_name } => openings.rename(group, new_name),
             _ => {}
         }
+        names::check(&self.config, &before, store, change)?;
         Ok(removed)
     }
 
@@ -736,6 +757,9 @@ impl Service {
         let updated = links::update(&config, &groups, openings);
         if let Err(error) = updated.and_then(|()| network.remember()) {
             eprintln!("links: {error}");
+        }
+        if let Err(error) = names::write(&self.config, store, &network) {
+            eprintln!("names: {error}");
         }
         Ok(())
     }

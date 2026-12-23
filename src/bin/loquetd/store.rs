@@ -9,8 +9,9 @@ use std::{
 };
 
 use loquet::protocol::{
-    Access, Change, Device, Direction, Group, Member, Permission, PortRange, Ports, Protocol,
-    Refusal, RemovedMember, Service, Target, is_valid_name, is_valid_service_name,
+    Access, Change, Device, Direction, Group, Member, NameOwner, NameProblem, Permission,
+    PortRange, Ports, Protocol, Refusal, RemovedMember, Service, Target, is_valid_name,
+    is_valid_service_name,
 };
 use serde::{Deserialize, Serialize};
 
@@ -35,6 +36,9 @@ pub struct Store {
     markers: BTreeMap<String, bool>,
     #[serde(default)]
     links: ImportedLinks,
+    /// L'appareil principal de chaque membre qui en a un.
+    #[serde(default)]
+    primaries: BTreeMap<String, String>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -103,6 +107,14 @@ impl Store {
         for group in self.groups.values_mut() {
             group.link.take_if(|link| link == name);
         }
+    }
+
+    pub fn primary(&self, member: &str) -> Option<&String> {
+        self.primaries.get(member)
+    }
+
+    pub fn set_primary(&mut self, member: String, device: String) {
+        self.primaries.insert(member, device);
     }
 
     pub fn group_id(&self, name: &str) -> Option<u64> {
@@ -239,7 +251,39 @@ impl Store {
                 // Un appareil sans adresse ne désigne plus rien.
                 if addresses.is_empty() || known.is_empty() {
                     devices.remove(device);
+                    if self.primary(member) == Some(device) {
+                        self.primaries.remove(member);
+                    }
                 }
+            }
+            Change::DeviceRename {
+                member,
+                device,
+                new_name,
+            } => {
+                check_name(new_name)?;
+                let devices = self.devices_mut(member, permanent)?;
+                let Some(addresses) = devices.remove(device) else {
+                    return Err(Refusal::UnknownDevice(device.clone()));
+                };
+                if devices.contains_key(new_name) {
+                    let owner = NameOwner::Device {
+                        member: member.clone(),
+                        device: new_name.clone(),
+                    };
+                    let taken = NameProblem::Taken(new_name.clone(), owner);
+                    return Err(Refusal::NameUnavailable(new_name.clone(), taken));
+                }
+                devices.insert(new_name.clone(), addresses);
+                if self.primary(member) == Some(device) {
+                    self.set_primary(member.clone(), new_name.clone());
+                }
+            }
+            Change::MemberPrimary { member, device } => {
+                if !self.devices_mut(member, permanent)?.contains_key(device) {
+                    return Err(Refusal::UnknownDevice(device.clone()));
+                }
+                self.set_primary(member.clone(), device.clone());
             }
             Change::PermissionAdd(permission) => {
                 let ports = self.catalog(fixed).select(permission)?;
@@ -377,6 +421,7 @@ impl Store {
             .collect();
         if still_in.is_empty() {
             self.members.remove(&name);
+            self.primaries.remove(&name);
         }
         RemovedMember { name, still_in }
     }

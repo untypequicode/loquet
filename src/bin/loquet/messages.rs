@@ -5,7 +5,7 @@ use std::env;
 
 use loquet::protocol::{Conflict, ConflictKind, Refusal, RemovedMember};
 
-use crate::{args::UsageError, import::ConfigError};
+use crate::{args::UsageError, import::ConfigError, names};
 
 pub struct Messages {
     pub usage: &'static str,
@@ -116,6 +116,22 @@ pub struct Messages {
     pub wireguard_server: &'static str,
     pub dns_server: &'static str,
     pub unreadable_network: &'static str,
+    pub names: &'static str,
+    pub no_name: &'static str,
+    /// `{}` : le nom refusé.
+    pub name_refused: &'static str,
+    pub unusable_name: &'static str,
+    pub no_primary: &'static str,
+    pub no_address: &'static str,
+    /// `{}` : le nom d'hôte.
+    pub taken_by_this_pc: &'static str,
+    pub taken_by_declared_host: &'static str,
+    pub taken_by_own_device: &'static str,
+    /// `{member}` et `{device}` : ce qui a déjà ce nom.
+    pub taken_by_member: &'static str,
+    pub taken_by_device: &'static str,
+    /// `{}` : l'hôte déclaré dans NixOS.
+    pub shares_address: &'static str,
 }
 
 const FRENCH: Messages = Messages {
@@ -140,8 +156,10 @@ Utilisation :
 
   loquet member add <groupe> <membre>                 Demande le mot de passe
   loquet member remove <groupe> <membre>
+  loquet member primary <membre> <appareil>           L'appareil auquel mène le nom du membre
 
   loquet device add <membre> <appareil> <adresse>...  Crée l'appareil ou complète ses adresses
+  loquet device rename <membre> <appareil> <nouveau nom>
   loquet device remove <membre> <appareil> [<adresse>...]
 
   loquet permission add <groupe> [--member <membre>] in|out <cible>
@@ -163,7 +181,9 @@ Un accès sensible, comme SSH, demande le mot de passe à chaque ouverture et pr
 pour 8 h au maximum.
 in : ce que les membres peuvent joindre sur ce PC. out : ce que ce PC peut joindre
 chez eux. Tout est permis en sortie jusqu'au premier port « out » du groupe, et
-« permission add <groupe> out all » rétablit cela.",
+« permission add <groupe> out all » rétablit cela.
+Un membre et un appareil se joignent aussi par leur nom (http://<appareil>:3000), sans
+accent, espace ni majuscule : « status » l'affiche.",
     no_groups: "Aucun groupe.",
     own_devices: "Mes PC (toujours ouvert)",
     permanent: "permanent",
@@ -286,6 +306,21 @@ Quand l'accès est ouvert, le lien l'emporte pour cette seule adresse.",
     wireguard_server: "c'est l'adresse d'un serveur WireGuard, joint hors du lien",
     dns_server: "c'est l'adresse du serveur DNS du réseau local",
     unreadable_network: "Loquet n'a pas pu lire l'état du réseau de ce PC",
+    names: "Noms simples, sur ce PC seulement",
+    no_name: "sans nom",
+    name_refused: "Nom refusé : « {} ». Il doit aussi servir de nom simple sur ce PC : {}. Rien n'a changé.",
+    unusable_name: "il faut au moins une lettre, seulement des lettres latines, 63 caractères au maximum, \
+et rien qui se lise comme une adresse",
+    no_primary: "choisis l'appareil principal avec « loquet member primary <membre> <appareil> », \
+ou primaryDevice dans la config NixOS",
+    no_address: "aucune adresse utilisable",
+    taken_by_this_pc: "« {} » désigne déjà ce PC",
+    taken_by_declared_host: "« {} » est déjà un hôte déclaré dans la config NixOS (networking.hosts)",
+    taken_by_own_device: "« {} » est déjà un appareil de Mes PC, nommé par Tailscale",
+    taken_by_member: "« {} » est déjà le nom du membre « {member} »",
+    taken_by_device: "« {} » est déjà le nom de l'appareil « {device} » de « {member} »",
+    shares_address: "peut aussi mener aux autres adresses de « {} », déclaré dans la config NixOS \
+avec la même adresse",
 };
 
 const ENGLISH: Messages = Messages {
@@ -310,8 +345,10 @@ Usage:
 
   loquet member add <group> <member>                Asks for the password
   loquet member remove <group> <member>
+  loquet member primary <member> <device>           The device the member's name leads to
 
   loquet device add <member> <device> <address>...  Create the device or add addresses
+  loquet device rename <member> <device> <new name>
   loquet device remove <member> <device> [<address>...]
 
   loquet permission add <group> [--member <member>] in|out <target>
@@ -333,7 +370,9 @@ A sensitive access, such as SSH, asks for the password at each opening and exten
 for 8 h at most.
 in: what members can reach on this PC. out: what this PC can reach on their devices.
 Everything is allowed out until the group gets its first \"out\" port, and
-\"permission add <group> out all\" restores that.",
+\"permission add <group> out all\" restores that.
+A member and a device can also be reached by name (http://<device>:3000), with no accent,
+space or capital: \"status\" shows it.",
     no_groups: "No groups.",
     own_devices: "Own devices (always open)",
     permanent: "permanent",
@@ -456,6 +495,21 @@ While access is open, the link wins for this address only.",
     wireguard_server: "it is the address of a WireGuard server, reached outside the link",
     dns_server: "it is the address of the local network's DNS server",
     unreadable_network: "Loquet could not read the network state of this PC",
+    names: "Simple names, on this PC only",
+    no_name: "no name",
+    name_refused: "Name refused: \"{}\". It must also work as a simple name on this PC: {}. Nothing changed.",
+    unusable_name: "it takes at least one letter, only Latin letters, 63 characters at most, \
+and nothing that reads as an address",
+    no_primary: "choose the primary device with \"loquet member primary <member> <device>\", \
+or primaryDevice in the NixOS config",
+    no_address: "no usable address",
+    taken_by_this_pc: "\"{}\" already means this PC",
+    taken_by_declared_host: "\"{}\" is already a host declared in the NixOS config (networking.hosts)",
+    taken_by_own_device: "\"{}\" is already one of your own devices, named by Tailscale",
+    taken_by_member: "\"{}\" is already the name of the member \"{member}\"",
+    taken_by_device: "\"{}\" is already the name of the device \"{device}\" of \"{member}\"",
+    shares_address: "may also lead to the other addresses of \"{}\", declared in the NixOS config \
+with the same address",
 };
 
 impl Messages {
@@ -478,6 +532,9 @@ impl Messages {
 
     pub fn refusal(&self, refusal: &Refusal) -> String {
         let (template, detail) = match refusal {
+            Refusal::NameUnavailable(name, problem) => {
+                return names::refusal(name, problem, self);
+            }
             Refusal::PermanentGroup(name) => (self.permanent_group, name.clone()),
             Refusal::PermanentMember(name) => (self.permanent_member, name.clone()),
             Refusal::UnknownGroup(name) => (self.unknown_group, name.clone()),

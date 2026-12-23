@@ -110,6 +110,60 @@ pub struct Status {
     pub groups: Vec<Group>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<Conflict>,
+    /// Les noms simples des membres et de leurs appareils.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<Name>,
+}
+
+/// Le nom simple d'un membre ou d'un appareil, comme dans `http://<nom>:3000`. Il ne dit
+/// rien de l'accès : il existe aussi quand le groupe est éteint.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Name {
+    pub member: String,
+    /// Absent pour le nom du membre lui-même, qui mène à son appareil principal.
+    pub device: Option<String>,
+    /// Pour un membre, son appareil principal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary: Option<String>,
+    /// Ce qu'il faut taper. Absent si le nom ne mène nulle part.
+    pub host: Option<String>,
+    pub addresses: Vec<IpAddr>,
+    /// Pourquoi il n'y a pas de nom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<NameProblem>,
+    /// L'hôte de NixOS qui partage une de ces adresses : systemd-resolved donne alors
+    /// aussi les autres adresses de cet hôte.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shares_address_with: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameProblem {
+    /// Aucun nom d'hôte ne peut en être tiré.
+    Unusable,
+    /// Ce nom d'hôte désigne déjà autre chose.
+    Taken(String, NameOwner),
+    /// Le membre a plusieurs appareils, et aucun n'est le principal.
+    NoPrimary,
+    /// Pas d'appareil, ou aucune adresse utilisable.
+    NoAddress,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameOwner {
+    /// Ce PC, y compris `localhost`.
+    ThisPc,
+    /// Un hôte déclaré dans NixOS.
+    DeclaredHost,
+    /// Un appareil de Mes PC, que Tailscale nomme.
+    OwnDevice,
+    Member(String),
+    Device {
+        member: String,
+        device: String,
+    },
 }
 
 /// L'adresse d'un membre qui sert déjà sur le réseau de ce PC.
@@ -268,6 +322,16 @@ pub enum Change {
         device: String,
         addresses: Vec<IpAddr>,
     },
+    DeviceRename {
+        member: String,
+        device: String,
+        new_name: String,
+    },
+    /// Choisit l'appareil auquel mène le nom du membre.
+    MemberPrimary {
+        member: String,
+        device: String,
+    },
     PermissionAdd(Permission),
     PermissionRemove(Permission),
     /// Crée le service, ou lui ajoute des ports.
@@ -400,6 +464,8 @@ pub enum Refusal {
     /// Pendant l'attente du mot de passe, la demande s'est mise à ouvrir davantage.
     ChangedWhileWaiting,
     AddressConflict(IpAddr, ConflictKind),
+    /// Le nom demandé ne peut pas servir de nom simple.
+    NameUnavailable(String, NameProblem),
 }
 
 /// Ce que les autorisations laissent passer dans un sens.
