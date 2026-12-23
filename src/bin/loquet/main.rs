@@ -4,6 +4,7 @@ mod agent;
 mod args;
 mod import;
 mod messages;
+mod notify;
 
 use std::{
     io::{self, Write},
@@ -55,6 +56,20 @@ fn main() -> ExitCode {
             },
             messages,
         ),
+        Ok(Command::Extend {
+            group,
+            scope,
+            seconds,
+        }) => apply(
+            Request::Extend {
+                group,
+                scope,
+                seconds,
+                opening: None,
+            },
+            messages,
+        ),
+        Ok(Command::Notify) => notify::run(messages).map(|()| String::new()),
         Ok(Command::Import { file, name }) => import::import(&file, name.as_deref(), messages),
         Ok(Command::LinkRemove { link }) => apply(Request::LinkRemove { link }, messages),
         Ok(Command::Close { group, scope }) => apply(Request::Close { group, scope }, messages),
