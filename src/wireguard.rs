@@ -37,7 +37,7 @@ pub struct Key(String);
 pub struct SecretKey(String);
 
 /// `serveur:port`, avec un nom, une IPv4 ou une IPv6 entre crochets.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(try_from = "String")]
 pub struct Endpoint(String);
 

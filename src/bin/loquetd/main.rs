@@ -4,6 +4,7 @@ mod access;
 mod filter;
 mod imports;
 mod links;
+mod network;
 mod openings;
 mod polkit;
 mod store;
@@ -40,6 +41,7 @@ use rustix::{
     io::retry_on_intr,
 };
 
+use network::Network;
 use openings::{Openings, find, now};
 use serde::Deserialize;
 use store::Store;
@@ -76,6 +78,18 @@ struct Link {
     addresses: Vec<IpAddr>,
     /// La clé publique du serveur.
     public_key: String,
+    /// L'adresse ou le nom du serveur, et son port.
+    endpoint: String,
+}
+
+impl Config {
+    /// Ajoute les liens importés à ceux de NixOS.
+    fn with_imported(mut self, store: &Store) -> Self {
+        let imported = store.links().iter();
+        self.links
+            .extend(imported.map(|(name, link)| (name.clone(), link.into())));
+        self
+    }
 }
 
 struct Service {
@@ -96,6 +110,10 @@ fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
     match arguments.as_slice() {
         [command] if command == "refresh" => refresh(),
+        [command] if command == "usable" => print_usable(),
+        [command, config_file, store_file] if command == "network-changed" => {
+            network_changed(config_file.as_ref(), store_file.as_ref())
+        }
         [command, config_file] if command == "rules" => {
             print!(
                 "{}",
@@ -108,7 +126,12 @@ fn main() -> Result<(), Box<dyn Error>> {
             imports::up(store_file.as_ref(), link)
         }
         [config_file, store_file] => serve(config_file.as_ref(), store_file.as_ref()),
-        _ => Err("usage: loquetd <config> <restricted groups> | rules <config> | up <restricted groups> <link> | refresh".into()),
+        _ => Err(
+            "usage: loquetd <config> <restricted groups> | rules <config> | refresh \
+                  | usable | network-changed <config> <restricted groups> \
+                  | up <restricted groups> <link>"
+                .into(),
+        ),
     }
 }
 
@@ -121,6 +144,32 @@ fn refresh() -> Result<(), Box<dyn Error>> {
         Response::Changed { .. } => Ok(()),
         other => Err(format!("{other:?}").into()),
     }
+}
+
+/// Règle les liens si le réseau a changé. Un échec fait réessayer systemd.
+fn network_changed(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
+    network::wait_until_quiet(systemd_socket()?)?;
+    let config = read_config(config_file)?.with_imported(&Store::load(store_file)?);
+    let network = Network::read(&config.links);
+    if !network.is_applied() {
+        refresh()?;
+    }
+    if network.is_unreadable() {
+        return Err("member addresses stay disabled until the network can be read".into());
+    }
+    Ok(())
+}
+
+/// Recopie les adresses reçues, une par ligne, que le réseau actuel laisse à un lien.
+fn print_usable() -> Result<(), Box<dyn Error>> {
+    let network = Network::read(&BTreeMap::new());
+    for line in io::stdin().lines() {
+        let address: IpAddr = line?.parse()?;
+        if network.forbids(&address).is_none() {
+            println!("{}", links::host_prefix(&address));
+        }
+    }
+    Ok(())
 }
 
 fn serve(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
@@ -146,7 +195,7 @@ fn serve(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
         eprintln!("cannot apply the openings: {refusal:?}");
     }
 
-    let listener = systemd_listener()?;
+    let listener = UnixListener::from(systemd_socket()?);
     loop {
         if has_client(&listener)? {
             let (stream, _) = listener.accept()?;
@@ -251,18 +300,8 @@ impl Service {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Ce que déclare NixOS, avec les liens importés.
     fn config(&self, store: &Store) -> Config {
-        let mut config = self.config.clone();
-        let imported = store.links().iter().map(|(name, link)| {
-            let link = Link {
-                addresses: link.addresses.clone(),
-                public_key: link.server_key.to_string(),
-            };
-            (name.clone(), link)
-        });
-        config.links.extend(imported);
-        config
+        self.config.clone().with_imported(store)
     }
 
     /// Sans choix du propriétaire, un lien seul ne laisse aucun doute.
@@ -293,7 +332,8 @@ impl Service {
             group.active = !openings.is_restricted_now(group) || !group.openings.is_empty();
         }
         groups.sort_by(|a, b| a.name.cmp(&b.name));
-        Response::Status(Status { groups })
+        let conflicts = Network::read(&self.config(store).links).conflicts(&groups);
+        Response::Status(Status { groups, conflicts })
     }
 
     fn open(&self, name: &str, scope: &Scope, lasting: Lasting) -> Response {
@@ -328,6 +368,14 @@ impl Service {
             let removed = store.apply(change, &self.config.groups)?;
             match change {
                 Change::GroupLink { link, .. } => self.check_link(store, link)?,
+                Change::DeviceAdd { addresses, .. } => {
+                    let network = Network::read(&self.config(store).links);
+                    for address in addresses {
+                        if let Some(kind) = network.forbids(address) {
+                            return Err(Refusal::AddressConflict(*address, kind));
+                        }
+                    }
+                }
                 Change::GroupRename { group, new_name } => openings.rename(group, new_name),
                 _ => {}
             }
@@ -424,11 +472,14 @@ impl Service {
     /// Fait suivre le pare-feu et les liens.
     fn enforce(&self, State { store, openings }: &State) -> io::Result<()> {
         filter::replace_file(&self.openings_file, &serde_json::to_vec(openings)?)?;
-        let groups = self.groups(store);
         let config = self.config(store);
+        let network = Network::read(&config.links);
+        let mut groups = self.groups(store);
+        network.keep_usable(&mut groups);
         filter::enforce(&config, &groups, openings)?;
         // Le filtrage est en place : un lien en panne ne doit pas empêcher de fermer.
-        if let Err(error) = links::update(&config, &groups, openings) {
+        let updated = links::update(&config, &groups, openings);
+        if let Err(error) = updated.and_then(|()| network.remember()) {
             eprintln!("links: {error}");
         }
         Ok(())
@@ -436,7 +487,7 @@ impl Service {
 }
 
 /// Le socket que systemd a ouvert pour nous (voir `sd_listen_fds(3)`).
-fn systemd_listener() -> Result<UnixListener, Box<dyn Error>> {
+fn systemd_socket() -> Result<OwnedFd, Box<dyn Error>> {
     const FIRST_FD: i32 = 3;
 
     let is_for_us = env::var("LISTEN_PID").is_ok_and(|pid| pid == process::id().to_string());
@@ -444,6 +495,5 @@ fn systemd_listener() -> Result<UnixListener, Box<dyn Error>> {
         return Err("loquetd must be started by its systemd socket".into());
     }
     // SAFETY: systemd nous donne ce descripteur, et rien d'autre ne l'utilise.
-    let fd = unsafe { OwnedFd::from_raw_fd(FIRST_FD) };
-    Ok(UnixListener::from(fd))
+    Ok(unsafe { OwnedFd::from_raw_fd(FIRST_FD) })
 }

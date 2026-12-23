@@ -2,7 +2,7 @@
 //! permanents et de ce qui est ouvert, et elles seules.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io,
     net::IpAddr,
@@ -17,15 +17,18 @@ use crate::{
     access::grants,
     filter::{RUNTIME_DIR, replace_file},
     imports::{self, is_imported},
+    network::Network,
     openings::Openings,
 };
 
 /// Met à jour les liens sans les couper. Un lien arrêté lira ses adresses dans
 /// [`RUNTIME_DIR`] quand il montera. Un lien importé démarre et s'arrête au besoin.
+/// `groups` : sans les adresses désactivées.
 pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Result<()> {
     let mut grants_now = openings.grants(groups);
     let whole = Scope::default();
-    grants_now.extend(config.groups.iter().flat_map(|g| grants(g, &whole, None)));
+    let permanent = groups.iter().filter(|group| group.permanent);
+    grants_now.extend(permanent.flat_map(|group| grants(group, &whole, None)));
 
     fs::create_dir_all(directory())?;
     let lock = File::create(lock_file())?;
@@ -81,11 +84,14 @@ pub fn start(name: &str, server_key: &str) -> io::Result<()> {
     // verrou, l'un des deux voit toujours les dernières.
     let lock = File::open(lock_file())?;
     lock.lock()?;
+    run("ip", &["link", "set", "dev", name, "up"])?;
+    // Le noyau connaît maintenant l'adresse du serveur, même donné par son nom.
+    let network = Network::read(&BTreeMap::new());
     let addresses = fs::read_to_string(directory().join(name))?
         .lines()
         .filter_map(|prefix| prefix.split('/').next()?.parse().ok())
+        .filter(|address| network.forbids(address).is_none())
         .collect();
-    run("ip", &["link", "set", "dev", name, "up"])?;
     route(name, server_key, &addresses)
 }
 
