@@ -116,6 +116,11 @@ impl Openings {
         Ok(())
     }
 
+    /// Un groupe de NixOS qui a le même nom ne doit pas hériter de ces ouvertures.
+    pub fn forget(&mut self, group: &str) {
+        self.current.retain(|current| current.group != group);
+    }
+
     pub fn rename(&mut self, group: &str, new_name: &str) {
         for current in &mut self.current {
             if current.group == group {

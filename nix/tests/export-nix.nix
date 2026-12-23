@@ -269,7 +269,7 @@ in
 
     with subtest("un lien déjà déclaré par un premier export n'est pas répété"):
         code, warnings = export("autre")
-        t.assertIn("    link = \"wg-friends\";\n", code)
+        t.assertIn("groups.autre.link = \"wg-friends\";\n", code)
         t.assertNotIn("links", code)
         t.assertIn("Services retirés, car ils n'existent plus : Passager.", warnings)
 
