@@ -49,6 +49,7 @@
           check = vmTest ./nix/tests/check.nix;
           own-devices = vmTest ./nix/tests/own-devices.nix;
           address-conflicts = vmTest ./nix/tests/address-conflicts.nix;
+          export-nix = vmTest ./nix/tests/export-nix.nix;
           notification = vmTest ./nix/tests/notification.nix;
           import = vmTest ./nix/tests/import.nix;
           openings = vmTest ./nix/tests/openings.nix;

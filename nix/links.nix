@@ -82,7 +82,7 @@ let
           persistent-keepalive 25
         ${lib.concatMapStrings (own: ''
           ip address add ${address.toHostPrefix own} dev ${name}
-        '') link.addresses}
+        '') (lib.unique link.addresses)}
         ip link set dev ${name} ${lib.optionalString (link.mtu != null) "mtu ${toString link.mtu}"} up
 
         # Les membres des groupes permanents, et ce que loquetd a ouvert, sauf les

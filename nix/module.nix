@@ -24,6 +24,7 @@ let
         inherit name;
         members = lib.mapAttrsToList (name: member: {
           inherit name;
+          inherit (member) incoming outgoing;
           devices = lib.mapAttrsToList (name: device: {
             inherit name;
             inherit (device) addresses;

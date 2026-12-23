@@ -135,6 +135,20 @@ pub struct Messages {
     pub listens_elsewhere: &'static str,
     pub redirected: &'static str,
     pub check_failed: &'static str,
+    /// `{}` : le groupe.
+    pub declared_twice: &'static str,
+    pub also_in_nixos: &'static str,
+    pub export_header: &'static str,
+    pub export_declared_twice: &'static str,
+    /// `{}` : les services ou les adresses.
+    pub export_sensitive: &'static str,
+    pub export_unreachable: &'static str,
+    pub export_lost_services: &'static str,
+    /// `{old}` : le lien importé, `{new}` : son nom dans NixOS.
+    pub export_imported: &'static str,
+    /// `{}` : le nom du secret.
+    pub export_private_key: &'static str,
+    pub export_preshared_key: &'static str,
 }
 
 const FRENCH: Messages = Messages {
@@ -172,6 +186,8 @@ Utilisation :
   loquet service remove <service> [tcp|udp <port>...]
   loquet service mark <service>                       Le traite comme un accès sensible
   loquet service unmark <service>                     Demande le mot de passe
+
+  loquet export-nix <groupe>                          Écrit le code NixOS qui le rend permanent
 
 <durée> : 30min, 2h, 1h30... 2 h par défaut. Un groupe permanent fermé se rouvre sans limite.
           « extend » ajoute 30 min par défaut à une ouverture en cours.
@@ -329,6 +345,31 @@ pas sur l'adresse du lien.",
     redirected: "Ce PC envoie ce port ailleurs, sans doute vers un conteneur Docker, \
 et Loquet ne voit pas si quelque chose y répond.",
     check_failed: "Le test n'a pas pu être fait : {}",
+    declared_twice: "La config NixOS déclare aussi un groupe « {} », qui resterait ouvert. \
+Supprime d'abord celui de Loquet avec « loquet group remove <groupe> », puis recommence. \
+Rien n'a changé.",
+    also_in_nixos: "Aussi déclaré dans la config NixOS, qui le garde actif. \
+Pour ne garder que celui de NixOS : « loquet group remove <groupe> ».",
+    export_header: "Groupe « {} » de Loquet. Importe ce fichier dans ta config NixOS et reconstruis \
+le système : le groupe devient permanent, actif dès le démarrage. Supprime ensuite celui de Loquet \
+avec « loquet group remove <groupe> ».",
+    export_declared_twice: "Attention, la config NixOS déclare déjà un groupe « {} ». S'il vient \
+de ce code, il ne reste qu'à supprimer celui de Loquet avec « loquet group remove <groupe> ». \
+Sinon, n'importe pas ce code sans renommer l'un des deux : leurs autorisations s'additionneraient.",
+    export_sensitive: "Attention, accès sensible : {}. Dans NixOS, il devient permanent : \
+ouvert dès le démarrage, sans mot de passe ni limite de durée.",
+    export_unreachable: "Adresses retirées, car ce PC n'a pas d'adresse de la même famille, \
+IPv4 ou IPv6, sur le lien : {}.",
+    export_lost_services: "Services retirés, car ils n'existent plus : {}.",
+    export_imported: "Le lien importé « {old} » s'appelle « {new} » dans ce code, et sa clé reste à \
+fournir. Une fois le système reconstruit, retire l'ancien, car une clé ne peut pas servir à deux \
+liens à la fois : « loquet group link <groupe> {new} » pour les autres groupes qui l'utilisent, \
+puis « loquet link remove {old} ».",
+    export_private_key: "À fournir : Loquet n'exporte jamais la clé privée. Mets la valeur de \
+PrivateKey, dans la config WireGuard d'origine, dans un fichier secret hors du Nix store, puis donne \
+ici son chemin. Avec agenix, « age.secrets.{}.file = ./{}.age; » crée celui-ci.",
+    export_preshared_key: "À fournir de la même façon : la valeur de PresharedKey. Avec agenix, \
+« age.secrets.{}.file = ./{}.age; ».",
 };
 
 const ENGLISH: Messages = Messages {
@@ -366,6 +407,8 @@ Usage:
   loquet service remove <service> [tcp|udp <port>...]
   loquet service mark <service>                     Treat it as a sensitive access
   loquet service unmark <service>                   Asks for the password
+
+  loquet export-nix <group>                         Write the NixOS code that makes it permanent
 
 <duration>: 30min, 2h, 1h30... 2 h by default. A closed permanent group reopens with no limit.
             \"extend\" adds 30 min by default to an opening in progress.
@@ -523,6 +566,31 @@ not on the address of the link.",
     redirected: "This PC sends this port elsewhere, probably to a Docker container, \
 and Loquet does not see whether anything answers there.",
     check_failed: "The test could not be done: {}",
+    declared_twice: "The NixOS config also declares a group \"{}\", which would stay open. \
+First remove the one in Loquet with \"loquet group remove <group>\", then try again. \
+Nothing changed.",
+    also_in_nixos: "Also declared in the NixOS config, which keeps it active. \
+To keep only the one in NixOS: \"loquet group remove <group>\".",
+    export_header: "Group \"{}\" from Loquet. Import this file in your NixOS config and rebuild \
+the system: the group becomes permanent, active from boot. Then remove the one in Loquet \
+with \"loquet group remove <group>\".",
+    export_declared_twice: "Warning, the NixOS config already declares a group \"{}\". If it comes \
+from this code, just remove the one in Loquet with \"loquet group remove <group>\". \
+Otherwise, do not import this code without renaming one of them: their permissions would add up.",
+    export_sensitive: "Warning, sensitive access: {}. In NixOS it becomes permanent: \
+open from boot, with no password and no time limit.",
+    export_unreachable: "Addresses left out, because this PC has no address of the same family, \
+IPv4 or IPv6, on the link: {}.",
+    export_lost_services: "Services left out, because they no longer exist: {}.",
+    export_imported: "The imported link \"{old}\" is called \"{new}\" in this code, and its key is \
+left for you to provide. Once the system is rebuilt, remove the old one, because a key cannot serve \
+two links at once: \"loquet group link <group> {new}\" for the other groups that use it, \
+then \"loquet link remove {old}\".",
+    export_private_key: "To provide: Loquet never exports the private key. Put the value of \
+PrivateKey, from the original WireGuard config, in a secret file outside the Nix store, then give \
+its path here. With agenix, \"age.secrets.{}.file = ./{}.age;\" creates this one.",
+    export_preshared_key: "To provide in the same way: the value of PresharedKey. With agenix, \
+\"age.secrets.{}.file = ./{}.age;\".",
 };
 
 impl Messages {
@@ -566,6 +634,7 @@ impl Messages {
             Refusal::PermanentLink(name) => (self.permanent_link, name.clone()),
             Refusal::NoLink(name) => (self.no_link, name.clone()),
             Refusal::AlwaysOpen(name) => (self.always_open, name.clone()),
+            Refusal::DeclaredTwice(name) => (self.declared_twice, name.clone()),
             Refusal::WiderOpening => (self.wider_opening, String::new()),
             Refusal::NotOpen => (self.not_open, String::new()),
             Refusal::NoEnd => (self.no_end, String::new()),
