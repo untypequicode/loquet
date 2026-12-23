@@ -10,6 +10,8 @@ pub struct Grant {
     pub devices: Vec<IpAddr>,
     pub incoming: Access,
     pub outgoing: Access,
+    /// Le ping, permis dans les deux sens sauf pour une seule autorisation.
+    pub ping: bool,
     /// L'échéance, sur l'horloge de [`crate::openings::now`].
     pub until: Option<Duration>,
 }
@@ -40,6 +42,7 @@ pub fn grants(group: &Group, scope: &Scope, until: Option<Duration>) -> Vec<Gran
         devices,
         incoming: narrow(incoming, Direction::Incoming, scope),
         outgoing: narrow(outgoing, Direction::Outgoing, scope),
+        ping: scope.permission.is_none(),
         until,
     };
 
@@ -54,7 +57,7 @@ pub fn grants(group: &Group, scope: &Scope, until: Option<Duration>) -> Vec<Gran
     let mut first = true;
     grants.retain(|grant| {
         // Un groupe actif sans aucun port permet encore le ping.
-        let pings = std::mem::take(&mut first) && scope.permission.is_none();
+        let pings = std::mem::take(&mut first) && grant.ping;
         let is_empty = |access: &Access| *access == Access::Only(Ports::default());
         !grant.devices.is_empty()
             && (pings || !is_empty(&grant.incoming) || !is_empty(&grant.outgoing))
@@ -120,9 +123,7 @@ fn allows(access: &Access, target: &Target) -> bool {
                 Protocol::Tcp => &ports.tcp,
                 Protocol::Udp => &ports.udp,
             };
-            ranges
-                .iter()
-                .any(|allowed| allowed.from <= range.from && range.to <= allowed.to)
+            ranges.iter().any(|allowed| allowed.contains(range))
         }
     }
 }
@@ -138,9 +139,7 @@ pub fn contains(outer: &Scope, inner: &Scope) -> bool {
                 && match (&outer.target, &inner.target) {
                     (Target::All, _) => true,
                     (_, Target::All) => false,
-                    (Target::Ports(p, a), Target::Ports(q, b)) => {
-                        p == q && a.from <= b.from && b.to <= a.to
-                    }
+                    (Target::Ports(p, a), Target::Ports(q, b)) => p == q && a.contains(b),
                 }
         }
     };
@@ -154,9 +153,7 @@ pub fn overlap(a: &Scope, b: &Scope) -> bool {
         (Some(a), Some(b)) => {
             a.direction == b.direction
                 && match (&a.target, &b.target) {
-                    (Target::Ports(p, a), Target::Ports(q, b)) => {
-                        p == q && a.from <= b.to && b.from <= a.to
-                    }
+                    (Target::Ports(p, a), Target::Ports(q, b)) => p == q && a.overlaps(b),
                     _ => true,
                 }
         }
