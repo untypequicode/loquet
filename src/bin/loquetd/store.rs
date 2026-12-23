@@ -14,7 +14,7 @@ use loquet::protocol::{
 };
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Store {
     groups: BTreeMap<String, RestrictedGroup>,
     /// Les membres d'au moins un groupe, avec leurs appareils.
@@ -23,13 +23,16 @@ pub struct Store {
     next_id: u64,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 struct RestrictedGroup {
     /// Distingue deux groupes qui ont porté le même nom.
     id: u64,
     members: BTreeMap<String, Allowed>,
     incoming: Ports,
     outgoing: Access,
+    /// Le lien choisi par le propriétaire.
+    #[serde(default)]
+    link: Option<String>,
 }
 
 impl RestrictedGroup {
@@ -40,6 +43,7 @@ impl RestrictedGroup {
             members: BTreeMap::new(),
             incoming: Ports::default(),
             outgoing: Access::All,
+            link: None,
         }
     }
 }
@@ -47,7 +51,7 @@ impl RestrictedGroup {
 /// Les appareils d'un membre, avec leurs adresses.
 type Devices = BTreeMap<String, Vec<IpAddr>>;
 
-#[derive(Clone, Default, Serialize, Deserialize)]
+#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Allowed {
     incoming: Ports,
     outgoing: Ports,
@@ -89,6 +93,8 @@ impl Store {
             name: name.clone(),
             permanent: false,
             active: false,
+            link: group.link.clone(),
+            openings: Vec::new(),
             members: group
                 .members
                 .iter()
@@ -138,6 +144,9 @@ impl Store {
                 let renamed = self.take_group(group, permanent)?;
                 self.check_free_name(new_name, permanent)?;
                 self.groups.insert(new_name.clone(), renamed);
+            }
+            Change::GroupLink { group, link } => {
+                self.group(group, permanent)?.link = Some(link.clone());
             }
             Change::GroupRemove { group } => {
                 let members = self.take_group(group, permanent)?.members;

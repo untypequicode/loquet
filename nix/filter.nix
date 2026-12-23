@@ -1,78 +1,25 @@
 # Le filtrage des liens : tout y est bloqué, sauf les autorisations des groupes.
 #
 # Il est chargé avec le pare-feu du système, en une seule transaction, et ne
-# dépend pas de loquetd.
-{ config, lib, ... }:
+# dépend pas de loquetd, qui n'y ajoute que les ouvertures et les fermetures.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
 
 let
   cfg = config.services.loquet;
-  address = import ./address.nix { inherit lib; };
 
   toSet = elements: "{ ${lib.concatStringsSep ", " elements} }";
   linkSet = toSet (map (name: ''"${name}"'') (builtins.attrNames cfg.links));
 
-  byFamily = addresses: {
-    ip = builtins.filter (value: !address.isIPv6 value) addresses;
-    ip6 = builtins.filter address.isIPv6 addresses;
-  };
-
-  # Une règle par famille présente des deux côtés du lien.
-  perFamily =
-    group: rule:
-    let
-      own = byFamily cfg.links.${group.link}.addresses;
-      members = byFamily group.addresses;
-    in
-    lib.concatMapStrings
-      (
-        family:
-        lib.optionalString (own.${family} != [ ] && members.${family} != [ ]) ''
-          ${rule family (toSet own.${family}) (toSet members.${family})}
-        ''
-      )
-      [
-        "ip"
-        "ip6"
-      ];
-
-  toPortRange = { from, to }: if from == to then toString from else "${toString from}-${toString to}";
-
-  # `side` : `dport` vers le service, `sport` pour ses réponses.
-  acceptPorts =
-    direction: side: ports:
-    lib.concatMapStrings
-      (
-        protocol:
-        lib.optionalString (ports.${protocol} != [ ]) ''
-          ct direction ${direction} ${protocol} ${side} ${toSet (map toPortRange ports.${protocol})} accept
-        ''
-      )
-      [
-        "tcp"
-        "udp"
-      ];
-
-  accept =
-    direction: side: ports:
-    if ports == null then "ct direction ${direction} accept" else acceptPorts direction side ports;
-
-  # Chaque paquet est comparé aux autorisations, réponses comprises : retirer une
-  # autorisation coupe donc aussi les connexions en cours.
-  groupChains = index: group: ''
-    chain group_${toString index}_in {
-      ${accept "original" "dport" group.incoming}
-      ${accept "reply" "sport" group.outgoing}
-      jump icmp_allowed
-    }
-
-    chain group_${toString index}_out {
-      ${accept "original" "dport" group.outgoing}
-      ${accept "reply" "sport" group.incoming}
-      jump icmp_allowed
-    }
+  # Les règles des groupes permanents, écrites par le même programme que celles des
+  # ouvertures : les deux ne peuvent pas se contredire.
+  permanentRules = pkgs.runCommand "loquet-permanent.nft" { } ''
+    ${lib.getExe' cfg.package "loquetd"} rules ${cfg.configFile} > $out
   '';
-
-  groups = builtins.attrValues cfg.groups;
 in
 {
   config = lib.mkIf (cfg.enable && cfg.links != { }) {
@@ -110,25 +57,15 @@ in
 
         chain from_link {
           jump new_tcp_starts_with_syn
-          ${lib.concatImapStrings (
-            index: group:
-            perFamily group (
-              family: own: members:
-              ''iifname "${group.link}" ${family} saddr ${members} ${family} daddr ${own} jump group_${toString index}_in''
-            )
-          ) groups}
+          jump permanent_in
+          jump openings_in
           drop
         }
 
         chain to_link {
           jump new_tcp_starts_with_syn
-          ${lib.concatImapStrings (
-            index: group:
-            perFamily group (
-              family: own: members:
-              ''oifname "${group.link}" ${family} saddr ${own} ${family} daddr ${members} jump group_${toString index}_out''
-            )
-          ) groups}
+          jump permanent_out
+          jump openings_out
           drop
         }
 
@@ -149,7 +86,15 @@ in
           ct state related icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept
         }
 
-        ${lib.concatImapStrings groupChains groups}
+        # Remplies par loquetd. Le fichier garde les ouvertures et leur échéance quand
+        # le pare-feu est rechargé. Le joker évite une erreur s'il n'existe pas.
+        chain openings_in {
+        }
+        chain openings_out {
+        }
+        include "/run/loquetd/openings.nf[t]"
+
+        include "${permanentRules}"
       '';
     };
   };

@@ -17,7 +17,7 @@ Un **Groupe** éteint par défaut, où seul ce qui a une **Autorisation** peut e
 _À éviter_ : groupe d'amis, invités
 
 **Groupe permanent** (`Permanent group`):
-Un **Groupe limité** déclaré dans la configuration du système et actif dès le démarrage.
+Un **Groupe limité** déclaré dans la configuration du système et actif dès le démarrage. Fermé, il le reste jusqu'à sa réouverture ou au redémarrage.
 
 **Membre** (`Member`):
 Une personne qui appartient à un ou plusieurs **Groupes**, avec un ou plusieurs **Appareils**.
