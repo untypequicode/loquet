@@ -16,6 +16,7 @@ use crate::{
 /// Seul l'entrant compte : un accès sensible est un accès à ce PC.
 #[derive(Default)]
 pub struct Approval {
+    lifts_lockdown: bool,
     /// Le nom et le numéro du groupe où entre un nouveau membre.
     pub new_member_in: Option<(String, Option<u64>)>,
     /// Les ports sensibles d'une ouverture, même si personne ne peut encore les joindre.
@@ -89,6 +90,7 @@ impl Approval {
                 }
                 needed.unmarked = unmarked(&before.catalog, &after.catalog);
             }
+            Request::LiftLockdown => needed.lifts_lockdown = true,
             _ => {}
         }
         needed.sensitive = needed.names(&after.catalog);
@@ -97,7 +99,8 @@ impl Approval {
 
     /// Vrai si ce mot de passe suffit pour tout `needed`.
     pub fn covers(&self, needed: &Self) -> bool {
-        (needed.new_member_in.is_none() || needed.new_member_in == self.new_member_in)
+        (!needed.lifts_lockdown || self.lifts_lockdown)
+            && (needed.new_member_in.is_none() || needed.new_member_in == self.new_member_in)
             && is_empty(&without(&needed.opened, &self.opened))
             && needed
                 .exposed
@@ -110,7 +113,9 @@ impl Approval {
     }
 
     pub fn action(&self) -> Action {
-        if !is_empty(&self.opened) || !self.exposed.is_empty() {
+        if self.lifts_lockdown {
+            Action::LiftLockdown
+        } else if !is_empty(&self.opened) || !self.exposed.is_empty() {
             Action::OpenSensitive
         } else if !self.unmarked.is_empty() {
             Action::UnmarkSensitive
