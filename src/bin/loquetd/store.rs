@@ -14,7 +14,11 @@ use loquet::protocol::{
 };
 use serde::{Deserialize, Serialize};
 
-use crate::{ports::single, services::Catalog};
+use crate::{
+    imports::{Imported, ImportedLinks},
+    ports::single,
+    services::Catalog,
+};
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Store {
@@ -29,6 +33,8 @@ pub struct Store {
     /// Les services fournis avec Loquet dont le propriétaire a changé le marqueur.
     #[serde(default)]
     markers: BTreeMap<String, bool>,
+    #[serde(default)]
+    links: ImportedLinks,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -74,21 +80,29 @@ impl Store {
         }
     }
 
-    /// Remplace le fichier d'un coup : une coupure de courant laisse l'ancien ou le nouveau.
     pub fn save(&self, path: &Path) -> io::Result<()> {
-        let temporary = path.with_extension("tmp");
-        let mut file = File::create(&temporary)?;
-        file.write_all(&serde_json::to_vec(self)?)?;
-        file.sync_all()?;
-        fs::rename(&temporary, path)?;
-        // Le nouveau fichier est en place : échouer ici ferait annoncer un refus
-        // pour un changement qui sera là au prochain démarrage.
-        if let Some(directory) = path.parent()
-            && let Err(error) = File::open(directory).and_then(|directory| directory.sync_all())
-        {
-            eprintln!("{}: {error}", directory.display());
+        replace_durably(path, &serde_json::to_vec(self)?)
+    }
+
+    pub fn links(&self) -> &ImportedLinks {
+        &self.links
+    }
+
+    /// `only_link` : le lien des groupes qui n'en ont pas choisi, à garder pour eux.
+    pub fn add_link(&mut self, name: String, link: Imported, only_link: Option<String>) {
+        for group in self.groups.values_mut() {
+            if group.link.is_none() {
+                group.link.clone_from(&only_link);
+            }
         }
-        Ok(())
+        self.links.insert(name, link);
+    }
+
+    pub fn remove_link(&mut self, name: &str) {
+        self.links.remove(name);
+        for group in self.groups.values_mut() {
+            group.link.take_if(|link| link == name);
+        }
     }
 
     pub fn group_id(&self, name: &str) -> Option<u64> {
@@ -440,6 +454,23 @@ impl Store {
             Err(Refusal::UnknownPermission)
         }
     }
+}
+
+/// Remplace le fichier d'un coup : une coupure de courant laisse l'ancien ou le nouveau.
+pub fn replace_durably(path: &Path, content: &[u8]) -> io::Result<()> {
+    let temporary = path.with_extension("tmp");
+    let mut file = File::create(&temporary)?;
+    file.write_all(content)?;
+    file.sync_all()?;
+    fs::rename(&temporary, path)?;
+    // Le nouveau fichier est en place : échouer ici ferait annoncer un refus
+    // pour un changement qui sera là au prochain démarrage.
+    if let Some(directory) = path.parent()
+        && let Err(error) = File::open(directory).and_then(|directory| directory.sync_all())
+    {
+        eprintln!("{}: {error}", directory.display());
+    }
+    Ok(())
 }
 
 /// Un service tel que l'écrit une autorisation : son nom seul. Ses ports viennent

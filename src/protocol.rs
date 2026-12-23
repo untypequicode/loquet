@@ -11,6 +11,8 @@ use std::{
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
+use crate::wireguard::{Endpoint, Key, Mtu, WireguardConfig};
+
 /// Le même chemin que dans le module NixOS.
 pub const SOCKET_PATH: &str = "/run/loquet/loquetd.sock";
 
@@ -34,6 +36,15 @@ pub enum Request {
     Close {
         group: String,
         scope: Scope,
+    },
+    /// Crée un lien à partir d'une config WireGuard.
+    Import {
+        link: String,
+        config: WireguardConfig,
+    },
+    /// Oublie un lien importé et sa clé. Ferme les groupes qui l'utilisent.
+    LinkRemove {
+        link: String,
     },
     /// Remet le pare-feu et les liens en accord avec les ouvertures.
     Refresh,
@@ -85,9 +96,10 @@ pub struct Status {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Export {
     pub group: Group,
+    /// Le nom du lien dans NixOS.
     pub link: String,
-    /// Faux si le lien est absent de la config NixOS.
-    pub link_declared: bool,
+    /// Le lien importé, que NixOS ne connaît pas encore.
+    pub imported: Option<ImportedLink>,
     /// Les services du groupe que ni NixOS ni Loquet ne connaissent.
     pub services: Vec<Service>,
     /// NixOS a déjà un groupe de ce nom.
@@ -96,6 +108,18 @@ pub struct Export {
     pub unreachable: Vec<IpAddr>,
     /// Retirés du groupe : ils n'existent plus et ne laissaient rien passer.
     pub lost_services: Vec<String>,
+}
+
+/// De quoi déclarer un lien importé dans NixOS. Ses clés ne sortent jamais de Loquet.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ImportedLink {
+    pub name: String,
+    /// Les adresses de ce PC.
+    pub addresses: Vec<IpAddr>,
+    pub server_key: Key,
+    pub endpoint: Endpoint,
+    pub mtu: Option<Mtu>,
+    pub has_preshared_key: bool,
 }
 
 /// L'adresse d'un membre qui sert déjà sur le réseau de ce PC.
@@ -343,6 +367,9 @@ pub enum Refusal {
     Busy,
     SaveFailed(String),
     UnknownLink(String),
+    LinkExists(String),
+    /// Le lien est déclaré dans NixOS.
+    PermanentLink(String),
     /// Le groupe n'a pas de lien choisi, et il n'y en a pas exactement un.
     NoLink(String),
     /// Le groupe permanent n'a pas été fermé.
