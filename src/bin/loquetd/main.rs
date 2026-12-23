@@ -47,7 +47,7 @@ use std::{
 use loquet::{
     check::Question,
     protocol::{
-        Change, Connection, Direction, Group, Lasting, OPENINGS_CHANGED_PATH, Refusal,
+        Change, Connection, Direction, Group, Lasting, LinkInfo, OPENINGS_CHANGED_PATH, Refusal,
         RemovedMember, Request, Response, SOCKET_PATH, Scope, SensitivePermission, Status,
     },
     wireguard::{WireguardConfig, link_name},
@@ -170,6 +170,15 @@ struct State {
     openings: Openings,
     /// La coupure d'urgence est en cours : il n'y a alors aucune ouverture.
     locked: bool,
+}
+
+/// Ce que donne une demande, avant qu'elle ne prenne effet.
+struct Attempt {
+    removed: Vec<RemovedMember>,
+    /// Ce que le mot de passe doit approuver.
+    needed: Approval,
+    /// Les services sensibles que contient ce qui est ajouté.
+    added: Vec<String>,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -336,8 +345,10 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
         Ok(Request::Status) => service.status(),
         Ok(Request::Services) => {
             let catalog = service.state().store.catalog(&service.config.services);
-            Response::Services(catalog.all().cloned().collect())
+            Response::Services(catalog.entries(&service.config.services))
         }
+        Ok(Request::Links) => service.links(),
+        Ok(Request::Preview(change)) => service.preview(change),
         Ok(
             mut request @ (Request::Change(_)
             | Request::Open { .. }
@@ -483,6 +494,21 @@ impl Service {
         })
     }
 
+    fn links(&self) -> Response {
+        let config = self.config(&self.state().store);
+        let links = config.links.into_iter();
+        Response::Links(
+            links
+                .map(|(name, link)| LinkInfo {
+                    in_nixos: self.config.links.contains_key(&name),
+                    addresses: link.addresses,
+                    endpoint: link.endpoint,
+                    name,
+                })
+                .collect(),
+        )
+    }
+
     fn check(&self, question: &Question) -> Response {
         let State {
             store,
@@ -508,37 +534,11 @@ impl Service {
         let mut missing = None;
         let mut sensitive = Vec::new();
         let response = self.update(|state| {
-            // Une ouverture expirée ne donne ni ne coûte plus rien.
-            state.openings.prune(&self.groups(&state.store), now());
-            let before = state.clone();
-            let removed = match request {
-                Request::Change(change) => self.change(state, change)?,
-                Request::Open {
-                    group,
-                    scope,
-                    lasting,
-                } => self.open(state, group, scope, *lasting)?,
-                Request::Extend {
-                    group,
-                    scope,
-                    seconds,
-                    opening,
-                } => self.extend(state, group, scope, *seconds, *opening)?,
-                Request::Import { link, config } => self.import(state, link, config)?,
-                Request::LinkRemove { link } => self.remove_link(state, link)?,
-                Request::LiftLockdown if !state.locked => return Err(Refusal::NoLockdown),
-                Request::LiftLockdown => {
-                    state.locked = false;
-                    Vec::new()
-                }
-                _ => unreachable!("only called for what may need the password"),
-            };
-
-            let (before, after) = (self.snapshot(&before), self.snapshot(state));
-            let mut needed = Approval::needed(request, &before, &after, now())?;
-            if let Request::Change(Change::MemberAdd { group, .. }) = request {
-                needed.new_member_in = Some((group.clone(), state.store.group_id(group)));
-            }
+            let Attempt {
+                removed,
+                needed,
+                added,
+            } = self.attempt(state, request)?;
             if !approved.covers(&needed) {
                 missing = Some(Box::new(needed));
                 return Err(Refusal::NotAuthorized);
@@ -549,9 +549,7 @@ impl Service {
                     Refusal::SaveFailed(format!("{}: {error}", self.lockdown_file.display()))
                 })?;
             }
-            if let Request::Change(change) = request {
-                sensitive = sensitive_additions(change, &after.catalog);
-            }
+            sensitive = added;
             Ok(removed)
         });
         if let Request::Import { .. } | Request::LinkRemove { .. } = request {
@@ -570,6 +568,71 @@ impl Service {
                 Ok(Response::Changed { removed, sensitive })
             }
             (None, response) => Ok(response),
+        }
+    }
+
+    /// Fait ce qui est demandé dans `state` seulement.
+    fn attempt(&self, state: &mut State, request: &Request) -> Result<Attempt, Refusal> {
+        // Une ouverture expirée ne donne ni ne coûte plus rien.
+        state.openings.prune(&self.groups(&state.store), now());
+        let before = state.clone();
+        let removed = match request {
+            Request::Change(change) => self.change(state, change)?,
+            Request::Open {
+                group,
+                scope,
+                lasting,
+            } => self.open(state, group, scope, *lasting)?,
+            Request::Extend {
+                group,
+                scope,
+                seconds,
+                opening,
+            } => self.extend(state, group, scope, *seconds, *opening)?,
+            Request::Import { link, config } => self.import(state, link, config)?,
+            Request::LinkRemove { link } => self.remove_link(state, link)?,
+            Request::LiftLockdown if !state.locked => return Err(Refusal::NoLockdown),
+            Request::LiftLockdown => {
+                state.locked = false;
+                Vec::new()
+            }
+            _ => unreachable!("only called for what may need the password"),
+        };
+
+        let (before, after) = (self.snapshot(&before), self.snapshot(state));
+        let mut needed = Approval::needed(request, &before, &after, now())?;
+        if let Request::Change(Change::MemberAdd { group, .. }) = request {
+            needed.new_member_in = Some((group.clone(), state.store.group_id(group)));
+        }
+        let added = match request {
+            Request::Change(change) => sensitive_additions(change, &after.catalog),
+            _ => Vec::new(),
+        };
+        Ok(Attempt {
+            removed,
+            needed,
+            added,
+        })
+    }
+
+    /// Le même calcul que pour le vrai changement, sur une copie de l'état.
+    fn preview(&self, change: Change) -> Response {
+        let mut state = self.state().clone();
+        match self.attempt(&mut state, &Request::Change(change)) {
+            Ok(Attempt { needed, added, .. }) => {
+                let password = !Approval::default().covers(&needed);
+                let mut sensitive = added;
+                for name in needed.sensitive {
+                    if !sensitive.contains(&name) {
+                        sensitive.push(name);
+                    }
+                }
+                Response::Preview {
+                    sensitive,
+                    password,
+                }
+            }
+            Err(refusal) => Response::Refused(refusal),
         }
     }
 
