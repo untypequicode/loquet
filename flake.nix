@@ -47,6 +47,7 @@
             loquetModule = self.nixosModules.loquet;
           };
           check = vmTest ./nix/tests/check.nix;
+          direct-links = vmTest ./nix/tests/direct-links.nix;
           own-devices = vmTest ./nix/tests/own-devices.nix;
           tailscale-member = vmTest ./nix/tests/tailscale-member.nix;
           address-conflicts = vmTest ./nix/tests/address-conflicts.nix;

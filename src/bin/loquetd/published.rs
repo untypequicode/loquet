@@ -6,7 +6,7 @@ use loquet::protocol::{Access, Ports};
 use crate::{
     Config,
     access::Grant,
-    filter::{addresses, deadline, set, verdict},
+    filter::{ACCEPT, addresses, deadline, set},
 };
 
 /// Docker a déjà remplacé l'adresse et le port de ce PC par ceux du conteneur. On
@@ -33,7 +33,7 @@ pub fn rules(config: &Config, grants: &[Grant]) -> String {
             let own = format!("{family} daddr {own}");
             for port in published(&grant.incoming) {
                 let origin = format!("{own}{port}{deadline}");
-                text += &exchange(&request, &reply, &origin, verdict(&grant.via));
+                text += &exchange(&request, &reply, &origin);
             }
         }
     }
@@ -41,14 +41,14 @@ pub fn rules(config: &Config, grants: &[Grant]) -> String {
 }
 
 /// `origin` : ce que visait la demande, avant que Docker la redirige.
-pub fn exchange(request: &str, reply: &str, origin: &str, verdict: &str) -> String {
+pub fn exchange(request: &str, reply: &str, origin: &str) -> String {
     let mut text = String::new();
     for (packet, direction) in [
         (format!("meta oifkind \"bridge\" {request}"), "original"),
         (format!("meta iifkind \"bridge\" {reply}"), "reply"),
     ] {
         let matches = format!("{packet} ct status dnat ct original {origin}");
-        text += &format!("{matches} ct direction {direction} {verdict}\n");
+        text += &format!("{matches} ct direction {direction} {ACCEPT}\n");
         // Une erreur porte le sens de l'échange dont elle parle.
         text += &format!("{matches} jump icmp_errors\n");
     }

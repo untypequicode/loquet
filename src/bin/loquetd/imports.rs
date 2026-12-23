@@ -20,7 +20,7 @@ use loquet::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Link,
+    Config, Link,
     links::{self, run},
     openings::now,
     store::{Store, replace_durably},
@@ -73,7 +73,9 @@ impl From<&Imported> for Link {
         Self {
             addresses: link.addresses.clone(),
             public_key: link.server_key.to_string(),
-            endpoint: link.endpoint.to_string(),
+            endpoint: Some(link.endpoint.to_string()),
+            listen_port: None,
+            auto_start: true,
         }
     }
 }
@@ -145,7 +147,7 @@ fn directory(store_file: &Path) -> PathBuf {
 }
 
 /// Monte le tunnel, dans son propre service (`loquet-imported-link@.service`).
-pub fn up(store_file: &Path, name: &str) -> Result<(), Box<dyn Error>> {
+pub fn up(config: &Config, store_file: &Path, name: &str) -> Result<(), Box<dyn Error>> {
     let store = Store::load(store_file)?;
     let link = store.links().get(name).ok_or("unknown link")?;
     let credentials = env::var_os("CREDENTIALS_DIRECTORY").ok_or("no credentials")?;
@@ -169,7 +171,7 @@ pub fn up(store_file: &Path, name: &str) -> Result<(), Box<dyn Error>> {
     if let Some(mtu) = link.mtu {
         run("ip", &["link", "set", "dev", name, "mtu", &mtu.to_string()])?;
     }
-    links::start(name, &link.server_key.to_string())?;
+    links::start(config, &store, name, &link.server_key.to_string())?;
     Ok(())
 }
 
