@@ -13,7 +13,8 @@ let
   cfg = config.services.loquet;
 
   toSet = elements: "{ ${lib.concatStringsSep ", " elements} }";
-  linkSet = toSet (map (name: ''"${name}"'') (builtins.attrNames cfg.links));
+  # Les liens importés n'existent pas encore : leur préfixe les bloque d'avance.
+  linkSet = toSet (map (name: ''"${name}"'') (builtins.attrNames cfg.links ++ [ cfg.importedLinks ]));
 
   # Marque dans le noyau les échanges qui passent par un lien. Un numéro au hasard,
   # de 0 à 127, qu'un autre pare-feu n'utilise sans doute pas.
@@ -26,7 +27,7 @@ let
   '';
 in
 {
-  config = lib.mkIf (cfg.enable && cfg.links != { }) {
+  config = lib.mkIf cfg.enable {
     networking.nftables.enable = true;
 
     # Une acceptation dans une table n'empêche pas une autre de bloquer : le
@@ -44,6 +45,7 @@ in
       content = ''
         set links {
           type ifname
+          flags interval
           elements = ${linkSet}
         }
 

@@ -70,6 +70,30 @@ let
           networking.firewall.trustedInterfaces = [ "wg*" ];
         });
 
+    "les liens importés dans trustedInterfaces sont refusés" =
+      lib.all
+        (
+          pattern:
+          mentions [ "trustedInterfaces" "loquet import" ] (failures {
+            networking.firewall.trustedInterfaces = [ pattern ];
+          })
+        )
+        [
+          "lq-freebox"
+          "lq-*"
+          "l*"
+        ];
+
+    "un lien de NixOS au nom réservé aux liens importés est refusé" =
+      mentions [ "lq-" "loquet import" ]
+        (failures {
+          services.loquet.links.lq-other = {
+            addresses = [ "10.91.0.2" ];
+            privateKeyFile = "/run/agenix/other";
+            inherit server;
+          };
+        });
+
     "une autre interface dans trustedInterfaces est acceptée" =
       failures { networking.firewall.trustedInterfaces = [ "br0" ]; } == [ ];
 
