@@ -136,7 +136,10 @@ fn group(export: &Export) -> Value {
     let group = &export.group;
     let mut attributes = vec![attribute("link", Value::Text(export.link.clone()))];
     if !group.members.is_empty() {
-        let members = group.members.iter().map(member).collect();
+        let members = group.members.iter();
+        let members = members
+            .map(|m| member(m, export.primaries.get(&m.name)))
+            .collect();
         attributes.push(attribute("members", Value::Set(members)));
     }
     if let Access::Only(ports) = &group.incoming {
@@ -150,7 +153,7 @@ fn group(export: &Export) -> Value {
     Value::Set(attributes)
 }
 
-fn member(member: &Member) -> Attribute {
+fn member(member: &Member, primary: Option<&String>) -> Attribute {
     let mut attributes = Vec::new();
     if !member.devices.is_empty() {
         let devices = member.devices.iter().map(|device| {
@@ -161,6 +164,8 @@ fn member(member: &Member) -> Attribute {
         });
         attributes.push(attribute("devices", Value::Set(devices.collect())));
     }
+    let primary = primary.map(|device| Value::Text(device.clone()));
+    attributes.extend(primary.map(|device| attribute("primaryDevice", device)));
     attributes.extend(permissions("incoming", &member.incoming));
     attributes.extend(permissions("outgoing", &member.outgoing));
     attribute(&member.name, Value::Set(attributes))

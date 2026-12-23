@@ -2,6 +2,7 @@
 //! sur une ligne de JSON.
 
 use std::{
+    collections::BTreeMap,
     fmt,
     io::{self, BufRead, BufReader, Read, Write},
     net::IpAddr,
@@ -19,8 +20,9 @@ use crate::{
 /// Le même chemin que dans le module NixOS.
 pub const SOCKET_PATH: &str = "/run/loquet/loquetd.sock";
 
-/// `loquetd` le réécrit, vide, quand les ouvertures changent : `loquet notify` et
-/// systemd le surveillent. Le même chemin que dans le module NixOS.
+/// `loquetd` le réécrit, vide, quand les ouvertures, les groupes, les conflits ou Mes
+/// PC changent : l'interface, `loquet notify` et systemd le surveillent. Le même chemin
+/// que dans le module NixOS.
 pub const OPENINGS_CHANGED_PATH: &str = "/run/loquet/openings-changed";
 
 /// Au-delà, le message est refusé : `loquetd` tourne en root et ne doit pas
@@ -120,6 +122,60 @@ pub struct Status {
     pub groups: Vec<Group>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub conflicts: Vec<Conflict>,
+    /// Les noms simples des membres et de leurs appareils.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<Name>,
+}
+
+/// Le nom simple d'un membre ou d'un appareil, comme dans `http://<nom>:3000`. Il ne dit
+/// rien de l'accès : il existe aussi quand le groupe est éteint.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Name {
+    pub member: String,
+    /// Absent pour le nom du membre lui-même, qui mène à son appareil principal.
+    pub device: Option<String>,
+    /// Pour un membre, son appareil principal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub primary: Option<String>,
+    /// Ce qu'il faut taper. Absent si le nom ne mène nulle part.
+    pub host: Option<String>,
+    pub addresses: Vec<IpAddr>,
+    /// Pourquoi il n'y a pas de nom.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<NameProblem>,
+    /// L'hôte de NixOS qui partage une de ces adresses : systemd-resolved donne alors
+    /// aussi les autres adresses de cet hôte.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shares_address_with: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameProblem {
+    /// Aucun nom d'hôte ne peut en être tiré.
+    Unusable,
+    /// Ce nom d'hôte désigne déjà autre chose.
+    Taken(String, NameOwner),
+    /// Le membre a plusieurs appareils, et aucun n'est le principal.
+    NoPrimary,
+    /// Pas d'appareil, ou aucune adresse utilisable.
+    NoAddress,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameOwner {
+    /// Ce PC, y compris `localhost`.
+    ThisPc,
+    /// Un hôte déclaré dans NixOS.
+    DeclaredHost,
+    /// Un appareil de Mes PC, que Tailscale nomme.
+    OwnDevice,
+    Member(String),
+    Device {
+        member: String,
+        device: String,
+    },
 }
 
 /// Un groupe limité, réduit à ce que le module NixOS accepte.
@@ -132,6 +188,8 @@ pub struct Export {
     pub imported: Option<ImportedLink>,
     /// Les services du groupe que ni NixOS ni Loquet ne connaissent.
     pub services: Vec<Service>,
+    /// L'appareil principal des membres exportés avec plusieurs appareils.
+    pub primaries: BTreeMap<String, String>,
     /// NixOS a déjà un groupe de ce nom.
     pub declared_twice: bool,
     /// Retirées du groupe : ce PC ne peut pas les joindre par le lien.
@@ -196,6 +254,52 @@ pub struct Group {
     /// Les services sensibles que ce PC expose quand le groupe est actif.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sensitive: Vec<String>,
+    /// Les autorisations qui donnent chacune un accès sensible.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sensitive_permissions: Vec<SensitivePermission>,
+}
+
+impl Group {
+    /// Chaque autorisation, telle qu'on peut l'ouvrir seule : d'abord celles du groupe,
+    /// puis celles de chaque membre.
+    pub fn permissions(&self) -> Vec<Scope> {
+        let mut scopes = Vec::new();
+        for (direction, access) in [
+            (Direction::Incoming, &self.incoming),
+            (Direction::Outgoing, &self.outgoing),
+        ] {
+            match access {
+                Access::All => scopes.push((None, direction, Target::All)),
+                Access::Only(ports) => {
+                    scopes.extend(ports.targets().map(|target| (None, direction, target)));
+                }
+            }
+        }
+        for member in &self.members {
+            for (direction, ports) in [
+                (Direction::Incoming, &member.incoming),
+                (Direction::Outgoing, &member.outgoing),
+            ] {
+                let targets = ports.targets();
+                scopes.extend(targets.map(|target| (Some(member.name.clone()), direction, target)));
+            }
+        }
+        scopes
+            .into_iter()
+            .map(|(member, direction, target)| Scope {
+                member,
+                permission: Some(Reach { direction, target }),
+            })
+            .collect()
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SensitivePermission {
+    #[serde(flatten)]
+    pub scope: Scope,
+    /// Les services sensibles qu'elle laisse joindre.
+    pub services: Vec<String>,
 }
 
 /// Un nom donné à des ports, commun à tous les groupes.
@@ -308,6 +412,16 @@ pub enum Change {
         device: String,
         addresses: Vec<IpAddr>,
     },
+    DeviceRename {
+        member: String,
+        device: String,
+        new_name: String,
+    },
+    /// Choisit l'appareil auquel mène le nom du membre.
+    MemberPrimary {
+        member: String,
+        device: String,
+    },
     PermissionAdd(Permission),
     PermissionRemove(Permission),
     /// Crée le service, ou lui ajoute des ports.
@@ -398,6 +512,8 @@ pub enum Refusal {
     InvalidName(String),
     /// Le mot de passe n'a pas été donné.
     NotAuthorized,
+    /// Personne n'a pu demander le mot de passe : ni bureau, ni terminal.
+    NoAgent,
     /// Le groupe visé a disparu pendant l'attente du mot de passe.
     GroupReplaced(String),
     /// Trop de demandes attendent un mot de passe.
@@ -442,6 +558,8 @@ pub enum Refusal {
     /// Pendant l'attente du mot de passe, la demande s'est mise à ouvrir davantage.
     ChangedWhileWaiting,
     AddressConflict(IpAddr, ConflictKind),
+    /// Le nom demandé ne peut pas servir de nom simple.
+    NameUnavailable(String, NameProblem),
     CheckFailed(String),
 }
 
@@ -460,6 +578,17 @@ pub struct Ports {
     pub udp: Vec<PortRange>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub services: Vec<Service>,
+}
+
+impl Ports {
+    fn targets(&self) -> impl Iterator<Item = Target> {
+        let tcp = self.tcp.iter().map(|range| (Protocol::Tcp, range));
+        let udp = self.udp.iter().map(|range| (Protocol::Udp, range));
+        let services = self.services.iter();
+        tcp.chain(udp)
+            .map(|(protocol, range)| Target::Ports(protocol, range.clone()))
+            .chain(services.map(|service| Target::Service(service.name.clone())))
+    }
 }
 
 impl fmt::Display for Protocol {

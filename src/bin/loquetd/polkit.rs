@@ -50,10 +50,21 @@ pub fn caller(stream: &UnixStream) -> io::Result<Caller> {
     )))
 }
 
+pub enum Answer {
+    Approved,
+    /// La personne refuse, se trompe, ou `client` abandonne.
+    Refused,
+    /// Aucun agent polkit ne peut lui poser la question.
+    NoAgent,
+}
+
+/// Ce que rend `pkcheck` quand il faut un mot de passe et que personne ne peut le
+/// demander.
+const NO_AGENT: i32 = 2;
+
 impl Caller {
-    /// Attend la réponse de la personne. Faux si elle refuse, se trompe, si
-    /// personne ne peut lui poser la question, ou si `client` abandonne.
-    pub fn may(&self, action: Action, client: &UnixStream) -> io::Result<bool> {
+    /// Attend la réponse de la personne.
+    pub fn may(&self, action: Action, client: &UnixStream) -> io::Result<Answer> {
         let mut check = Command::new("pkcheck")
             .args(["--action-id", action.id(), "--process", &self.0])
             .arg("--allow-user-interaction")
@@ -65,10 +76,14 @@ impl Caller {
             if has_hung_up(client)? {
                 check.kill()?;
                 check.wait()?;
-                return Ok(false);
+                return Ok(Answer::Refused);
             }
             if let Some(status) = exited {
-                return Ok(status.success());
+                return Ok(match status.code() {
+                    Some(0) => Answer::Approved,
+                    Some(NO_AGENT) => Answer::NoAgent,
+                    _ => Answer::Refused,
+                });
             }
         }
     }
