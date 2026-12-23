@@ -507,6 +507,7 @@ impl Service {
                 }
             }
             Change::GroupRename { group, new_name } => openings.rename(group, new_name),
+            Change::GroupRemove { group } => openings.forget(group),
             _ => {}
         }
         Ok(removed)

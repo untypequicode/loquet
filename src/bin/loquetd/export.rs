@@ -90,7 +90,9 @@ fn name_in_nixos(link: &str, config: &Config, store: &Store) -> (String, Option<
     let imported = imported.export(link);
     // Un premier groupe exporté a déjà pu apporter ce lien dans NixOS.
     let known = config.links.iter().find(|(_, link)| {
-        link.public_key == imported.server_key.to_string() && link.addresses == imported.addresses
+        let mut own = imported.addresses.iter();
+        link.public_key == imported.server_key.to_string()
+            && own.all(|address| link.addresses.contains(address))
     });
     if let Some((name, _)) = known {
         return (name.clone(), None);
