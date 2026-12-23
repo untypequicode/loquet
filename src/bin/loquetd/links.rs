@@ -3,30 +3,34 @@
 
 use std::{
     collections::BTreeSet,
-    fs, io,
+    fs::{self, File},
+    io,
     net::IpAddr,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Output},
 };
 
 use loquet::protocol::{Group, Scope};
 
 use crate::{
-    Config, Link,
+    Config,
     access::grants,
     filter::{RUNTIME_DIR, replace_file},
+    imports::{self, is_imported},
     openings::Openings,
 };
 
 /// Met à jour les liens sans les couper. Un lien arrêté lira ses adresses dans
-/// [`RUNTIME_DIR`] quand il montera.
+/// [`RUNTIME_DIR`] quand il montera. Un lien importé démarre et s'arrête au besoin.
 pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Result<()> {
     let mut grants_now = openings.grants(groups);
     let whole = Scope::default();
     grants_now.extend(config.groups.iter().flat_map(|g| grants(g, &whole, None)));
 
-    let directory = Path::new(RUNTIME_DIR).join("links");
-    fs::create_dir_all(&directory)?;
+    fs::create_dir_all(directory())?;
+    let lock = File::create(lock_file())?;
+    lock.lock()?;
+    let (mut used, mut unused, mut running) = (Vec::new(), Vec::new(), Vec::new());
     for (name, link) in &config.links {
         let addresses: BTreeSet<IpAddr> = grants_now
             .iter()
@@ -39,24 +43,76 @@ pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Res
             .copied()
             .collect();
         let prefixes: Vec<String> = addresses.iter().map(host_prefix).collect();
-        replace_file(&directory.join(name), prefixes.join("\n").as_bytes())?;
-        if Path::new("/sys/class/net").join(name).exists() {
-            route(name, link, &addresses, &prefixes)?;
+        replace_file(&directory().join(name), prefixes.join("\n").as_bytes())?;
+        if is_imported(name) {
+            let list = if addresses.is_empty() {
+                &mut unused
+            } else {
+                &mut used
+            };
+            list.push(name.as_str());
+        }
+        if is_running(name) && !(is_imported(name) && addresses.is_empty()) {
+            running.push((name, link, addresses));
         }
     }
-    Ok(())
+    // Un lien en panne ne doit pas empêcher de mettre à jour les autres.
+    for (name, link, addresses) in running {
+        if let Err(error) = route(name, &link.public_key, &addresses) {
+            eprintln!("{name}: {error}");
+        }
+    }
+    drop(lock);
+
+    if used.is_empty() && unused.is_empty() {
+        return Ok(());
+    }
+    let until = grants_now
+        .iter()
+        .filter(|grant| used.contains(&grant.link.as_str()))
+        .filter_map(|grant| grant.until)
+        .min();
+    imports::follow(&used, &unused, until)
 }
 
-fn route(
-    name: &str,
-    link: &Link,
-    addresses: &BTreeSet<IpAddr>,
-    prefixes: &[String],
-) -> io::Result<()> {
+/// Active un lien importé qui vient d'être créé, avec ses adresses du moment.
+pub fn start(name: &str, server_key: &str) -> io::Result<()> {
+    // [`update`] change les adresses avant de regarder si le lien est actif : avec ce
+    // verrou, l'un des deux voit toujours les dernières.
+    let lock = File::open(lock_file())?;
+    lock.lock()?;
+    let addresses = fs::read_to_string(directory().join(name))?
+        .lines()
+        .filter_map(|prefix| prefix.split('/').next()?.parse().ok())
+        .collect();
+    run("ip", &["link", "set", "dev", name, "up"])?;
+    route(name, server_key, &addresses)
+}
+
+fn directory() -> PathBuf {
+    Path::new(RUNTIME_DIR).join("links")
+}
+
+fn lock_file() -> PathBuf {
+    Path::new(RUNTIME_DIR).join("links.lock")
+}
+
+/// Un lien importé existe avant d'être actif, le temps de joindre son serveur.
+fn is_running(name: &str) -> bool {
+    const IFF_UP: u32 = 1;
+    let flags = fs::read_to_string(format!("/sys/class/net/{name}/flags")).unwrap_or_default();
+    let flags = flags.trim().trim_start_matches("0x");
+    u32::from_str_radix(flags, 16).is_ok_and(|flags| flags & IFF_UP != 0)
+}
+
+fn route(name: &str, server_key: &str, addresses: &BTreeSet<IpAddr>) -> io::Result<()> {
+    let prefixes: Vec<String> = addresses.iter().map(host_prefix).collect();
     let allowed = prefixes.join(",");
-    let peer = ["set", name, "peer", &link.public_key];
-    run("wg", &[&peer[..], &["allowed-ips", &allowed]].concat())?;
-    for prefix in prefixes {
+    run(
+        "wg",
+        &["set", name, "peer", server_key, "allowed-ips", &allowed],
+    )?;
+    for prefix in &prefixes {
         run("ip", &["route", "replace", prefix, "dev", name])?;
     }
     for family in ["-4", "-6"] {
@@ -81,11 +137,11 @@ fn route(
     Ok(())
 }
 
-fn host_prefix(address: &IpAddr) -> String {
+pub fn host_prefix(address: &IpAddr) -> String {
     format!("{address}/{}", if address.is_ipv6() { 128 } else { 32 })
 }
 
-fn run(program: &str, arguments: &[&str]) -> io::Result<Output> {
+pub fn run(program: &str, arguments: &[&str]) -> io::Result<Output> {
     let output = Command::new(program).args(arguments).output()?;
     if output.status.success() {
         Ok(output)

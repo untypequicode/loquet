@@ -40,6 +40,7 @@ in
   imports = [
     ./filter.nix
     ./groups.nix
+    ./imports.nix
     ./links.nix
   ];
 
