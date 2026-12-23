@@ -30,20 +30,29 @@ pub fn rules(config: &Config, grants: &[Grant]) -> String {
             ) else {
                 continue;
             };
-            let request =
-                format!("iifname \"{name}\" meta oifkind \"bridge\" {family} saddr {devices}");
-            let reply =
-                format!("meta iifkind \"bridge\" oifname \"{name}\" {family} daddr {devices}");
+            let request = format!("iifname \"{name}\" {family} saddr {devices}");
+            let reply = format!("oifname \"{name}\" {family} daddr {devices}");
+            let own = format!("{family} daddr {own}");
             for port in published(&grant.incoming) {
-                let origin = format!("ct status dnat ct original {family} daddr {own}{port}");
-                for (packet, direction) in [(&request, "original"), (&reply, "reply")] {
-                    let matches = format!("{packet} {origin}{deadline}");
-                    text += &format!("{matches} ct direction {direction} accept\n");
-                    // Une erreur porte le sens de l'échange dont elle parle.
-                    text += &format!("{matches} jump icmp_errors\n");
-                }
+                let origin = format!("{own}{port}{deadline}");
+                text += &exchange(&request, &reply, &origin, "accept");
             }
         }
+    }
+    text
+}
+
+/// `origin` : ce que visait la demande, avant que Docker la redirige.
+pub fn exchange(request: &str, reply: &str, origin: &str, verdict: &str) -> String {
+    let mut text = String::new();
+    for (packet, direction) in [
+        (format!("meta oifkind \"bridge\" {request}"), "original"),
+        (format!("meta iifkind \"bridge\" {reply}"), "reply"),
+    ] {
+        let matches = format!("{packet} ct status dnat ct original {origin}");
+        text += &format!("{matches} ct direction {direction} {verdict}\n");
+        // Une erreur porte le sens de l'échange dont elle parle.
+        text += &format!("{matches} jump icmp_errors\n");
     }
     text
 }

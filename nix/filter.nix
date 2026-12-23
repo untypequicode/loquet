@@ -13,8 +13,17 @@ let
   cfg = config.services.loquet;
 
   toSet = elements: "{ ${lib.concatStringsSep ", " elements} }";
+  inherit (config.services) tailscale;
+  quote = map (name: ''"${name}"'');
   # Les liens importés n'existent pas encore : leur préfixe les bloque d'avance.
-  linkSet = toSet (map (name: ''"${name}"'') (builtins.attrNames cfg.links ++ [ cfg.importedLinks ]));
+  wireguardNames = builtins.attrNames cfg.links ++ [ cfg.importedLinks ];
+  wireguard = toSet (quote wireguardNames);
+  linkSet = toSet (quote (wireguardNames ++ lib.optional tailscale.enable tailscale.interfaceName));
+
+  # Remplies par `tailscale.nix`.
+  ownDevices =
+    interface: side:
+    lib.optionalString tailscale.enable ''${interface} "${tailscale.interfaceName}" jump tailscale_${side}'';
 
   # Marque dans le noyau les échanges qui passent par un lien. Un numéro au hasard,
   # de 0 à 127, qu'un autre pare-feu n'utilise sans doute pas.
@@ -78,29 +87,43 @@ in
           elements = ${linkSet}
         }
 
+        # Mes PC passe avant tout le reste : la coupure d'urgence n'y touche pas.
         chain input {
           type filter hook input priority filter; policy accept;
-          iifname @links ct label set ${throughLink} goto from_link
-          # Une machine d'un autre réseau qui utilise l'adresse d'un membre : les
-          # réponses iraient au membre, par le lien.
-          fib saddr oifname @links drop
+          ${ownDevices "iifname" "in"}
+          iifname ${wireguard} ct label set ${throughLink}
+          iifname @links goto from_link
+          jump not_spoofed
           jump stays_on_link
         }
 
         chain output {
           type filter hook output priority filter; policy accept;
-          oifname @links ct label set ${throughLink} goto to_link
+          ${ownDevices "oifname" "out"}
+          oifname ${wireguard} ct label set ${throughLink}
+          oifname @links goto to_link
           jump stays_on_link
         }
 
-        # Ce PC ne sert de passage ni vers les membres, ni depuis eux, sauf vers un
-        # port publié par Docker et autorisé.
+        # Ce PC ne sert de passage ni vers les autres machines, ni depuis elles, sauf
+        # vers un port publié par Docker et autorisé.
         chain forward {
           type filter hook forward priority filter; policy accept;
-          iifname @links ct label set ${throughLink} goto through_link
-          oifname @links ct label set ${throughLink} goto through_link
-          fib saddr oifname @links drop
+          ${ownDevices "iifname" "forward"}
+          ${ownDevices "oifname" "forward"}
+          iifname ${wireguard} ct label set ${throughLink}
+          oifname ${wireguard} ct label set ${throughLink}
+          iifname @links goto through_link
+          oifname @links goto through_link
+          jump not_spoofed
           jump stays_on_link
+        }
+
+        # Une machine d'un autre réseau qui utilise l'adresse d'un membre : les réponses
+        # iraient au membre, par le lien. Pas Tailscale : avec un nœud de sortie, ses
+        # routes couvrent toutes les adresses.
+        chain not_spoofed {
+          fib saddr oifname ${wireguard} drop
         }
 
         chain from_link {
@@ -126,9 +149,14 @@ in
           ct label ${throughLink} ct state != related drop
         }
 
+        # Tailscale : seuls les échanges de Mes PC sont marqués. Avec un nœud de sortie,
+        # ceux d'Internet se présentent aussi ici, et doivent pouvoir reprendre ensuite.
+        chain accept_own_device {
+          ct label set ${throughLink} accept
+        }
+
         # Tout ce qui vient d'un groupe passe par ici, et rien d'autre : la coupure
-        # d'urgence vide ces chaînes. Mes PC (#13) n'est jamais coupé : ses règles
-        # iront dans une chaîne à part, appelée à côté de celles-ci.
+        # d'urgence vide ces chaînes. Celles de Mes PC sont à part, et jamais coupées.
         #
         # Le fichier les remplit quand il est sûr qu'aucune coupure n'est en cours
         # (loquet-lockdown.service, puis loquetd). S'il manque, tout est coupé.

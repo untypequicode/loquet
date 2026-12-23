@@ -10,6 +10,7 @@ use crate::{args::UsageError, import::ConfigError};
 pub struct Messages {
     pub usage: &'static str,
     pub no_groups: &'static str,
+    pub own_devices: &'static str,
     pub permanent: &'static str,
     pub members: &'static str,
     pub incoming: &'static str,
@@ -59,6 +60,11 @@ pub struct Messages {
     /// `{}` : le temps restant.
     pub time_left: &'static str,
     pub day: &'static str,
+    pub not_open: &'static str,
+    pub no_end: &'static str,
+    pub ending_soon: &'static str,
+    pub extend_button: &'static str,
+    pub not_extended: &'static str,
     /// En tête de `status`.
     pub lockdown: &'static str,
     pub locked_down: &'static str,
@@ -132,6 +138,7 @@ Utilisation :
   loquet status [--json]                              Affiche les groupes et leur état
 
   loquet open <groupe> [--member <membre>] [<autorisation>] [--for <durée> | --until-reboot]
+  loquet extend <groupe> [--member <membre>] [<autorisation>] [--for <durée>]
   loquet close <groupe> [--member <membre>] [<autorisation>]
 
   loquet lockdown                                     Coupe tous les groupes, même après un redémarrage
@@ -163,15 +170,18 @@ Utilisation :
   loquet export-nix <groupe>                          Écrit le code NixOS qui le rend permanent
 
 <durée> : 30min, 2h, 1h30... 2 h par défaut. Un groupe permanent fermé se rouvre sans limite.
+          « extend » ajoute 30 min par défaut à une ouverture en cours.
 <autorisation> : une seule des autorisations, écrite comme dans « permission add ».
 <cible> : tcp|udp <port>, ou le nom d'un service.
 <port> : un port (80) ou une plage (3000-3999). « --except <port ou service> » en retire
 des ports, dans « permission » et « service add ».
-Un accès sensible, comme SSH, demande le mot de passe à chaque ouverture, pour 8 h au maximum.
+Un accès sensible, comme SSH, demande le mot de passe à chaque ouverture et prolongation,
+pour 8 h au maximum.
 in : ce que les membres peuvent joindre sur ce PC. out : ce que ce PC peut joindre
 chez eux. Tout est permis en sortie jusqu'au premier port « out » du groupe, et
 « permission add <groupe> out all » rétablit cela.",
     no_groups: "Aucun groupe.",
+    own_devices: "Mes PC (toujours ouvert)",
     permanent: "permanent",
     members: "Membres",
     incoming: "Entrant",
@@ -227,6 +237,12 @@ Ferme-la en entier. Rien n'a changé.",
     until_reboot: "jusqu'au redémarrage",
     time_left: "encore {}",
     day: "j",
+    not_open: "Il n'y a rien à prolonger : cette ouverture n'est pas en cours. Elle a pu expirer, \
+être fermée, remplacée ou déjà prolongée. Rien n'a changé.",
+    no_end: "Cette ouverture dure déjà jusqu'au redémarrage.",
+    ending_soon: "Un accès va se fermer",
+    extend_button: "Prolonger de 30 min",
+    not_extended: "Accès non prolongé",
     lockdown: "COUPURE D'URGENCE : tous les accès des groupes sont coupés.
 Pour la lever : loquet lockdown --lift",
     locked_down: "Tous les accès des groupes sont coupés, même après un redémarrage.
@@ -265,7 +281,7 @@ chiffres, « - » ou « _ ». Choisis-en un avec « --name <nom> ». Rien n'a é
 L'ouvrir demande le mot de passe, pour 8 h au maximum.",
     password_for_sensitive: "Attention, accès sensible : {}. Ton mot de passe est nécessaire.",
     sensitive_too_long: "Accès sensible : {}. Il ne s'ouvre que pour 8 h au maximum, \
-et l'ouverture demandée ou en cours dure plus longtemps. Rien n'a changé.",
+prolongations comprises, et l'ouverture demandée ou en cours dure plus longtemps. Rien n'a changé.",
     changed_while_waiting: "Pendant l'attente du mot de passe, un autre changement a élargi \
 ce que cette demande ouvre. Rien n'a changé : vérifie « loquet status », puis recommence.",
     unknown_service: "Aucun service « {} ». « loquet service list » affiche le catalogue.",
@@ -319,6 +335,7 @@ Usage:
   loquet status [--json]                            Show the groups and their state
 
   loquet open <group> [--member <member>] [<permission>] [--for <duration> | --until-reboot]
+  loquet extend <group> [--member <member>] [<permission>] [--for <duration>]
   loquet close <group> [--member <member>] [<permission>]
 
   loquet lockdown                                   Cut all groups, even after a reboot
@@ -350,15 +367,18 @@ Usage:
   loquet export-nix <group>                         Write the NixOS code that makes it permanent
 
 <duration>: 30min, 2h, 1h30... 2 h by default. A closed permanent group reopens with no limit.
+            \"extend\" adds 30 min by default to an opening in progress.
 <permission>: a single one of the permissions, written as in \"permission add\".
 <target>: tcp|udp <port>, or the name of a service.
 <port>: one port (80) or a range (3000-3999). \"--except <port or service>\" takes ports out
 of it, in \"permission\" and \"service add\".
-A sensitive access, such as SSH, asks for the password at each opening, for 8 h at most.
+A sensitive access, such as SSH, asks for the password at each opening and extension,
+for 8 h at most.
 in: what members can reach on this PC. out: what this PC can reach on their devices.
 Everything is allowed out until the group gets its first \"out\" port, and
 \"permission add <group> out all\" restores that.",
     no_groups: "No groups.",
+    own_devices: "Own devices (always open)",
     permanent: "permanent",
     members: "Members",
     incoming: "Incoming",
@@ -414,6 +434,12 @@ Close that one entirely. Nothing changed.",
     until_reboot: "until reboot",
     time_left: "{} left",
     day: "d",
+    not_open: "There is nothing to extend: this opening is not in progress. It may have expired, \
+been closed, replaced or already extended. Nothing changed.",
+    no_end: "This opening already lasts until reboot.",
+    ending_soon: "An access is about to close",
+    extend_button: "Extend by 30 min",
+    not_extended: "Access not extended",
     lockdown: "LOCKDOWN: all group access is cut.
 To lift it: loquet lockdown --lift",
     locked_down: "All group access is cut, even after a reboot.
@@ -452,7 +478,7 @@ digits, \"-\" or \"_\". Choose one with \"--name <name>\". Nothing was imported.
 Opening it asks for the password, for 8 h at most.",
     password_for_sensitive: "Warning, sensitive access: {}. Your password is needed.",
     sensitive_too_long: "Sensitive access: {}. It only opens for 8 h at most, \
-and the requested or current opening lasts longer. Nothing changed.",
+extensions included, and the requested or current opening lasts longer. Nothing changed.",
     changed_while_waiting: "While waiting for the password, another change widened \
 what this request opens. Nothing changed: check \"loquet status\", then try again.",
     unknown_service: "No service \"{}\". \"loquet service list\" shows the catalog.",
@@ -543,6 +569,8 @@ impl Messages {
             Refusal::AlwaysOpen(name) => (self.always_open, name.clone()),
             Refusal::DeclaredTwice(name) => (self.declared_twice, name.clone()),
             Refusal::WiderOpening => (self.wider_opening, String::new()),
+            Refusal::NotOpen => (self.not_open, String::new()),
+            Refusal::NoEnd => (self.no_end, String::new()),
             Refusal::UnknownService(name) => {
                 (self.unknown_service, name.escape_debug().to_string())
             }
