@@ -55,10 +55,14 @@ pub fn cut(links: &BTreeMap<String, Link>) -> io::Result<()> {
     let noted = write_rules(true).or_else(|_| File::create(rules_file()).map(drop));
     match filter::load(&transaction(true)) {
         // Le pare-feu est arrêté, et les liens aussi : il n'y a rien à couper.
-        Err(_) if !links.keys().any(|name| filter::has_interface(name)) => noted,
+        Err(_) if !links.keys().any(|name| has_interface(name)) => noted,
         Err(error) => Err(error),
         Ok(()) => noted,
     }
+}
+
+fn has_interface(name: &str) -> bool {
+    Path::new("/sys/class/net").join(name).exists()
 }
 
 /// Note la coupure pour le prochain démarrage.
