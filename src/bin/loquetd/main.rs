@@ -3,6 +3,7 @@
 mod access;
 mod approval;
 mod declared;
+mod export;
 mod filter;
 mod imports;
 mod links;
@@ -54,7 +55,7 @@ use access::incoming_ports;
 use approval::{Approval, Snapshot};
 use declared::Declared;
 use network::Network;
-use openings::{Openings, find, now};
+use openings::{Openings, find, is_declared_twice, now};
 use serde::Deserialize;
 use services::Catalog;
 use store::Store;
@@ -318,6 +319,7 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
         Ok(Request::Close { group, scope }) => service.close(&group, &scope),
         Ok(Request::Lockdown) => service.lockdown(),
         Ok(Request::Refresh) => service.update(|_| Ok(Vec::new())),
+        Ok(Request::Export { group }) => service.export(&group),
         Ok(Request::ReadyForPassword) => Response::BadRequest,
         Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
         Err(error) => return Err(error),
@@ -419,6 +421,14 @@ impl Service {
             groups,
             conflicts,
         })
+    }
+
+    fn export(&self, name: &str) -> Response {
+        let store = &self.state().store;
+        match export::export(&self.groups(store), name, &self.config, store) {
+            Ok(export) => Response::Export(Box::new(export)),
+            Err(refusal) => Response::Refused(refusal),
+        }
     }
 
     /// Fait ce qui est demandé, ou rend ce que le mot de passe doit encore approuver.
@@ -571,6 +581,9 @@ impl Service {
             let (store, openings) = (&state.store, &mut state.openings);
             let groups = self.groups(store);
             let group = find(&groups, name).ok_or_else(|| Refusal::UnknownGroup(name.into()))?;
+            if is_declared_twice(&groups, group) {
+                return Err(Refusal::DeclaredTwice(name.to_owned()));
+            }
             openings.close(group, scope, &store.catalog(&self.config.services))?;
             Ok(Vec::new())
         })
@@ -590,6 +603,7 @@ impl Service {
                 }
             }
             Change::GroupRename { group, new_name } => openings.rename(group, new_name),
+            Change::GroupRemove { group } => openings.forget(group),
             _ => {}
         }
         Ok(removed)
