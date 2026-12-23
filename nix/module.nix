@@ -70,7 +70,7 @@ in
     users = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [ ];
-      example = [ "micky" ];
+      example = [ "alice" ];
       description = "Les comptes autorisés à utiliser la commande `loquet`. Les autres sont refusés, sauf root.";
     };
   };

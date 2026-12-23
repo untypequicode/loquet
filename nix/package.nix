@@ -22,6 +22,8 @@ rustPlatform.buildRustPackage {
 
   meta = {
     description = "Accès entre machines par WireGuard et Tailscale";
+    homepage = "https://github.com/untypequicode/loquet";
+    license = lib.licenses.gpl3Only;
     mainProgram = "loquet";
     platforms = lib.platforms.linux;
   };
