@@ -3,6 +3,7 @@
 
 mod app;
 mod board;
+mod form;
 pub mod text;
 mod view;
 
@@ -23,7 +24,7 @@ use loquet::protocol::{OPENINGS_CHANGED_PATH, Request, Response};
 use ratatui::{
     DefaultTerminal,
     crossterm::{
-        event::{self, KeyEventKind},
+        event::{self, DisableBracketedPaste, EnableBracketedPaste, KeyEventKind},
         execute,
         terminal::{EnterAlternateScreen, enable_raw_mode},
     },
@@ -40,15 +41,25 @@ use signal_hook::{
 };
 
 use crate::{
-    agent::Agent, describe_error, exchange, fetch_status, messages::Messages, notify::Changes,
+    agent::Agent, describe_error, exchange, fetch_links, fetch_services, fetch_status,
+    messages::Messages, notify::Changes,
 };
 use app::{App, Event};
+use board::Known;
 
 pub fn run(messages: &'static Messages) -> Result<(), String> {
     // Avant de prendre l'écran : si `loquetd` ne répond pas, il n'y a rien à montrer.
-    let mut app = App::new(fetch_status(messages)?, messages);
+    let mut app = App::new(fetch_all(messages)?, messages);
     let result = Interface::start(messages).and_then(|mut interface| interface.run(&mut app));
     result.map_err(|error| error.to_string())
+}
+
+fn fetch_all(messages: &Messages) -> Result<Known, String> {
+    Ok(Known {
+        status: fetch_status(messages)?,
+        services: fetch_services(messages)?,
+        links: fetch_links(messages)?,
+    })
 }
 
 struct Interface {
@@ -101,14 +112,19 @@ impl Interface {
             }
             let terminal = &mut self.screen.terminal;
             terminal.draw(|frame| view::draw(frame, app))?;
-            if self.wait(Some(app.next_tick()))? {
-                while event::poll(Duration::ZERO)? {
-                    if let event::Event::Key(key) = event::read()?
-                        && key.kind != KeyEventKind::Release
-                    {
-                        app.tick();
-                        app.key(key, view::is_tiny(self.screen.terminal.size()?));
+            self.wait(Some(app.next_tick()))?;
+            // Même sans touche : crossterm perd celle qui suit un changement de taille qu'il
+            // n'a pas encore lu.
+            while event::poll(Duration::ZERO)? {
+                let event = event::read()?;
+                let is_tiny = view::is_tiny(self.screen.terminal.size()?);
+                app.tick();
+                match event {
+                    event::Event::Key(key) if key.kind != KeyEventKind::Release => {
+                        app.key(key, is_tiny);
                     }
+                    event::Event::Paste(text) if !is_tiny => app.paste(&text),
+                    _ => {}
                 }
             }
         }
@@ -126,6 +142,9 @@ impl Interface {
         for (job, request) in app.outbox.drain(..) {
             self.service.change(job, request);
         }
+        if let Some((id, request)) = app.starts_preview() {
+            self.service.preview(id, request);
+        }
         if app.starts_refresh() {
             self.service.refresh();
         }
@@ -133,8 +152,8 @@ impl Interface {
     }
 
     /// Attend une touche, un signal, une réponse, un changement, ou ce délai. Sans délai,
-    /// les touches sont pour un autre programme. Vrai s'il y en a une à lire.
-    fn wait(&mut self, delay: Option<Duration>) -> io::Result<bool> {
+    /// les touches sont pour un autre programme.
+    fn wait(&mut self, delay: Option<Duration>) -> io::Result<()> {
         let stdin = io::stdin();
         let mut waited = vec![
             PollFd::new(&self.woken, PollFlags::IN),
@@ -157,7 +176,7 @@ impl Interface {
         if keys.intersects(PollFlags::HUP | PollFlags::ERR) {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
-        Ok(keys.contains(PollFlags::IN))
+        Ok(())
     }
 
     /// Sans agent graphique, par exemple en SSH : rend l'écran le temps que `pkttyagent`
@@ -195,16 +214,17 @@ impl Screen {
     fn take() -> io::Result<Self> {
         let before = tcgetattr(io::stdin())?;
         // Rend aussi le terminal si le programme panique.
-        match ratatui::try_init() {
-            Ok(terminal) => Ok(Self { terminal, before }),
-            Err(error) => {
-                let _ = ratatui::try_restore();
-                Err(error)
-            }
-        }
+        let terminal = ratatui::try_init().inspect_err(|_| {
+            let _ = ratatui::try_restore();
+        })?;
+        let screen = Self { terminal, before };
+        // Un texte collé arrive entier : ses lettres ne sont pas prises pour des touches.
+        execute!(io::stdout(), EnableBracketedPaste)?;
+        Ok(screen)
     }
 
     fn leave(&mut self) -> io::Result<()> {
+        execute!(io::stdout(), DisableBracketedPaste)?;
         ratatui::try_restore()?;
         self.terminal.show_cursor()
     }
@@ -215,13 +235,14 @@ impl Screen {
         enable_raw_mode()?;
         // La fin d'un mot de passe ne doit pas être prise pour des raccourcis.
         tcflush(io::stdin(), QueueSelector::IFlush)?;
-        execute!(io::stdout(), EnterAlternateScreen)?;
+        execute!(io::stdout(), EnterAlternateScreen, EnableBracketedPaste)?;
         self.terminal.clear()
     }
 }
 
 impl Drop for Screen {
     fn drop(&mut self) {
+        let _ = execute!(io::stdout(), DisableBracketedPaste);
         // Après une panique, c'est déjà fait : recommencer effacerait son message.
         if !thread::panicking() {
             let _ = ratatui::try_restore();
@@ -272,7 +293,15 @@ struct Service {
 impl Service {
     fn refresh(&self) {
         let service = self.clone();
-        thread::spawn(move || service.tell(Event::Status(fetch_status(service.messages))));
+        thread::spawn(move || service.tell(Event::Status(fetch_all(service.messages))));
+    }
+
+    fn preview(&self, id: u64, request: Request) {
+        let service = self.clone();
+        thread::spawn(move || {
+            let response = service.explain(exchange(&request, |_, _| ()));
+            service.tell(Event::Preview(id, response));
+        });
     }
 
     fn change(&self, job: u64, request: Arc<Request>) {

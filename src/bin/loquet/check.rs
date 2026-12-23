@@ -46,7 +46,7 @@ pub fn run(question: Question, json: bool, messages: &Messages) -> ExitCode {
     }
 }
 
-fn describe(check: &Check, messages: &Messages) -> String {
+pub fn describe(check: &Check, messages: &Messages) -> String {
     let Question {
         member,
         protocol,
