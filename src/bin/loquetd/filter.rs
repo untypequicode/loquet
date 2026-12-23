@@ -29,10 +29,10 @@ use crate::{
 pub const RUNTIME_DIR: &str = "/run/loquetd";
 
 /// Les règles d'un ensemble d'autorisations dans une chaîne.
-type Rules = fn(&Config, &[Grant]) -> String;
+pub type Rules = fn(&Config, &[Grant]) -> String;
 
 /// La fin du nom des chaînes, et ce qui les remplit.
-const CHAINS: [(&str, Rules); 3] = [
+pub const CHAINS: [(&str, Rules); 3] = [
     ("in", |config, grants| rules(config, grants, Side::In)),
     ("out", |config, grants| rules(config, grants, Side::Out)),
     ("forward", published::rules),

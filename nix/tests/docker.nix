@@ -166,6 +166,7 @@ in
                   from = 8080;
                   to = 8081;
                 }
+                3602
                 8083
                 8090
               ];
@@ -277,7 +278,7 @@ in
         " -o com.docker.network.bridge.gateway_mode_ipv4=nat-unprotected"
         " -o com.docker.network.bridge.gateway_mode_ipv6=nat-unprotected open",
         "docker run -d --init --restart always --name web --network open --ip 172.30.0.10 --ip6 fd91::10"
-        " -p 8081:80 -p 8082:80 -p 3601:3600 -p 5005:5000/udp -p 5006:5000/udp web:test",
+        " -p 8081:80 -p 8082:80 -p 3601:3600 -p 3602:3600 -p 5005:5000/udp -p 5006:5000/udp web:test",
         # Ce réseau n'a pas d'IPv6 : Docker la relaie par un programme de ce PC.
         "docker run -d --init --restart always --name proxied -p 8083:80 web:test",
     )
@@ -365,6 +366,35 @@ in
         t.assertFalse(drip_moves(bob))
         bob.fail(http(PC, 8082))
         pc.succeed("systemctl start loquetd.socket")
+
+    with subtest("la coupure d'urgence coupe aussi les ports publiés"):
+        def nothing_passes():
+            all_fail(alice, *[http(host, port) for host in [PC, PC6] for port in [8081, 8083]],
+                     *[udp(host, 5005) for host in [PC, PC6]])
+            all_fail(bob, http(PC, 8082), http(PC, 3600))
+
+        run("open jeux --until-reboot")
+        start_drip(bob)
+        # Celle d'un groupe permanent, qu'aucune fermeture ne coupe.
+        start_drip(alice, 3602)
+        run("lockdown")
+        t.assertFalse(drip_moves(alice))
+        t.assertFalse(drip_moves(bob))
+        nothing_passes()
+        pc.succeed("systemctl reload nftables", "sleep 3")
+        t.assertFalse(drip_moves(alice))
+        t.assertFalse(drip_moves(bob))
+        nothing_passes()
+        pc.succeed("systemctl restart docker")
+        wait_for_docker()
+        nothing_passes()
+        # Seul le groupe permanent revient.
+        run("lockdown --lift", user="root")
+        ports_are_filtered()
+        all_fail(bob, http(PC, 8082))
+        run("open jeux")
+        bob.wait_until_succeeds(http(PC, 8082), timeout=30)
+        run("close jeux")
 
     with subtest("l'ordre de démarrage de Docker et du pare-feu ne change rien"):
         stop = "systemctl stop docker.socket docker nftables"
