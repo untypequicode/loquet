@@ -182,7 +182,7 @@ fn describe(status: &Status, messages: &Messages) -> String {
         let lines: Vec<String> = conflicts.map(|c| messages.conflict(c)).collect();
         sections.push(format!("{}\n  {}", messages.conflicts, lines.join("\n  ")));
     }
-    parts.join("\n\n")
+    sections.join("\n\n")
 }
 
 fn describe_group(group: &Group, messages: &Messages) -> String {

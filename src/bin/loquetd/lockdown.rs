@@ -99,6 +99,7 @@ pub fn transaction(locked: bool) -> String {
     format!(
         "flush chain inet loquet groups_in\n\
          flush chain inet loquet groups_out\n\
+         flush chain inet loquet groups_forward\n\
          table inet loquet {{\n{}}}\n",
         groups_rules(locked)
     )
@@ -108,7 +109,7 @@ fn groups_rules(locked: bool) -> String {
     if locked {
         return String::new();
     }
-    ["in", "out"]
+    ["in", "out", "forward"]
         .map(|side| {
             format!("chain groups_{side} {{\njump permanent_{side}\njump openings_{side}\n}}\n")
         })

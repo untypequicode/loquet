@@ -39,6 +39,7 @@
             );
         in
         {
+          docker = vmTest ./nix/tests/docker.nix;
           lockdown = vmTest ./nix/tests/lockdown.nix;
           module = import ./nix/tests/module.nix {
             inherit lib pkgs;
