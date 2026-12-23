@@ -187,7 +187,10 @@ fn rules(config: &Config, grants: &[Grant], side: Side) -> String {
             {
                 _ = writeln!(text, "{matches} {accepted}");
             }
-            _ = writeln!(text, "{matches} jump icmp_allowed");
+            _ = writeln!(text, "{matches} jump icmp_errors");
+            if grant.ping {
+                _ = writeln!(text, "{matches} jump ping");
+            }
         }
     }
     text

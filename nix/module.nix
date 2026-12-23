@@ -130,7 +130,8 @@ in
     };
 
     # Une ouverture est mesurée depuis le démarrage, mais le noyau compare l'heure.
-    # On refait le calcul quand elle est réglée, et quand la configuration change.
+    # On refait le calcul quand elle est réglée, et quand la configuration ou le
+    # pare-feu change.
     systemd.services.loquet-refresh = {
       description = "Mise à jour des ouvertures de Loquet";
       after = [
@@ -138,7 +139,10 @@ in
         "nftables.service"
       ];
       requires = [ "loquetd.socket" ];
-      wantedBy = [ "multi-user.target" ];
+      wantedBy = [
+        "multi-user.target"
+        "nftables.service"
+      ];
       unitConfig.ConditionPathExists = "/run/loquetd/openings.json";
       serviceConfig = {
         Type = "oneshot";

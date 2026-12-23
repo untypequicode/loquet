@@ -111,6 +111,9 @@ pub struct Reach {
     pub target: Target,
 }
 
+/// La plus longue durée d'une ouverture : un an.
+pub const MAX_SECONDS: u64 = 365 * 24 * 60 * 60;
+
 /// Jusqu'à quand ouvrir.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -274,6 +277,16 @@ impl fmt::Display for Protocol {
 pub struct PortRange {
     pub from: u16,
     pub to: u16,
+}
+
+impl PortRange {
+    pub fn contains(&self, other: &Self) -> bool {
+        self.from <= other.from && other.to <= self.to
+    }
+
+    pub fn overlaps(&self, other: &Self) -> bool {
+        self.from <= other.to && other.from <= self.to
+    }
 }
 
 impl fmt::Display for PortRange {
