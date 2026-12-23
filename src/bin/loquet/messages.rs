@@ -59,6 +59,13 @@ pub struct Messages {
     /// `{}` : le temps restant.
     pub time_left: &'static str,
     pub day: &'static str,
+    /// En tête de `status`.
+    pub lockdown: &'static str,
+    pub locked_down: &'static str,
+    pub lockdown_not_saved: &'static str,
+    pub no_opening_in_lockdown: &'static str,
+    pub no_lockdown: &'static str,
+    pub lockdown_failed: &'static str,
 }
 
 const FRENCH: Messages = Messages {
@@ -68,6 +75,9 @@ Utilisation :
 
   loquet open <groupe> [--member <membre>] [<autorisation>] [--for <durée> | --until-reboot]
   loquet close <groupe> [--member <membre>] [<autorisation>]
+
+  loquet lockdown                                     Coupe tous les groupes, même après un redémarrage
+  loquet lockdown --lift                              Lève la coupure, demande le mot de passe
 
   loquet group add <groupe>                           Crée un groupe, éteint
   loquet group rename <groupe> <nouveau nom>
@@ -145,6 +155,17 @@ Ferme-la en entier. Rien n'a changé.",
     until_reboot: "jusqu'au redémarrage",
     time_left: "encore {}",
     day: "j",
+    lockdown: "COUPURE D'URGENCE : tous les accès des groupes sont coupés.
+Pour la lever : loquet lockdown --lift",
+    locked_down: "Tous les accès des groupes sont coupés, même après un redémarrage.
+Pour lever la coupure : loquet lockdown --lift",
+    lockdown_not_saved: "Tout est coupé, mais la coupure ne tiendra pas après un redémarrage : \
+elle n'a pas pu être enregistrée ({}). Règle ce problème, puis relance « loquet lockdown ».",
+    no_opening_in_lockdown: "Coupure d'urgence en cours : rien ne peut être ouvert. \
+Lève-la d'abord avec « loquet lockdown --lift ».",
+    no_lockdown: "Aucune coupure d'urgence n'est en cours.",
+    lockdown_failed: "LA COUPURE A ÉCHOUÉ, des accès sont peut-être encore ouverts : {}. \
+Pour tout arrêter, débranche le réseau ou lance « sudo systemctl stop 'loquet-link-*' ».",
 };
 
 const ENGLISH: Messages = Messages {
@@ -154,6 +175,9 @@ Usage:
 
   loquet open <group> [--member <member>] [<permission>] [--for <duration> | --until-reboot]
   loquet close <group> [--member <member>] [<permission>]
+
+  loquet lockdown                                   Cut all groups, even after a reboot
+  loquet lockdown --lift                            Lift the lockdown, asks for the password
 
   loquet group add <group>                          Create a group, turned off
   loquet group rename <group> <new name>
@@ -231,6 +255,17 @@ Close that one entirely. Nothing changed.",
     until_reboot: "until reboot",
     time_left: "{} left",
     day: "d",
+    lockdown: "LOCKDOWN: all group access is cut.
+To lift it: loquet lockdown --lift",
+    locked_down: "All group access is cut, even after a reboot.
+To lift the lockdown: loquet lockdown --lift",
+    lockdown_not_saved: "Everything is cut, but the lockdown will not survive a reboot: \
+it could not be saved ({}). Fix this problem, then run \"loquet lockdown\" again.",
+    no_opening_in_lockdown: "A lockdown is in effect: nothing can be opened. \
+Lift it first with \"loquet lockdown --lift\".",
+    no_lockdown: "No lockdown is in effect.",
+    lockdown_failed: "THE LOCKDOWN FAILED, some access may still be open: {}. \
+To stop everything, unplug the network or run \"sudo systemctl stop 'loquet-link-*'\".",
 };
 
 impl Messages {
@@ -274,6 +309,9 @@ impl Messages {
             Refusal::AlwaysOpen(name) => (self.always_open, name.clone()),
             Refusal::WiderOpening => (self.wider_opening, String::new()),
             Refusal::FilterFailed(error) => (self.filter_failed, error.clone()),
+            Refusal::Lockdown => (self.no_opening_in_lockdown, String::new()),
+            Refusal::NoLockdown => (self.no_lockdown, String::new()),
+            Refusal::LockdownFailed(error) => (self.lockdown_failed, error.clone()),
         };
         template.replace("{}", &detail)
     }

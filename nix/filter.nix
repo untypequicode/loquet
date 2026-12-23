@@ -35,6 +35,35 @@ in
       "-${config.systemd.package}/bin/systemctl start --no-block loquet-refresh.service"
     ];
 
+    # Dit au pare-feu, avant son chargement, qu'il n'y a pas de coupure d'urgence.
+    # Si le disque ne peut pas être lu, ce service échoue, et lui seul : le pare-feu
+    # démarre avec les groupes coupés.
+    systemd.services.loquet-lockdown = {
+      description = "Coupure d'urgence de Loquet, au démarrage";
+      after = [ "sysinit.target" ];
+      before = [ "nftables.service" ];
+      wantedBy = [ "nftables.service" ];
+      unitConfig = {
+        DefaultDependencies = false;
+        RequiresMountsFor = "/var/lib/loquet";
+      };
+      path = [ pkgs.nftables ];
+      serviceConfig = {
+        Type = "oneshot";
+        ExecStart = "${lib.getExe' cfg.package "loquetd"} boot /var/lib/loquet/lockdown";
+        RuntimeDirectory = "loquetd";
+        RuntimeDirectoryMode = "0700";
+        RuntimeDirectoryPreserve = true;
+        CapabilityBoundingSet = "CAP_NET_ADMIN";
+        NoNewPrivileges = true;
+        ProtectHome = true;
+        ProtectSystem = "strict";
+        RestrictAddressFamilies = "AF_NETLINK";
+        SystemCallArchitectures = "native";
+        UMask = "0077";
+      };
+    };
+
     networking.nftables.tables.loquet = {
       family = "inet";
       content = ''
@@ -62,17 +91,27 @@ in
 
         chain from_link {
           jump new_tcp_starts_with_syn
-          jump permanent_in
-          jump openings_in
+          jump groups_in
           drop
         }
 
         chain to_link {
           jump new_tcp_starts_with_syn
-          jump permanent_out
-          jump openings_out
+          jump groups_out
           drop
         }
+
+        # Tout ce qui vient d'un groupe passe par ici, et rien d'autre : la coupure
+        # d'urgence vide ces chaînes. Mes PC (#13) n'est jamais coupé : ses règles
+        # iront dans une chaîne à part, appelée à côté de celles-ci.
+        #
+        # Le fichier les remplit quand il est sûr qu'aucune coupure n'est en cours
+        # (loquet-lockdown.service, puis loquetd). S'il manque, tout est coupé.
+        chain groups_in {
+        }
+        chain groups_out {
+        }
+        include "/run/loquetd/groups.nf[t]"
 
         # Le noyau suit aussi une connexion prise en cours de route. Sans cette
         # règle, une connexion entrante coupée puis oubliée reviendrait comme une

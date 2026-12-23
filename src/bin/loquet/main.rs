@@ -54,6 +54,8 @@ fn main() -> ExitCode {
             messages,
         ),
         Ok(Command::Close { group, scope }) => apply(Request::Close { group, scope }, messages),
+        Ok(Command::Lockdown { lift: false }) => apply(Request::Lockdown, messages),
+        Ok(Command::Lockdown { lift: true }) => apply(Request::LiftLockdown, messages),
         Err(error) => {
             if let Some(explanation) = messages.usage_error(&error) {
                 eprintln!("{explanation}\n");
@@ -82,7 +84,9 @@ fn main() -> ExitCode {
 /// Fait faire le changement. Ce qu'il faut afficher ensuite, souvent rien.
 fn apply(request: Request, messages: &Messages) -> Result<String, String> {
     let (_agent, timeout) = match request {
-        Request::Change(Change::MemberAdd { .. }) => (Agent::start(), PASSWORD_TIMEOUT),
+        Request::Change(Change::MemberAdd { .. }) | Request::LiftLockdown => {
+            (Agent::start(), PASSWORD_TIMEOUT)
+        }
         _ => (None, SERVICE_TIMEOUT),
     };
     match ask(&request, timeout, messages)? {
@@ -93,6 +97,10 @@ fn apply(request: Request, messages: &Messages) -> Result<String, String> {
                 .collect();
             Ok(reminders.join("\n"))
         }
+        Response::LockedDown { not_saved: None } => Ok(messages.locked_down.to_owned()),
+        Response::LockedDown {
+            not_saved: Some(error),
+        } => Err(messages.lockdown_not_saved.replace("{}", &error)),
         Response::Refused(refusal) => Err(messages.refusal(&refusal)),
         Response::Status(_) | Response::BadRequest => Err(messages.version_mismatch.to_owned()),
     }
@@ -123,15 +131,16 @@ fn exchange(request: &Request, timeout: Duration) -> io::Result<Response> {
 }
 
 fn describe(status: &Status, messages: &Messages) -> String {
-    if status.groups.is_empty() {
-        return messages.no_groups.to_owned();
+    let mut parts = Vec::new();
+    if status.lockdown {
+        parts.push(messages.lockdown.to_owned());
     }
-    let groups: Vec<String> = status
-        .groups
-        .iter()
-        .map(|group| describe_group(group, messages))
-        .collect();
-    groups.join("\n\n")
+    if status.groups.is_empty() {
+        parts.push(messages.no_groups.to_owned());
+    }
+    let groups = status.groups.iter();
+    parts.extend(groups.map(|group| describe_group(group, messages)));
+    parts.join("\n\n")
 }
 
 fn describe_group(group: &Group, messages: &Messages) -> String {
