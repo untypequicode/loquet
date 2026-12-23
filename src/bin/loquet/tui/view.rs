@@ -1,7 +1,7 @@
 //! Le dessin. Seulement les couleurs du terminal : une couleur d'accent, et le rouge
 //! pour ce qui est coupé, sensible ou refusé. Chaque couleur double un mot ou un signe.
 
-use loquet::protocol::{Access, CatalogEntry, Direction, Opening, Origin, Scope};
+use loquet::protocol::{Access, CatalogEntry, Device, Direction, Opening, Origin, Scope};
 use ratatui::{
     Frame,
     buffer::Buffer,
@@ -15,7 +15,7 @@ use super::{
     app::{App, Field, Menu, Modal, OpenForm, Page, Purpose, Time},
     board::{Entry, State, reach_name, scope_name, target_name},
     form::{Form, Input, Kind},
-    text::fill,
+    text::{fill, foreign},
 };
 
 const MIN: Size = Size::new(40, 12);
@@ -348,12 +348,46 @@ fn catalog(frame: &mut Frame, app: &App, area: Rect) {
     if lines.is_empty() {
         lines.push(Line::from(none).dim());
     }
-    let lines = lines.into_iter().enumerate();
+    let choosable = |index: usize, line| row(line, app.in_detail && app.row == index, true, width);
     let mut all = vec![section(title, note, width)];
-    all.extend(
-        lines.map(|(index, line)| row(line, app.in_detail && app.row == index, true, width)),
-    );
-    scroll(frame, area, all, app.row + 1);
+    let lines = lines.into_iter().enumerate();
+    all.extend(lines.map(|(index, line)| choosable(index, line)));
+    let mut selected = app.row + 1;
+    if app.page() == Page::Links && !app.board.shared.is_empty() {
+        all.push(Line::default());
+        all.push(section(texts.shared, texts.shared_note, width));
+        let first = app.board.links.len();
+        if app.row >= first {
+            selected = all.len() + app.row - first;
+        }
+        let shared = shared_lines(app, width).into_iter().enumerate();
+        all.extend(shared.map(|(index, line)| choosable(first + index, line)));
+    }
+    scroll(frame, area, all, selected);
+}
+
+/// Le nom, l'adresse, puis le compte : ce qu'un inconnu choisit reste dans sa colonne.
+fn shared_lines(app: &App, width: usize) -> Vec<Line<'static>> {
+    let shared = &app.board.shared;
+    let names: Vec<String> = shared.iter().map(|shared| foreign(&shared.name)).collect();
+    let addresses: Vec<String> = shared
+        .iter()
+        .map(|shared| shared.addresses.first().map(ToString::to_string))
+        .map(Option::unwrap_or_default)
+        .collect();
+    let name_width = column(names.iter().map(String::as_str), 14, width / 3);
+    let address_width = column(addresses.iter().map(String::as_str), 14, 40);
+    let room = width.saturating_sub(4 + name_width + address_width);
+    let rows = names.iter().zip(&addresses).zip(shared);
+    rows.map(|((name, address), shared)| {
+        let account = shared.account.as_deref().map(foreign).unwrap_or_default();
+        Line::from(vec![
+            pad(name, name_width).dim(),
+            pad(address, address_width).dim(),
+            clip(&account, room).dim(),
+        ])
+    })
+    .collect()
 }
 
 fn member_lines(app: &App, entry: &Entry, width: usize) -> (Vec<Line<'static>>, usize) {
@@ -374,7 +408,11 @@ fn member_lines(app: &App, entry: &Entry, width: usize) -> (Vec<Line<'static>>, 
         let (sign, status) = member_state(app, entry, &member.name);
         let mut spans = vec![sign, " ".into(), pad(&member.name, names).into()];
         if devices >= 10 {
-            let names: Vec<&str> = member.devices.iter().map(|d| d.name.as_str()).collect();
+            let name = |device: &Device| match device.tailscale {
+                Some(_) => fill(texts.by_tailscale, &[&device.name]),
+                None => device.name.clone(),
+            };
+            let names: Vec<String> = member.devices.iter().map(name).collect();
             let list = if entry.is_own {
                 crate::join(&member.devices[0].addresses)
             } else if names.is_empty() {
@@ -392,9 +430,18 @@ fn member_lines(app: &App, entry: &Entry, width: usize) -> (Vec<Line<'static>>, 
     let conflicts = app.board.conflicts.iter();
     let is_here = |name: &str| !entry.is_own && members.iter().any(|m| m.name == name);
     let conflicts = conflicts.filter(|(name, _)| is_here(name));
-    let mut warnings: Vec<&str> = conflicts.map(|(_, text)| text.as_str()).collect();
+    let mut warnings: Vec<String> = conflicts.map(|(_, text)| text.clone()).collect();
+    for member in members {
+        let missing = member.devices.iter().filter(|device| {
+            let tailscale = device.tailscale.as_ref();
+            tailscale.is_some_and(|tailscale| tailscale.addresses.is_empty())
+        });
+        warnings.extend(
+            missing.map(|device| fill(texts.missing_device, &[&device.name, &member.name])),
+        );
+    }
     if entry.also_in_nixos {
-        warnings.push(app.messages.also_in_nixos);
+        warnings.push(app.messages.also_in_nixos.to_owned());
     }
     for warning in warnings {
         let text = wrap(&format!("▲ {warning}"), width);
@@ -921,6 +968,12 @@ fn form_lines(app: &App, form: &Form, width: usize) -> Vec<Line<'static>> {
     }
 
     let mut notes = form.notes.clone();
+    if let Some(shared) = form.shared() {
+        let account = shared.account.as_deref().map(foreign);
+        let account = account.as_deref().unwrap_or(texts.unknown_account);
+        let addresses = fill(texts.shared_addresses, &[&crate::join(&shared.addresses)]);
+        notes.splice(0..0, [fill(texts.account, &[account]), addresses]);
+    }
     if let Kind::Permission { group, .. } = &form.kind
         && !form.fields.is_empty()
         && form.direction() == Direction::Outgoing

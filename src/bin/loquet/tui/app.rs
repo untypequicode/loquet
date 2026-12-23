@@ -93,6 +93,8 @@ pub enum Row {
     Part(Scope),
     Service(String),
     Link(String),
+    /// Le numéro d'un appareil Tailscale qui n'est à aucun membre.
+    Shared(String),
 }
 
 pub struct Notice {
@@ -249,7 +251,7 @@ impl App {
         match self.page() {
             Page::Group { .. } => self.current().map_or(0, Entry::rows),
             Page::Services => self.board.services.len(),
-            Page::Links => self.board.links.len(),
+            Page::Links => self.board.links.len() + self.board.shared.len(),
         }
     }
 
@@ -261,7 +263,13 @@ impl App {
                 Some(Row::Part(entry.scope_at(row)))
             }
             Page::Services => Some(Row::Service(services.get(row)?.service.name.clone())),
-            Page::Links => Some(Row::Link(links.get(row)?.name.clone())),
+            Page::Links => Some(match links.get(row) {
+                Some(link) => Row::Link(link.name.clone()),
+                None => {
+                    let shared = self.board.shared.get(row - links.len())?;
+                    Row::Shared(shared.id.clone())
+                }
+            }),
         }
     }
 

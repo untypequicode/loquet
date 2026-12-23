@@ -4,21 +4,22 @@ use std::{
     collections::BTreeMap,
     fs::{self, File},
     io::{self, Write},
-    net::IpAddr,
     path::Path,
 };
 
 use loquet::protocol::{
-    Access, Change, Device, Direction, Group, Member, NameOwner, NameProblem, Permission,
+    Access, Change, Device, Direction, Group, LinkKind, Member, NameOwner, NameProblem, Permission,
     PortRange, Ports, Protocol, Refusal, RemovedMember, Service, Target, is_valid_name,
     is_valid_service_name,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    devices::{Devices, KeptDevice, is_declared},
     imports::{Imported, ImportedLinks},
     ports::single,
     services::Catalog,
+    shared::Shared,
 };
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -65,9 +66,6 @@ impl RestrictedGroup {
         }
     }
 }
-
-/// Les appareils d'un membre, avec leurs adresses.
-type Devices = BTreeMap<String, Vec<IpAddr>>;
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Allowed {
@@ -156,10 +154,7 @@ impl Store {
             .get(member)
             .into_iter()
             .flatten()
-            .map(|(name, addresses)| Device {
-                name: name.clone(),
-                addresses: addresses.clone(),
-            })
+            .map(|(name, device)| device.describe(name))
             .collect()
     }
 
@@ -228,38 +223,63 @@ impl Store {
                 addresses,
             } => {
                 check_name(device)?;
-                let known = self
-                    .devices_mut(member, permanent)?
+                self.devices_mut(member, permanent)?
                     .entry(device.clone())
-                    .or_default();
-                for address in addresses {
-                    if !known.contains(address) {
-                        known.push(*address);
-                    }
-                }
+                    .or_default()
+                    .add_addresses(addresses, is_declared(permanent, member, device));
             }
             Change::DeviceRemove {
                 member,
                 device,
                 addresses,
             } => {
-                let devices = self.devices_mut(member, permanent)?;
-                let Some(known) = devices.get_mut(device) else {
-                    return Err(Refusal::UnknownDevice(device.clone()));
-                };
-                for address in addresses {
-                    let Some(index) = known.iter().position(|other| other == address) else {
-                        return Err(Refusal::UnknownAddress(*address));
-                    };
-                    known.remove(index);
-                }
-                // Un appareil sans adresse ne désigne plus rien.
+                let known = self.device_mut(member, device, permanent)?;
+                known.remove_addresses(addresses)?;
                 if addresses.is_empty() || known.is_empty() {
-                    devices.remove(device);
-                    if self.primary(member) == Some(device) {
-                        self.primaries.remove(member);
+                    self.forget_device(member, device);
+                }
+            }
+            Change::DeviceAttach {
+                member,
+                device,
+                shared,
+            } => {
+                check_name(device)?;
+                let list = Shared::load();
+                let shared = list.find(shared)?;
+                for (owner, devices) in &self.members {
+                    let mut others = devices.iter().filter(|(name, _)| {
+                        // Le même appareil deux fois aurait les autorisations des deux.
+                        (owner, *name) != (member, device)
+                    });
+                    if let Some((name, _)) = others.find(|(_, other)| other.is_attached_to(shared))
+                    {
+                        return Err(Refusal::AttachedElsewhere {
+                            member: owner.clone(),
+                            device: name.clone(),
+                        });
                     }
                 }
+                self.devices_mut(member, permanent)?
+                    .entry(device.clone())
+                    .or_default()
+                    .attach(device, shared)?;
+            }
+            Change::DeviceDetach { member, device } => {
+                let known = self.device_mut(member, device, permanent)?;
+                known.detach(device)?;
+                if known.is_empty() {
+                    self.forget_device(member, device);
+                }
+            }
+            Change::DevicePrefer {
+                member,
+                device,
+                link,
+            } => {
+                let declared = is_declared(permanent, member, device);
+                self.device_mut(member, device, permanent)?
+                    .prefer(device, *link, declared)?;
             }
             Change::DeviceRename {
                 member,
@@ -268,7 +288,7 @@ impl Store {
             } => {
                 check_name(new_name)?;
                 let devices = self.devices_mut(member, permanent)?;
-                let Some(addresses) = devices.remove(device) else {
+                let Some(renamed) = devices.remove(device) else {
                     return Err(Refusal::UnknownDevice(device.clone()));
                 };
                 if devices.contains_key(new_name) {
@@ -279,7 +299,7 @@ impl Store {
                     let taken = NameProblem::Taken(new_name.clone(), owner);
                     return Err(Refusal::NameUnavailable(new_name.clone(), taken));
                 }
-                devices.insert(new_name.clone(), addresses);
+                devices.insert(new_name.clone(), renamed);
                 if self.primary(member) == Some(device) {
                     self.set_primary(member.clone(), new_name.clone());
                 }
@@ -416,6 +436,26 @@ impl Store {
         })
     }
 
+    fn device_mut(
+        &mut self,
+        member: &str,
+        device: &str,
+        permanent: &[Group],
+    ) -> Result<&mut KeptDevice, Refusal> {
+        self.devices_mut(member, permanent)?
+            .get_mut(device)
+            .ok_or_else(|| Refusal::UnknownDevice(device.to_owned()))
+    }
+
+    fn forget_device(&mut self, member: &str, device: &str) {
+        if let Some(devices) = self.members.get_mut(member) {
+            devices.remove(device);
+        }
+        if self.primary(member).is_some_and(|name| name == device) {
+            self.primaries.remove(member);
+        }
+    }
+
     /// Après le retrait d'un groupe : un membre sans groupe disparaît, appareils compris.
     fn forget_if_unused(&mut self, name: String) -> RemovedMember {
         let still_in: Vec<String> = self
@@ -424,11 +464,25 @@ impl Store {
             .filter(|(_, group)| group.members.contains_key(&name))
             .map(|(group, _)| group.clone())
             .collect();
+        let devices = self.members.get(&name).into_iter().flatten();
+        let links = [LinkKind::Wireguard, LinkKind::Tailscale];
+        let links = links
+            .into_iter()
+            .filter(|link| {
+                devices
+                    .clone()
+                    .any(|(_, device)| device.links().any(|l| l == *link))
+            })
+            .collect();
         if still_in.is_empty() {
             self.members.remove(&name);
             self.primaries.remove(&name);
         }
-        RemovedMember { name, still_in }
+        RemovedMember {
+            name,
+            still_in,
+            links,
+        }
     }
 
     fn permit(

@@ -14,7 +14,7 @@ use loquet::protocol::{Group, Scope};
 
 use crate::{
     Config,
-    access::grants,
+    access::{Via, grants},
     filter::{RUNTIME_DIR, replace_file},
     imports::{self, is_imported},
     network::Network,
@@ -37,7 +37,7 @@ pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Res
     for (name, link) in &config.links {
         let addresses: BTreeSet<IpAddr> = grants_now
             .iter()
-            .filter(|grant| grant.link == *name)
+            .filter(|grant| matches!(&grant.via, Via::Wireguard(link) if link == name))
             .flat_map(|grant| &grant.devices)
             .filter(|device| {
                 let mut own = link.addresses.iter();
@@ -73,7 +73,7 @@ pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Res
     }
     let until = grants_now
         .iter()
-        .filter(|grant| used.contains(&grant.link.as_str()))
+        .filter(|grant| matches!(&grant.via, Via::Wireguard(link) if used.contains(&link.as_str())))
         .filter_map(|grant| grant.until)
         .min();
     imports::follow(&used, &unused, until).and(result)

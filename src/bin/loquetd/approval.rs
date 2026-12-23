@@ -3,10 +3,12 @@
 
 use std::{collections::BTreeMap, net::IpAddr, time::Duration};
 
-use loquet::protocol::{Access, Change, Group, Lasting, Ports, Refusal, Request, Scope};
+use loquet::protocol::{
+    Access, Change, Group, Lasting, Ports, Refusal, Request, Scope, TailscaleDevice,
+};
 
 use crate::{
-    access::{everything, grants, incoming_ports},
+    access::{Via, everything, grants, incoming_ports},
     openings::{MAX_SENSITIVE, Openings, find},
     polkit::Action,
     ports::{common, is_empty, without},
@@ -32,10 +34,18 @@ pub struct Approval {
 struct Exposure {
     group: String,
     scope: Scope,
-    link: String,
-    device: IpAddr,
+    via: Via,
+    device: Reached,
     ports: Ports,
     until: Option<Duration>,
+}
+
+/// Un appareil Tailscale peut changer d'adresse, ou disparaître un moment : on approuve
+/// l'appareil lui-même.
+#[derive(PartialEq)]
+enum Reached {
+    Address(IpAddr),
+    Tailscale { id: String, account_id: i64 },
 }
 
 /// De quoi juger un changement, avant ou après lui.
@@ -175,11 +185,27 @@ fn exposures(
         if is_empty(&ports) {
             continue;
         }
-        exposures.extend(grant.devices.iter().map(|device| Exposure {
+        let devices: Vec<Reached> = match grant.via {
+            Via::Wireguard(_) => grant
+                .devices
+                .iter()
+                .copied()
+                .map(Reached::Address)
+                .collect(),
+            Via::Tailscale => {
+                let attached = grant.attached.into_iter();
+                let identity = |device: TailscaleDevice| Reached::Tailscale {
+                    id: device.id,
+                    account_id: device.account_id,
+                };
+                attached.map(identity).collect()
+            }
+        };
+        exposures.extend(devices.into_iter().map(|device| Exposure {
             group: group.name.clone(),
             scope: scope.clone(),
-            link: grant.link.clone(),
-            device: *device,
+            via: grant.via.clone(),
+            device,
             ports: ports.clone(),
             until,
         }));
@@ -201,7 +227,7 @@ impl Exposure {
             if lasts
                 && other.group == self.group
                 && other.scope == self.scope
-                && other.link == self.link
+                && other.via == self.via
                 && other.device == self.device
             {
                 left = without(&left, &other.ports);
