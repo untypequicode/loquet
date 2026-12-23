@@ -60,22 +60,23 @@ pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Res
         }
     }
     // Un lien en panne ne doit pas empêcher de mettre à jour les autres.
+    let mut result = Ok(());
     for (name, link, addresses) in running {
         if let Err(error) = route(name, &link.public_key, &addresses) {
-            eprintln!("{name}: {error}");
+            result = Err(io::Error::other(format!("{name}: {error}")));
         }
     }
     drop(lock);
 
     if used.is_empty() && unused.is_empty() {
-        return Ok(());
+        return result;
     }
     let until = grants_now
         .iter()
         .filter(|grant| used.contains(&grant.link.as_str()))
         .filter_map(|grant| grant.until)
         .min();
-    imports::follow(&used, &unused, until)
+    imports::follow(&used, &unused, until).and(result)
 }
 
 /// Active un lien importé qui vient d'être créé, avec ses adresses du moment.
