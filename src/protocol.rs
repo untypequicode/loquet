@@ -2,6 +2,7 @@
 //! sur une ligne de JSON.
 
 use std::{
+    collections::BTreeMap,
     fmt,
     io::{self, BufRead, BufReader, Read, Write},
     net::IpAddr,
@@ -11,7 +12,7 @@ use std::{
 
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::wireguard::WireguardConfig;
+use crate::wireguard::{Endpoint, Key, Mtu, WireguardConfig};
 
 /// Le même chemin que dans le module NixOS.
 pub const SOCKET_PATH: &str = "/run/loquet/loquetd.sock";
@@ -65,6 +66,10 @@ pub enum Request {
     Refresh,
     /// Le catalogue des services.
     Services,
+    /// De quoi écrire un groupe limité en code Nix.
+    Export {
+        group: String,
+    },
     /// Après [`Response::PasswordNeeded`] : quelqu'un peut répondre à polkit.
     ReadyForPassword,
 }
@@ -93,6 +98,7 @@ pub enum Response {
         sensitive: Vec<String>,
     },
     Services(Vec<Service>),
+    Export(Box<Export>),
     /// Rien n'a changé.
     Refused(Refusal),
     /// Demande illisible, par exemple après une mise à jour d'un seul des deux
@@ -164,6 +170,38 @@ pub enum NameOwner {
         member: String,
         device: String,
     },
+}
+
+/// Un groupe limité, réduit à ce que le module NixOS accepte.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Export {
+    pub group: Group,
+    /// Le nom du lien dans NixOS.
+    pub link: String,
+    /// Le lien importé, que NixOS ne connaît pas encore.
+    pub imported: Option<ImportedLink>,
+    /// Les services du groupe que ni NixOS ni Loquet ne connaissent.
+    pub services: Vec<Service>,
+    /// L'appareil principal des membres exportés avec plusieurs appareils.
+    pub primaries: BTreeMap<String, String>,
+    /// NixOS a déjà un groupe de ce nom.
+    pub declared_twice: bool,
+    /// Retirées du groupe : ce PC ne peut pas les joindre par le lien.
+    pub unreachable: Vec<IpAddr>,
+    /// Retirés du groupe : ils n'existent plus et ne laissaient rien passer.
+    pub lost_services: Vec<String>,
+}
+
+/// De quoi déclarer un lien importé dans NixOS. Ses clés ne sortent jamais de Loquet.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ImportedLink {
+    pub name: String,
+    /// Les adresses de ce PC.
+    pub addresses: Vec<IpAddr>,
+    pub server_key: Key,
+    pub endpoint: Endpoint,
+    pub mtu: Option<Mtu>,
+    pub has_preshared_key: bool,
 }
 
 /// L'adresse d'un membre qui sert déjà sur le réseau de ce PC.
@@ -435,6 +473,8 @@ pub enum Refusal {
     NoLink(String),
     /// Le groupe permanent n'a pas été fermé.
     AlwaysOpen(String),
+    /// NixOS a un groupe du même nom, qui resterait ouvert.
+    DeclaredTwice(String),
     /// Ce qui est à fermer est ouvert avec davantage.
     WiderOpening,
     FilterFailed(String),
