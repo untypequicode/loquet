@@ -26,6 +26,9 @@ pub fn export(
     }
     let link = group.link.as_deref();
     let link = link.ok_or_else(|| Refusal::NoLink(name.to_owned()))?;
+    if config.tailscale.as_deref() == Some(link) {
+        return Err(Refusal::OnlyTailscale(name.to_owned()));
+    }
     let links = config.clone().with_imported(store).links;
     let own_addresses = match links.get(link) {
         Some(link) => &link.addresses,
@@ -39,7 +42,7 @@ pub fn export(
 
     // Le module refuse une adresse que le lien ne peut pas joindre, et un appareil
     // sans adresse.
-    let mut unreachable = Vec::new();
+    let (mut unreachable, mut without_tailscale) = (Vec::new(), Vec::new());
     for member in &mut group.members {
         for device in &mut member.devices {
             device.addresses.retain(|address| {
@@ -50,6 +53,9 @@ pub fn export(
                 }
                 reachable
             });
+            if device.tailscale.take().is_some() {
+                without_tailscale.push(format!("{}, {}", member.name, device.name));
+            }
         }
         member.devices.retain(|device| !device.addresses.is_empty());
     }
@@ -91,6 +97,7 @@ pub fn export(
         declared_twice,
         unreachable,
         lost_services,
+        without_tailscale,
         group,
     })
 }

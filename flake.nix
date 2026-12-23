@@ -48,6 +48,7 @@
           };
           check = vmTest ./nix/tests/check.nix;
           own-devices = vmTest ./nix/tests/own-devices.nix;
+          tailscale-member = vmTest ./nix/tests/tailscale-member.nix;
           address-conflicts = vmTest ./nix/tests/address-conflicts.nix;
           names = vmTest ./nix/tests/names.nix;
           export-nix = vmTest ./nix/tests/export-nix.nix;

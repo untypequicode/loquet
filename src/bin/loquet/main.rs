@@ -240,6 +240,10 @@ fn describe(status: &Status, messages: &Messages) -> String {
     if !status.names.is_empty() {
         sections.push(names::describe(&status.names, messages));
     }
+    if !status.shared_devices.is_empty() {
+        let devices = own_devices::describe_shared(&status.shared_devices, messages);
+        sections.push(devices);
+    }
     if !status.conflicts.is_empty() {
         let conflicts = status.conflicts.iter();
         let lines: Vec<String> = conflicts.map(|c| messages.conflict(c)).collect();
@@ -356,7 +360,11 @@ fn describe_end(opening: &Opening, messages: &Messages) -> String {
 }
 
 fn describe_member(member: &Member, messages: &Messages) -> Vec<String> {
-    let devices: Vec<String> = member.devices.iter().map(describe_device).collect();
+    let devices: Vec<String> = member
+        .devices
+        .iter()
+        .map(|device| describe_device(device, messages))
+        .collect();
     let devices = if devices.is_empty() {
         messages.no_devices.to_owned()
     } else {
@@ -375,8 +383,20 @@ fn describe_member(member: &Member, messages: &Messages) -> Vec<String> {
     lines
 }
 
-fn describe_device(device: &Device) -> String {
-    format!("{} ({})", device.name, join(&device.addresses))
+/// `portable (10.90.0.4 ; Tailscale 100.64.0.2)`
+fn describe_device(device: &Device, messages: &Messages) -> String {
+    let mut links = Vec::new();
+    if !device.addresses.is_empty() {
+        links.push(join(&device.addresses));
+    }
+    links.extend(device.tailscale.iter().map(|tailscale| {
+        if tailscale.addresses.is_empty() {
+            messages.not_on_tailscale.to_owned()
+        } else {
+            format!("Tailscale {}", join(&tailscale.addresses))
+        }
+    }));
+    format!("{} ({})", device.name, links.join(" ; "))
 }
 
 fn describe_access(access: &Access, messages: &Messages) -> Vec<String> {

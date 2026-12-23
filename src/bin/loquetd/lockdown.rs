@@ -7,16 +7,12 @@
 //!   les groupes sont coupés : seule la preuve qu'il n'y a pas de coupure les rend.
 
 use std::{
-    collections::BTreeMap,
     fs::{self, File},
     io::{self, Write},
     path::{Path, PathBuf},
 };
 
-use crate::{
-    Link,
-    filter::{self, RUNTIME_DIR},
-};
+use crate::filter::{self, RUNTIME_DIR};
 
 fn rules_file() -> PathBuf {
     Path::new(RUNTIME_DIR).join("groups.nft")
@@ -49,13 +45,13 @@ pub fn is_on(marker: &Path) -> bool {
 }
 
 /// Coupe tout de suite. Ne lit rien et n'a pas besoin du disque.
-pub fn cut(links: &BTreeMap<String, Link>) -> io::Result<()> {
+pub fn cut<'a>(mut links: impl Iterator<Item = &'a String>) -> io::Result<()> {
     // Le fichier d'abord : un rechargement du pare-feu ne doit pas annuler la suite.
     // Le vider marche même sans place pour un nouveau.
     let noted = write_rules(true).or_else(|_| File::create(rules_file()).map(drop));
     match filter::load(&transaction(true)) {
         // Le pare-feu est arrêté, et les liens aussi : il n'y a rien à couper.
-        Err(_) if !links.keys().any(|name| has_interface(name)) => noted,
+        Err(_) if !links.any(|name| has_interface(name)) => noted,
         Err(error) => Err(error),
         Ok(()) => noted,
     }

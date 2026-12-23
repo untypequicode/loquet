@@ -6,8 +6,8 @@ use lexopt::prelude::*;
 use loquet::{
     check::Question,
     protocol::{
-        Change, Direction, Exclusion, Lasting, MAX_SECONDS, Permission, PortRange, Protocol, Reach,
-        Scope, Target,
+        Change, Direction, Exclusion, Lasting, LinkKind, MAX_SECONDS, Permission, PortRange,
+        Protocol, Reach, Scope, Target,
     },
 };
 
@@ -240,6 +240,24 @@ pub fn parse() -> Result<Command, UsageError> {
             member: words.next()?,
             device: words.next()?,
             new_name: words.next()?,
+        },
+        ("device", "attach") => Change::DeviceAttach {
+            member: words.next()?,
+            device: words.next()?,
+            shared: words.next()?,
+        },
+        ("device", "detach") => Change::DeviceDetach {
+            member: words.next()?,
+            device: words.next()?,
+        },
+        ("device", "prefer") => Change::DevicePrefer {
+            member: words.next()?,
+            device: words.next()?,
+            link: match words.next()?.as_str() {
+                "wireguard" => LinkKind::Wireguard,
+                "tailscale" => LinkKind::Tailscale,
+                other => return Err(UsageError::UnexpectedArgument(other.to_owned())),
+            },
         },
         ("permission", "add") => Change::PermissionAdd(words.permission(member, except)?),
         ("permission", "remove") => Change::PermissionRemove(words.permission(member, except)?),
