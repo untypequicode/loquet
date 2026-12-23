@@ -11,6 +11,7 @@ mod network;
 mod openings;
 mod polkit;
 mod ports;
+mod published;
 mod services;
 mod store;
 
