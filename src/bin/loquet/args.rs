@@ -22,6 +22,14 @@ pub enum Command {
         group: String,
         scope: Scope,
     },
+    Import {
+        file: String,
+        /// Le nom du lien, sinon tiré de celui du fichier.
+        name: Option<String>,
+    },
+    LinkRemove {
+        link: String,
+    },
 }
 
 pub enum UsageError {
@@ -53,6 +61,7 @@ pub fn parse() -> Result<Command, UsageError> {
     let mut json = false;
     let mut member = None;
     let mut lasting = None;
+    let mut name = None;
 
     let mut parser = lexopt::Parser::from_env();
     while let Some(argument) = parser.next()? {
@@ -69,6 +78,7 @@ pub fn parse() -> Result<Command, UsageError> {
             Long("member") if matches!(command, Some("permission" | "open" | "close")) => {
                 member = Some(text(parser.value()?)?);
             }
+            Long("name") if command == Some("import") => name = Some(text(parser.value()?)?),
             Value(value) => words.push(text(value)?),
             _ => return Err(argument.unexpected().into()),
         }
@@ -79,6 +89,11 @@ pub fn parse() -> Result<Command, UsageError> {
     if command == "status" {
         words.end()?;
         return Ok(Command::Status { json });
+    }
+    if command == "import" {
+        let file = words.next()?;
+        words.end()?;
+        return Ok(Command::Import { file, name });
     }
     if ["open", "close"].contains(&command.as_str()) {
         let group = words.next()?;
@@ -100,11 +115,16 @@ pub fn parse() -> Result<Command, UsageError> {
             Command::Close { group, scope }
         });
     }
-    if !["group", "member", "device", "permission"].contains(&command.as_str()) {
+    if !["group", "member", "device", "permission", "link"].contains(&command.as_str()) {
         return Err(UsageError::UnknownCommand(command));
     }
 
     let action = words.next()?;
+    if (command.as_str(), action.as_str()) == ("link", "remove") {
+        let link = words.next()?;
+        words.end()?;
+        return Ok(Command::LinkRemove { link });
+    }
     let change = match (command.as_str(), action.as_str()) {
         ("group", "add") => Change::GroupAdd {
             group: words.next()?,
