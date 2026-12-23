@@ -39,6 +39,7 @@
             );
         in
         {
+          docker = vmTest ./nix/tests/docker.nix;
           lockdown = vmTest ./nix/tests/lockdown.nix;
           module = import ./nix/tests/module.nix {
             inherit lib pkgs;
@@ -46,7 +47,9 @@
             loquetModule = self.nixosModules.loquet;
           };
           check = vmTest ./nix/tests/check.nix;
+          own-devices = vmTest ./nix/tests/own-devices.nix;
           address-conflicts = vmTest ./nix/tests/address-conflicts.nix;
+          notification = vmTest ./nix/tests/notification.nix;
           import = vmTest ./nix/tests/import.nix;
           openings = vmTest ./nix/tests/openings.nix;
           permanent-group = vmTest ./nix/tests/permanent-group.nix;
