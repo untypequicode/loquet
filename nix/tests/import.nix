@@ -269,6 +269,12 @@ in
         run("open jeux --for 5s", "open jeux --for 1h")
         pc.sleep(10)
         alice.wait_until_succeeds(http(PC, 80), timeout=30)
+        run("close jeux", "open jeux --for 30s")
+        alice.wait_until_succeeds(http(PC, 80), timeout=20)
+        start_drip(alice)
+        run("extend jeux --for 1h")
+        pc.sleep(35)
+        t.assertTrue(drip_moves(alice))
 
     with subtest("après un redémarrage, le lien est là, arrêté"):
         pc.shutdown()
