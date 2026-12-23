@@ -3,9 +3,12 @@
 use std::{ffi::OsString, net::IpAddr};
 
 use lexopt::prelude::*;
-use loquet::protocol::{
-    Change, Direction, Exclusion, Lasting, MAX_SECONDS, Permission, PortRange, Protocol, Reach,
-    Scope, Target,
+use loquet::{
+    check::Question,
+    protocol::{
+        Change, Direction, Exclusion, Lasting, MAX_SECONDS, Permission, PortRange, Protocol, Reach,
+        Scope, Target,
+    },
 };
 
 pub enum Command {
@@ -14,6 +17,10 @@ pub enum Command {
         json: bool,
     },
     Services,
+    Check {
+        question: Question,
+        json: bool,
+    },
     Change(Change),
     Open {
         group: String,
@@ -75,7 +82,7 @@ pub fn parse() -> Result<Command, UsageError> {
         let command = words.first().map(String::as_str);
         match argument {
             Short('h') | Long("help") => return Ok(Command::Help),
-            Long("json") if command == Some("status") => json = true,
+            Long("json") if matches!(command, Some("status" | "check")) => json = true,
             Long("lift") if command == Some("lockdown") => lift = true,
             Long("for") if command == Some("open") && lasting.is_none() => {
                 lasting = Some(Lasting::Seconds(duration(text(parser.value()?)?)?));
@@ -100,6 +107,11 @@ pub fn parse() -> Result<Command, UsageError> {
     if command == "status" {
         words.end()?;
         return Ok(Command::Status { json });
+    }
+    if command == "check" {
+        let question = words.question()?;
+        words.end()?;
+        return Ok(Command::Check { question, json });
     }
     if command == "lockdown" {
         words.end()?;
@@ -260,6 +272,28 @@ impl Words {
             ports.push((protocol, port_range(self.next()?)?));
         }
         Ok(ports)
+    }
+
+    /// `<membre> [tcp|udp] <port>`.
+    fn question(&mut self) -> Result<Question, UsageError> {
+        let member = self.next()?;
+        let mut port = self.next()?;
+        let protocol = match port.as_str() {
+            "tcp" => Some(Protocol::Tcp),
+            "udp" => Some(Protocol::Udp),
+            _ => None,
+        };
+        if protocol.is_some() {
+            port = self.next()?;
+        }
+        Ok(Question {
+            member,
+            protocol: protocol.unwrap_or(Protocol::Tcp),
+            port: match port.parse() {
+                Ok(port) if port > 0 => port,
+                _ => return Err(UsageError::InvalidPort(port)),
+            },
+        })
     }
 
     /// `<groupe>`, puis comme [`Self::reach`].

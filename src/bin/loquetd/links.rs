@@ -105,7 +105,7 @@ fn lock_file() -> PathBuf {
 }
 
 /// Un lien importé existe avant d'être actif, le temps de joindre son serveur.
-fn is_running(name: &str) -> bool {
+pub fn is_running(name: &str) -> bool {
     const IFF_UP: u32 = 1;
     let flags = fs::read_to_string(format!("/sys/class/net/{name}/flags")).unwrap_or_default();
     let flags = flags.trim().trim_start_matches("0x");
