@@ -16,6 +16,10 @@ let
   # Les liens importés n'existent pas encore : leur préfixe les bloque d'avance.
   linkSet = toSet (map (name: ''"${name}"'') (builtins.attrNames cfg.links ++ [ cfg.importedLinks ]));
 
+  # Marque dans le noyau les échanges qui passent par un lien. Un numéro au hasard,
+  # de 0 à 127, qu'un autre pare-feu n'utilise sans doute pas.
+  throughLink = "90";
+
   # Les règles des groupes permanents, écrites par le même programme que celles des
   # ouvertures : les deux ne peuvent pas se contredire.
   permanentRules = pkgs.runCommand "loquet-permanent.nft" { } ''
@@ -76,22 +80,27 @@ in
 
         chain input {
           type filter hook input priority filter; policy accept;
-          iifname @links goto from_link
+          iifname @links ct label set ${throughLink} goto from_link
           # Une machine d'un autre réseau qui utilise l'adresse d'un membre : les
           # réponses iraient au membre, par le lien.
           fib saddr oifname @links drop
+          jump stays_on_link
         }
 
         chain output {
           type filter hook output priority filter; policy accept;
-          oifname @links goto to_link
+          oifname @links ct label set ${throughLink} goto to_link
+          jump stays_on_link
         }
 
-        # Ce PC ne sert de passage ni vers les membres, ni depuis eux.
+        # Ce PC ne sert de passage ni vers les membres, ni depuis eux, sauf vers un
+        # port publié par Docker et autorisé.
         chain forward {
           type filter hook forward priority filter; policy accept;
-          iifname @links drop
-          oifname @links drop
+          iifname @links ct label set ${throughLink} goto through_link
+          oifname @links ct label set ${throughLink} goto through_link
+          fib saddr oifname @links drop
+          jump stays_on_link
         }
 
         chain from_link {
@@ -106,6 +115,17 @@ in
           drop
         }
 
+        chain through_link {
+          jump groups_forward
+          drop
+        }
+
+        # Fermer retire la route du membre. Sans cette règle, les données en attente
+        # partiraient en clair par la passerelle, qui sait parfois le joindre.
+        chain stays_on_link {
+          ct label ${throughLink} ct state != related drop
+        }
+
         # Tout ce qui vient d'un groupe passe par ici, et rien d'autre : la coupure
         # d'urgence vide ces chaînes. Mes PC (#13) n'est jamais coupé : ses règles
         # iront dans une chaîne à part, appelée à côté de celles-ci.
@@ -115,6 +135,8 @@ in
         chain groups_in {
         }
         chain groups_out {
+        }
+        chain groups_forward {
         }
         include "/run/loquetd/groups.nf[t]"
 
@@ -143,6 +165,8 @@ in
         chain openings_in {
         }
         chain openings_out {
+        }
+        chain openings_forward {
         }
         include "/run/loquetd/openings.nf[t]"
 

@@ -22,12 +22,21 @@ use crate::{
     access::{Grant, grants},
     lockdown,
     openings::{Openings, now},
+    published,
 };
 
 /// Le même chemin que dans le module NixOS. Effacé au redémarrage.
 pub const RUNTIME_DIR: &str = "/run/loquetd";
 
-const DIRECTIONS: [Side; 2] = [Side::In, Side::Out];
+/// Les règles d'un ensemble d'autorisations dans une chaîne.
+pub type Rules = fn(&Config, &[Grant]) -> String;
+
+/// La fin du nom des chaînes, et ce qui les remplit.
+pub const CHAINS: [(&str, Rules); 3] = [
+    ("in", |config, grants| rules(config, grants, Side::In)),
+    ("out", |config, grants| rules(config, grants, Side::Out)),
+    ("forward", published::rules),
+];
 
 #[derive(Clone, Copy, PartialEq)]
 enum Side {
@@ -36,26 +45,16 @@ enum Side {
     Out,
 }
 
-impl Side {
-    fn suffix(self) -> &'static str {
-        match self {
-            Self::In => "in",
-            Self::Out => "out",
-        }
-    }
-}
-
 /// Les règles des groupes permanents, à inclure dans la table de `nix/filter.nix`.
 pub fn permanent_rules(config: &Config) -> String {
     let mut text = String::new();
-    for side in DIRECTIONS {
-        let suffix = side.suffix();
+    for (suffix, rules) in CHAINS {
         let mut jumps = String::new();
         for group in &config.groups {
             let chain = &config.chains[&group.name];
             // Le joker évite une erreur si le fichier n'existe pas.
             let closed = format!("include \"{RUNTIME_DIR}/closed/{chain}.nf[t]\"\n");
-            let rules = closed + &group_rules(config, group, side);
+            let rules = closed + &rules(config, &whole(group));
             text += &block(&format!("{chain}_{suffix}"), &rules);
             _ = writeln!(jumps, "jump {chain}_{suffix}");
         }
@@ -64,8 +63,9 @@ pub fn permanent_rules(config: &Config) -> String {
     text
 }
 
-fn group_rules(config: &Config, group: &Group, side: Side) -> String {
-    rules(config, &grants(group, &Scope::default(), None), side)
+/// Tout ce que donne un groupe permanent.
+fn whole(group: &Group) -> Vec<Grant> {
+    grants(group, &Scope::default(), None)
 }
 
 /// Écrit l'état pour les prochains chargements du pare-feu, puis l'applique.
@@ -77,12 +77,9 @@ pub fn enforce(
     locked: bool,
 ) -> io::Result<()> {
     let grants = openings.grants(groups);
-    let opened: String = DIRECTIONS
+    let opened: String = CHAINS
         .iter()
-        .map(|side| {
-            let name = format!("openings_{}", side.suffix());
-            block(&name, &rules(config, &grants, *side))
-        })
+        .map(|(suffix, rules)| block(&format!("openings_{suffix}"), &rules(config, &grants)))
         .collect();
 
     let runtime = Path::new(RUNTIME_DIR);
@@ -108,14 +105,13 @@ pub fn enforce(
     }
 
     let (mut create, mut flush, mut fill) = (String::new(), String::new(), opened);
-    for side in DIRECTIONS {
-        let suffix = side.suffix();
+    for (suffix, rules) in CHAINS {
         for group in groups.iter().filter(|group| group.permanent) {
             let chain = format!("{}_{suffix}", config.chains[&group.name]);
             create += &block(&chain, "");
             _ = writeln!(flush, "flush chain inet loquet {chain}");
             if !openings.is_restricted_now(group) {
-                fill += &block(&chain, &group_rules(config, group, side));
+                fill += &block(&chain, &rules(config, &whole(group)));
             }
         }
         _ = writeln!(flush, "flush chain inet loquet openings_{suffix}");
@@ -160,7 +156,7 @@ pub fn replace_file(path: &Path, content: &[u8]) -> io::Result<()> {
     fs::rename(temporary, path)
 }
 
-fn block(chain: &str, rules: &str) -> String {
+pub fn block(chain: &str, rules: &str) -> String {
     format!("chain {chain} {{\n{rules}}}\n")
 }
 
@@ -212,7 +208,7 @@ fn rules(config: &Config, grants: &[Grant], side: Side) -> String {
 
 /// Le noyau compare l'heure à chaque paquet : l'accès expire sans loquetd, et le
 /// temps de veille compte. `loquet-refresh` refait le calcul quand l'heure est réglée.
-fn deadline(until: Duration) -> String {
+pub fn deadline(until: Duration) -> String {
     let left = until.saturating_sub(now());
     let time = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -236,7 +232,7 @@ fn accept(direction: &str, port: &str, access: &Access) -> Vec<String> {
     }
 }
 
-fn addresses(addresses: &[IpAddr], family: &str) -> Option<String> {
+pub fn addresses(addresses: &[IpAddr], family: &str) -> Option<String> {
     let addresses: BTreeSet<&IpAddr> = addresses
         .iter()
         .filter(|address| address.is_ipv6() == (family == "ip6"))
@@ -244,7 +240,7 @@ fn addresses(addresses: &[IpAddr], family: &str) -> Option<String> {
     (!addresses.is_empty()).then(|| set(addresses))
 }
 
-fn set(elements: impl IntoIterator<Item = impl ToString>) -> String {
+pub fn set(elements: impl IntoIterator<Item = impl ToString>) -> String {
     let elements: Vec<String> = elements.into_iter().map(|e| e.to_string()).collect();
     format!("{{ {} }}", elements.join(", "))
 }
