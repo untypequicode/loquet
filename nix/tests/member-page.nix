@@ -104,7 +104,7 @@ in
         t.assertIn(f"Minecraft · {PC}:25565", page)
         t.assertNotIn(":80<", page)
         view = seen(bob)
-        t.assertEqual(sorted({access["from"] for access in view["open"]}), [3500, 25565])
+        t.assertEqual(sorted({access["from"] for access in view["open"]}), [3500, 19132, 25565])
         for access in view["open"]:
             t.assertTrue(3500 < access["seconds_left"] <= 3600)
         t.assertEqual([a["from"] for a in seen(alice)["open"]], [80])

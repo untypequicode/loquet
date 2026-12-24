@@ -556,7 +556,7 @@ in
             refused(f"share {path} --with bob", "dossiers du système")
         refused("share rien --with bob", "Il n'y a rien ici : rien")
         refused("share photos/tube --with bob", "ni un fichier, ni un dossier")
-        refused("share site --with personne", "Aucun membre ni groupe")
+        refused("share site --with personne", "Aucun membre, groupe ni PC")
         refused("share site --with mes-pc", "aucun de leurs appareils")
         refused("share site", "Dis avec qui partager", code=2)
         refused("share site --with bob --member bob", "Argument inattendu", code=2)

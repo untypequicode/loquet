@@ -364,9 +364,13 @@ in
             row = row.ljust(size + 4)
             bits.append("".join("1" if c in "█▀" else "0" for c in row))
             bits.append("".join("1" if c in "█▄" else "0" for c in row))
-        large = ["".join(bit * 4 for bit in line) for line in bits for _ in range(4)]
-        image = f"P1\n{len(large[0])} {len(large)}\n" + "\n".join(large)
-        pc.succeed(f"cat > /root/qr.pbm << 'FIN'\n{image}\nFIN")
+        # Quatre points par carré, agrandis là-bas : la ligne de commande serait trop longue.
+        script = (
+            "import sys; lines = [''.join(c * 4 for c in l.strip()) for l in sys.stdin for _ in range(4)]; "
+            "print('P1', len(lines[0]), len(lines)); print('\\n'.join(lines))"
+        )
+        pc.succeed(f"cat > /root/bits << 'FIN'\n" + "\n".join(bits) + "\nFIN")
+        pc.succeed(f'python3 -c "{script}" < /root/bits > /root/qr.pbm; rm /root/bits')
         read = pc.succeed("zbarimg -q --raw /root/qr.pbm; rm /root/qr.pbm")
         t.assertIn(f"Address = {address_of(pc, 'eve')}/32", read)
         pc.succeed("tmux send-keys -t qr Enter")
