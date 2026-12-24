@@ -116,8 +116,16 @@ fn groups_rules(locked: bool) -> String {
     filter::CHAINS
         .iter()
         .map(|(suffix, _)| {
-            let jumps = format!("jump permanent_{suffix}\njump openings_{suffix}\n");
-            filter::block(&format!("groups_{suffix}"), &jumps)
+            let mut jumps = format!("jump permanent_{suffix}\njump openings_{suffix}\n");
+            let mut shares = String::new();
+            if *suffix != "forward" {
+                // En premier : le port d'un partage n'est qu'à ses destinataires, même si une
+                // autorisation le donne à d'autres.
+                jumps.insert_str(0, &format!("jump shares_{suffix}\n"));
+                // Une version plus ancienne du pare-feu ne connaît pas cette chaîne.
+                shares = filter::block(&format!("shares_{suffix}"), "");
+            }
+            shares + &filter::block(&format!("groups_{suffix}"), &jumps)
         })
         .collect()
 }

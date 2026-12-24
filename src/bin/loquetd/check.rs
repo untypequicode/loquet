@@ -189,7 +189,14 @@ impl Checker<'_> {
             return (false, Verdict::No(Blocked::NoLink { group: name() }));
         };
         let whole = Scope::default();
-        let permitted = self.gives(&grants(group, &whole, None), &via, address);
+        // Le port d'un partage n'est qu'à ses destinataires, quoi que donnent les autorisations.
+        let shares = &self.openings.shares;
+        let shared = shares.on_port(self.question.port, std::slice::from_ref(group));
+        let shared = shared.filter(|_| self.question.protocol == Protocol::Tcp);
+        let permitted = match &shared {
+            Some(shared) => self.gives(shared, &via, address),
+            None => self.gives(&grants(group, &whole, None), &via, address),
+        };
         let blocked = |reason| (permitted, Verdict::No(reason));
 
         let Some((interface, own)) = self.config.interface(&via) else {
@@ -222,15 +229,19 @@ impl Checker<'_> {
         };
         // Un lien importé s'arrête de lui-même quand rien d'ouvert ne l'utilise : la
         // raison est alors plus loin.
-        let should_run =
-            !is_imported(interface) || granted(usable).iter().any(|grant| grant.via == via);
+        let should_run = !is_imported(interface)
+            || permitted && shared.is_some()
+            || granted(usable).iter().any(|grant| grant.via == via);
         if should_run && !is_running(interface) {
             return blocked(Blocked::LinkStopped {
                 link: interface.to_owned(),
             });
         }
 
-        let open = granted(group);
+        if shared.is_some() && !permitted {
+            return blocked(Blocked::NotPermitted);
+        }
+        let open = shared.unwrap_or_else(|| granted(group));
         if !self.gives(&open, &via, address) {
             let expired: Vec<Grant> = self
                 .openings

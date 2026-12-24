@@ -6,7 +6,8 @@ use std::net::IpAddr;
 use loquet::{
     check::Question,
     protocol::{
-        Change, Direction, Exclusion, Permission, PortRange, Protocol, SharedDevice, Target,
+        Change, Direction, Exclusion, Permission, PortRange, Protocol, Recipient, SharedDevice,
+        Target,
     },
 };
 
@@ -76,6 +77,15 @@ pub enum Kind {
     },
     Import,
     Check,
+    /// Avec qui partager, dans l'ordre du choix.
+    Share {
+        with: Vec<Recipient>,
+    },
+    ShareExtend {
+        number: u64,
+        opening: u64,
+        name: String,
+    },
 }
 
 /// Ce que vise une nouvelle autorisation.
@@ -117,7 +127,20 @@ pub struct Text {
 pub enum Ask {
     Change(Change),
     Check(Question),
-    Import { file: String, name: Option<String> },
+    Import {
+        file: String,
+        name: Option<String>,
+    },
+    Share {
+        path: String,
+        with: Recipient,
+        seconds: u64,
+    },
+    ShareExtend {
+        number: u64,
+        opening: u64,
+        seconds: u64,
+    },
 }
 
 pub enum Problem {
@@ -252,6 +275,14 @@ impl Form {
                 *at = (*at + step) % options.len();
                 true
             }
+        }
+    }
+
+    /// Remplace tout le texte de ce champ.
+    pub fn rewrite(&mut self, index: usize, text: &str) {
+        if let Some(Input::Text(line)) = self.fields.get_mut(index).map(|field| &mut field.input) {
+            text.clone_into(&mut line.text);
+            line.cursor = text.len();
         }
     }
 
@@ -402,6 +433,22 @@ impl Form {
                     name: (!name.is_empty()).then_some(name),
                 });
             }
+            Kind::Share { with } => {
+                return Ok(Ask::Share {
+                    path: self.written(0).trim().to_owned(),
+                    with: with[self.chosen(1)].clone(),
+                    seconds: args::duration(self.written(2).trim().to_owned())?,
+                });
+            }
+            Kind::ShareExtend {
+                number, opening, ..
+            } => {
+                return Ok(Ask::ShareExtend {
+                    number: *number,
+                    opening: *opening,
+                    seconds: args::duration(self.written(0).trim().to_owned())?,
+                });
+            }
             Kind::Check => {
                 return Ok(Ask::Check(Question {
                     member: self.written(0),
@@ -447,7 +494,9 @@ pub fn plain_fields(kind: &Kind, texts: &Texts) -> Vec<Field> {
             Field::text(texts.file, texts.file_hint, ""),
             Field::text(texts.link_name, texts.link_name_hint, "").optional(),
         ],
+        Kind::ShareExtend { .. } => vec![Field::text(texts.time, texts.time_hint, "30min")],
         Kind::GroupLink { .. }
+        | Kind::Share { .. }
         | Kind::DeviceAttach { .. }
         | Kind::Permission { .. }
         | Kind::Check => Vec::new(),

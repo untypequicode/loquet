@@ -1,13 +1,13 @@
 //! Gérer les groupes, les membres, les services et les liens : les menus, les fenêtres à
 //! remplir et les confirmations.
 
-use std::{env, fs, path::PathBuf};
+use std::{fs, path::PathBuf};
 
 use loquet::{
     check::Check,
     protocol::{
-        CatalogEntry, Change, LinkKind, Origin, Permission, Protocol, Reach, Refusal,
-        RemovedMember, Request, Response, Scope, TunnelState,
+        CatalogEntry, Change, LinkKind, Origin, Permission, Protocol, Reach, Recipient, Refusal,
+        RemovedMember, Request, Response, Scope, Share, TunnelState,
     },
 };
 use ratatui::crossterm::event::KeyCode;
@@ -15,6 +15,10 @@ use ratatui::crossterm::event::KeyCode;
 use super::{App, Modal, Page, Purpose, Row};
 use crate::{
     check, describe_device_links, describe_ranges, import, join, names,
+    share::{
+        self,
+        path::{Dropped, at_home, choose, dropped},
+    },
     tui::{
         board::scope_name,
         form::{Ask, Edit, Field, Form, Kind, Preview, Problem, Wanted, plain_fields},
@@ -122,7 +126,7 @@ impl App {
                 let member = None;
                 items.push(Item::new(label, Action::Target { group, member }));
             }
-            Page::Services | Page::Links => {}
+            Page::Shares | Page::Services | Page::Links => {}
         }
         items.push(Item::new(texts.add_group, Action::Fill(Kind::GroupAdd)));
         items.push(Item::new(texts.add_service, Action::Fill(Kind::ServiceAdd)));
@@ -131,7 +135,7 @@ impl App {
         let at = match self.page() {
             Page::Services => 1,
             Page::Links => 2,
-            Page::Group { .. } => 0,
+            Page::Group { .. } | Page::Shares => 0,
         };
         self.modals.push(Modal::Menu(Menu {
             title: texts.add_title.to_owned(),
@@ -202,6 +206,12 @@ impl App {
                     at: 0,
                 }
             }
+            Some(Row::Share(number)) => {
+                let Some(menu) = self.share_menu(number) else {
+                    return;
+                };
+                menu
+            }
             Some(Row::Service(name)) => {
                 let Some(menu) = self.service_menu(&name) else {
                     return;
@@ -265,6 +275,7 @@ impl App {
                     ports: Vec::new(),
                 })
             }
+            (Some(Row::Share(number)), _) => Request::ShareStop { number },
             (Some(Row::Link(link)), _) => Request::LinkRemove { link, force: false },
             (Some(Row::Shared(_)), _) => {
                 self.info(self.texts().shared_no_access);
@@ -331,7 +342,44 @@ impl App {
         self.modals.push(Modal::Form(form));
     }
 
+    /// Un fichier glissé dans le terminal y arrive aussi comme un texte collé.
     pub fn paste(&mut self, text: &str) {
+        let exists = |path: &str| fs::exists(at_home(path)).unwrap_or(false);
+        let takes_path = match self.modals.last() {
+            None => true,
+            Some(Modal::Form(form)) => matches!(form.kind, Kind::Share { .. }) && form.at == 0,
+            Some(_) => false,
+        };
+        if takes_path {
+            match (dropped(text, exists), self.modals.pop()) {
+                (Dropped::Path(path), None) => return self.share(&path),
+                (Dropped::Path(path), Some(Modal::Form(mut form))) => {
+                    form.rewrite(0, &path);
+                    form.error = None;
+                    self.modals.push(Modal::Form(form));
+                    return;
+                }
+                (Dropped::Several(count), modal) => {
+                    let explanation = fill(self.texts().one_at_a_time, &[&count.to_string()]);
+                    if let Some(Modal::Form(mut form)) = modal {
+                        form.error = Some(explanation);
+                        self.modals.push(Modal::Form(form));
+                    } else {
+                        self.error(explanation);
+                    }
+                    return;
+                }
+                (Dropped::Other, None) => {
+                    if !text.trim().is_empty() {
+                        self.info(self.texts().not_a_path);
+                    }
+                    return;
+                }
+                // Un bout de chemin, à écrire là où est le curseur.
+                (Dropped::Other, modal) => self.modals.extend(modal),
+                (Dropped::Path(_), modal) => self.modals.extend(modal),
+            }
+        }
         // Un retour à la ligne collé ne doit pas valider, ni une séquence agir.
         let is_invisible = |c: char| if c.is_control() { ' ' } else { c };
         let text: String = text.trim().chars().map(is_invisible).collect();
@@ -403,6 +451,113 @@ impl App {
             target,
             except: Vec::new(),
         })))
+    }
+
+    // ---- Les partages
+
+    /// Demande avec qui, et pour combien de temps.
+    pub(super) fn share(&mut self, path: &str) {
+        self.notice = None;
+        let texts = self.texts();
+        let with = self.board.recipients();
+        if with.is_empty() {
+            self.info(texts.nobody_to_share_with);
+            return;
+        }
+        // Celui sur qui on est déjà est choisi d'avance.
+        let here = match self.page() {
+            Page::Group { is_own: true, .. } => Some(Recipient::OwnDevices),
+            Page::Group { name, .. } => Some(match self.chosen_member() {
+                Some(member) => Recipient::Member(member),
+                None => Recipient::Group(name),
+            }),
+            _ => None,
+        };
+        let at = with.iter().position(|with| Some(with) == here.as_ref());
+        let names = with.iter().map(|with| share::with(with, self.messages));
+        let fields = vec![
+            Field::text(texts.path, texts.path_hint, path),
+            Field::choice(texts.with, names.collect(), at.unwrap_or(0)),
+            Field::text(texts.time, texts.time_hint, "2h"),
+        ];
+        let mut form = Form::new(Kind::Share { with }, texts.share_title.to_owned(), fields);
+        form.notes.push(texts.share_note.to_owned());
+        form.at = usize::from(!path.is_empty());
+        self.modals.push(Modal::Form(form));
+    }
+
+    fn chosen_share(&mut self) -> Option<Share> {
+        let Some(Row::Share(number)) = self.chosen() else {
+            let texts = self.texts();
+            self.info(match self.board.shares.is_empty() {
+                true => texts.no_shares_yet,
+                false => texts.choose_first,
+            });
+            return None;
+        };
+        let mut shares = self.board.shares.iter();
+        shares.find(|share| share.number == number).cloned()
+    }
+
+    pub(super) fn extend_share(&mut self) {
+        if let Some(share) = self.chosen_share() {
+            self.act(Action::Fill(extension(&share)));
+        }
+    }
+
+    pub(super) fn stop_share(&mut self) {
+        if let Some(share) = self.chosen_share() {
+            let request = Request::ShareStop {
+                number: share.number,
+            };
+            self.start(request, self.stopping(&share));
+        }
+    }
+
+    fn stopping(&self, share: &Share) -> Purpose {
+        Purpose::Share {
+            form: None,
+            done: fill(self.texts().share_stopped, &[share::name(share)]),
+        }
+    }
+
+    /// Les adresses à donner, puis quoi en faire.
+    fn share_menu(&self, number: u64) -> Option<Menu> {
+        let texts = self.texts();
+        let mut shares = self.board.shares.iter();
+        let share = shares.find(|share| share.number == number)?;
+        let mut notes = vec![share.path.clone()];
+        notes.extend(share::addresses(share, self.messages));
+        Some(Menu {
+            title: format!(
+                "{} · {}",
+                share::name(share),
+                share::with(&share.with, self.messages)
+            ),
+            notes,
+            items: vec![
+                Item::new(texts.extend_share, Action::Fill(extension(share))),
+                Item::new(
+                    texts.stop_share,
+                    Action::Confirm(Request::ShareStop { number }),
+                ),
+            ],
+            at: 0,
+        })
+    }
+
+    /// Les adresses restent à l'écran : il faut encore les envoyer.
+    pub(super) fn show_share(&mut self, share: &Share) {
+        self.notice = None;
+        self.created = Some((Page::Shares, Some(Row::Share(share.number))));
+        let mut lines = vec![share::shared(share, self.messages)];
+        lines.extend(share::addresses(share, self.messages));
+        lines.push(String::new());
+        lines.push(fill(self.texts().share_details, &[&share.path]));
+        self.show(Modal::Message {
+            title: self.texts().shared_title.to_owned(),
+            lines,
+        });
     }
 
     // ---- Les menus
@@ -713,6 +868,8 @@ impl App {
             Kind::PortsAdd { service } => fill(texts.ports_title, &[service]),
             Kind::Import => texts.import_link.to_owned(),
             Kind::Check => texts.test_title.to_owned(),
+            Kind::Share { .. } => texts.share_title.to_owned(),
+            Kind::ShareExtend { name, .. } => fill(texts.extend_title, &[name]),
         };
         let mut fields = plain_fields(&kind, texts);
         let mut notes = Vec::new();
@@ -863,6 +1020,44 @@ impl App {
                 self.start(Request::Check(question), Purpose::Check);
                 return;
             }
+            Ok(Ask::Share {
+                path,
+                with,
+                seconds,
+            }) => match choose(&path, self.messages) {
+                Ok(chosen) => {
+                    self.info(self.texts().share_starting);
+                    let request = Request::Share {
+                        with,
+                        path: chosen.path,
+                        is_folder: false,
+                        port: 0,
+                        seconds,
+                    };
+                    let purpose = Purpose::Share {
+                        form: Some(Box::new(form)),
+                        done: String::new(),
+                    };
+                    self.start(request, purpose);
+                    return;
+                }
+                Err(explanation) => form.error = Some(explanation),
+            },
+            Ok(Ask::ShareExtend {
+                number,
+                opening,
+                seconds,
+            }) => {
+                let request = Request::ShareExtend {
+                    number,
+                    seconds,
+                    opening: Some(opening),
+                };
+                let done = self.texts().share_extended.to_owned();
+                let form = Some(Box::new(form));
+                self.start(request, Purpose::Share { form, done });
+                return;
+            }
             Ok(Ask::Import { file, name }) => {
                 let file = at_home(&file);
                 // Ouvrir un tube gèlerait l'interface jusqu'à ce que quelqu'un y écrive.
@@ -990,6 +1185,14 @@ impl App {
                 };
                 (question, self.change_purpose(change, None))
             }
+            Request::ShareStop { number } => {
+                let mut shares = self.board.shares.iter();
+                let Some(share) = shares.find(|share| share.number == *number) else {
+                    return;
+                };
+                let question = fill(texts.ask_stop_share, &[share::name(share)]);
+                (question, self.stopping(share))
+            }
             Request::LinkRemove { link, .. } => {
                 let done = fill(texts.link_removed, &[link]);
                 let purpose = Purpose::Manage {
@@ -1098,10 +1301,14 @@ impl App {
     /// Rouvre la fenêtre remplie, pour corriger sans tout retaper. Faux s'il n'y en a pas,
     /// ou si une autre la cache.
     pub(super) fn give_back(&mut self, purpose: Purpose, explanation: &str) -> bool {
-        let Purpose::Manage {
+        let (Purpose::Manage {
             form: Some(mut form),
             ..
-        } = purpose
+        }
+        | Purpose::Share {
+            form: Some(mut form),
+            ..
+        }) = purpose
         else {
             return false;
         };
@@ -1230,11 +1437,10 @@ impl App {
     }
 }
 
-/// Le `~` que le shell remplace en ligne de commande.
-fn at_home(file: &str) -> String {
-    let file = file.trim();
-    match (file.strip_prefix("~/"), env::var("HOME")) {
-        (Some(rest), Ok(home)) => format!("{home}/{rest}"),
-        _ => file.to_owned(),
+fn extension(share: &Share) -> Kind {
+    Kind::ShareExtend {
+        number: share.number,
+        opening: share.opening,
+        name: share::name(share).to_owned(),
     }
 }

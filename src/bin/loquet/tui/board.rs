@@ -3,7 +3,7 @@
 
 use loquet::protocol::{
     Access, CatalogEntry, Device, Direction, FullTunnel, Group, LinkInfo, Member, Name, Opening,
-    Origin, Ports, Reach, Scope, SharedDevice, Status, Target,
+    Origin, Ports, Reach, Recipient, Scope, Share, SharedDevice, Status, Target,
 };
 
 use super::text::{Texts, fill};
@@ -27,6 +27,7 @@ pub struct Board {
     pub links: Vec<LinkInfo>,
     /// Ceux d'autres comptes Tailscale, qui ne sont à aucun membre.
     pub shared: Vec<SharedDevice>,
+    pub shares: Vec<Share>,
     /// Le tunnel complet en cours.
     pub tunnel: Option<FullTunnel>,
 }
@@ -93,6 +94,7 @@ impl Board {
                 .collect(),
             names: status.names,
             shared: status.shared_devices,
+            shares: status.shares,
             tunnel: status.full_tunnel,
             services,
             links,
@@ -115,9 +117,26 @@ impl Board {
         members_of(self.entries.iter().filter(|entry| !entry.is_own))
     }
 
-    /// Retire ce temps aux ouvertures. Vrai si l'une d'elles vient de se terminer.
+    /// Avec qui partager : les membres, les groupes, puis Mes PC.
+    pub fn recipients(&self) -> Vec<Recipient> {
+        let (own, groups): (Vec<_>, Vec<_>) = self.entries.iter().partition(|entry| entry.is_own);
+        let mut names: Vec<&String> = groups.iter().map(|entry| &entry.group.name).collect();
+        // Celui de NixOS et celui d'ici peuvent porter le même nom.
+        names.dedup();
+        let members = self.members().into_iter().map(Recipient::Member);
+        let groups = names.into_iter().cloned().map(Recipient::Group);
+        let own = own.iter().map(|_| Recipient::OwnDevices);
+        members.chain(groups).chain(own).collect()
+    }
+
+    /// Retire ce temps aux ouvertures et aux partages. Vrai si l'un d'eux vient de se terminer.
     pub fn elapse(&mut self, seconds: u64) -> bool {
         let mut ended = false;
+        self.shares.retain_mut(|share| {
+            share.seconds_left = share.seconds_left.saturating_sub(seconds);
+            ended |= share.seconds_left == 0;
+            share.seconds_left > 0
+        });
         for entry in &mut self.entries {
             entry.group.openings.retain_mut(|opening| {
                 let Some(left) = &mut opening.seconds_left else {
@@ -133,7 +152,7 @@ impl Board {
 
     pub fn is_counting(&self) -> bool {
         let mut openings = self.entries.iter().flat_map(|entry| &entry.group.openings);
-        openings.any(|opening| opening.seconds_left.is_some())
+        !self.shares.is_empty() || openings.any(|opening| opening.seconds_left.is_some())
     }
 
     /// Avant même le prochain état, plus rien n'est ouvert.
@@ -141,6 +160,9 @@ impl Board {
         self.lockdown = true;
         for entry in &mut self.entries {
             entry.group.openings.clear();
+        }
+        for share in &mut self.shares {
+            share.active = share.with == Recipient::OwnDevices;
         }
     }
 }

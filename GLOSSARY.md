@@ -86,9 +86,13 @@ _À éviter_ : session, activation
 **Prolongation** (`Extension`):
 Du temps ajouté à une **Ouverture** en cours, sans couper ses échanges. Elle ne rouvre jamais ce qui a été fermé ou a expiré.
 
+**Partage** (`Share`):
+Un fichier ou un dossier de ce PC, servi en lecture seule à un **Membre**, un **Groupe** ou **Mes PC**, pour une durée. Il a sa propre **Ouverture**, sur un port que personne d'autre ne joint. Il se prolonge et s'arrête comme elle.
+_À éviter_ : envoi, publication, lien
+
 **Accès sensible** (`Sensitive access`):
 Un accès qui permettrait de prendre le contrôle du PC ou de lire ses données, comme SSH, T3 Code ou une base de données. Il est reconnu à ses ports, sous n'importe quel nom et même au milieu d'une plage. Ce que ce PC joint chez les autres n'en est jamais un.
 
 **Coupure d'urgence** (`Lockdown`):
-L'arrêt immédiat de tous les accès, sauf ceux de **Mes PC**. Elle dure jusqu'à ce que le propriétaire la lève, même après un redémarrage. Seuls les **Groupes permanents** reviennent alors, sauf ceux qui avaient été fermés ; les **Ouvertures** sont perdues.
+L'arrêt immédiat de tous les accès, sauf ceux de **Mes PC**. Elle dure jusqu'à ce que le propriétaire la lève, même après un redémarrage. Seuls les **Groupes permanents** reviennent alors, sauf ceux qui avaient été fermés, et les **Partages** qui ne sont pas finis ; les **Ouvertures** sont perdues.
 _À éviter_ : panique, kill switch

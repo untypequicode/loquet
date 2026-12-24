@@ -208,7 +208,8 @@ in
         tmux("send-keys", "stty -g > /tmp/after; echo fini", "Enter")
         sees("\nfini")
         t.assertEqual(pc.succeed("cat /tmp/before"), pc.succeed("cat /tmp/after"))
-        pc.fail("pgrep -x loquet")
+        # Le serveur d'un partage lui survit.
+        pc.fail("pgrep -ax loquet | grep -v share-server")
 
     def quit():
         keys("q")

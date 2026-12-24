@@ -80,6 +80,9 @@
           relay-invitations = relayTest ./nix/tests/relay-invitations.nix;
           restricted-group = vmTest ./nix/tests/restricted-group.nix;
           services = vmTest ./nix/tests/services.nix;
+          share = vmTest ./nix/tests/share.nix;
+          share-tailscale = vmTest ./nix/tests/share-tailscale.nix;
+          share-tui = vmTest ./nix/tests/share-tui.nix;
           status = vmTest ./nix/tests/status.nix;
           tray = vmTest ./nix/tests/tray.nix;
           tui = vmTest ./nix/tests/tui.nix;

@@ -40,7 +40,7 @@ impl Icon {
         match status {
             Err(_) => Self::Unreachable,
             Ok(status) if status.lockdown => Self::Lockdown,
-            Ok(status) if menu::openings(status).next().is_some() => Self::Open,
+            Ok(status) if menu::count(status) > 0 => Self::Open,
             Ok(_) => Self::Closed,
         }
     }
