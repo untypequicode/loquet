@@ -64,6 +64,14 @@ in
         });
         dhcpcd.extraConfig = "noipv6";
       };
+      # Loquet avant `startAwayFrom` : il écoutait moins de messages du noyau.
+      specialisation.avant.configuration = {
+        systemd.sockets.loquet-network.socketConfig.ListenNetlink = lib.mkForce "route 1360";
+        services.loquet.links.wg-maison = {
+          startAwayFrom = lib.mkForce null;
+          autoStart = lib.mkForce false;
+        };
+      };
       services.loquet = {
         links.wg-maison = {
           addresses = [ "10.90.0.2" ];
@@ -105,10 +113,16 @@ in
     def exits_direct(address):
         pc.wait_until_succeeds(http(WEB) + f" | grep -x {address}", timeout=60)
 
-    start_all()
-    for machine in [box, cafe, maison, web, pc]:
+    for machine in [box, cafe, maison, web]:
+        machine.start()
+    for machine in [box, cafe, maison, web]:
         machine.wait_for_unit("multi-user.target")
+    # Le PC démarre à la maison : le café ne doit pas lui répondre le premier.
+    cafe.succeed("ip link set eth1 down")
+    pc.start()
+    pc.wait_for_unit("multi-user.target")
     pc.succeed("ip link set eth2 down")
+    cafe.succeed("ip link set eth1 up")
 
     with subtest("à la maison, le lien reste arrêté"):
         exits_direct(DIRECT)
@@ -223,5 +237,14 @@ in
         pc.wait_for_unit("multi-user.target")
         link_is(True, "away", timeout=60)
         exits_direct(CAFE)
+
+    with subtest("après une mise à jour, le réseau est reconnu et suivi sans redémarrer"):
+        base = pc.succeed("readlink -f /run/current-system").strip()
+        pc.succeed(f"{base}/specialisation/avant/bin/switch-to-configuration test >&2", f"systemctl stop {UNIT}")
+        pc.succeed(f"{base}/bin/switch-to-configuration test >&2")
+        link_is(True, "away")
+        box.succeed("ip link set eth1 up")
+        move("eth2", "eth1")
+        link_is(False, "home")
   '';
 }
