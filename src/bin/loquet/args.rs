@@ -109,6 +109,7 @@ pub enum Command {
     /// Lancés par systemd, comme [`Self::Notify`].
     ShareServer,
     ShareEnded,
+    MemberPage,
 }
 
 /// Avec qui partager, tel qu'on l'écrit.
@@ -236,6 +237,10 @@ pub fn parse() -> Result<Command, UsageError> {
         } else {
             Command::ShareEnded
         });
+    }
+    if command == share::MEMBER_PAGE {
+        words.end()?;
+        return Ok(Command::MemberPage);
     }
     if command == "notify" {
         words.end()?;

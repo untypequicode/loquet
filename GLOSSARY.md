@@ -90,6 +90,10 @@ Du temps ajouté à une **Ouverture** en cours, sans couper ses échanges. Elle 
 Un fichier ou un dossier de ce PC, servi en lecture seule à un **Membre**, un **Groupe**, **Mes PC** ou un seul d'entre eux, pour une durée. Il a sa propre **Ouverture**, sur un port que personne d'autre ne joint. Il se prolonge et s'arrête comme elle.
 _À éviter_ : envoi, publication, lien
 
+**Page des membres** (`Member page`):
+Une page que ce PC sert à un **Membre** à qui quelque chose est ouvert : ses **Autorisations** et ses **Partages** du moment, avec le temps qui reste. Rien sur les autres.
+_À éviter_ : portail, tableau de bord
+
 **Accès sensible** (`Sensitive access`):
 Un accès qui permettrait de prendre le contrôle du PC ou de lire ses données, comme SSH, T3 Code ou une base de données. Il est reconnu à ses ports, sous n'importe quel nom et même au milieu d'une plage. Ce que ce PC joint chez les autres n'en est jamais un.
 

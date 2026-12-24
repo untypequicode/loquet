@@ -92,6 +92,10 @@ Dans l'interface, appuie sur `p` ou glisse le fichier dans le terminal. Seuls ce
 
 Le partage continue quand tu fermes le terminal. Il finit à l'heure prévue, avec `share stop`, à la déconnexion ou au redémarrage, et les téléchargements en cours sont coupés. Un fichier seul que ton éditeur remplace est à partager à nouveau : partage son dossier pour continuer à le modifier.
 
+### Ce que voit un membre
+
+`services.loquet.memberPage.enable = true;` donne à chaque membre une page web, à `http://<adresse de ce PC>:7070` : les partages et les ports qui lui sont ouverts, avec le temps qui reste. Il ne voit que les siens. Quand plus rien ne lui est ouvert, la page ne répond plus.
+
 ### Des groupes déclarés dans NixOS
 
 Un groupe peut aussi vivre dans ta configuration. Il est alors actif dès le démarrage et en lecture seule dans l'interface, mais tu peux toujours le fermer.

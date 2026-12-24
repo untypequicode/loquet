@@ -29,5 +29,5 @@ Ajouter un téléphone demande le mot de passe, comme inviter. Si le groupe ouvr
 ## Limites
 
 - Le relais doit être au moins celui de la version 1.2.0. Un plus ancien ne répond pas, et rien n'est ajouté.
-- Le téléphone n'a pas les noms de Loquet : il joint ce PC par son adresse.
+- Le téléphone n'a pas les noms de Loquet : il joint ce PC par son adresse. La page des membres (ADR 14) lui évite de la taper.
 - Pour joindre deux PC, il lui faut deux configs. Android n'en active qu'une à la fois, et aucun autre VPN en même temps.

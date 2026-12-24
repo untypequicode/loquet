@@ -1138,6 +1138,11 @@ or add \"--force\" on the command line if it no longer exists.",
     tui: text::ENGLISH,
 };
 
+/// `fr`, sinon l'anglais.
+pub fn in_language(language: &str) -> &'static Messages {
+    if language == "fr" { &FRENCH } else { &ENGLISH }
+}
+
 impl Messages {
     /// Ce qui ne va pas dans la ligne de commande. Rien si elle est seulement vide.
     pub fn usage_error(&self, error: &UsageError) -> Option<String> {

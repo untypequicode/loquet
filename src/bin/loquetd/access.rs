@@ -37,6 +37,17 @@ pub struct Grant {
     pub until: Option<Duration>,
 }
 
+impl Grant {
+    /// Vrai si ces appareils joignent quelque chose ici, donc aussi la page des membres. Pas
+    /// Mes PC, à qui tout est ouvert.
+    pub fn shows_page(&self) -> bool {
+        match &self.incoming {
+            Access::All => false,
+            Access::Only(ports) => self.ping || !is_empty(ports),
+        }
+    }
+}
+
 /// Tout ce que donne cette partie du groupe quand elle est ouverte. La même chose par
 /// chaque lien : seules les adresses changent.
 pub fn grants(group: &Group, scope: &Scope, until: Option<Duration>) -> Vec<Grant> {
