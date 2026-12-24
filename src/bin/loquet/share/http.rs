@@ -112,9 +112,10 @@ fn is_token(byte: u8) -> bool {
 }
 
 /// Vrai si la demande vise bien ce PC. Une page piégée peut faire mener son propre nom de
-/// domaine à cette adresse, et lire alors les réponses comme les siennes. Elle ne peut le
-/// faire ni avec une adresse, ni avec un nom sans point, ni avec ceux de Tailscale.
-pub fn is_for_this_pc(host: &str, own: IpAddr) -> bool {
+/// domaine à cette adresse, et lire alors les réponses comme les siennes. Elle ne peut pas le
+/// faire avec une adresse. Un nom sans point est accepté, car l'ami choisit celui qu'il donne à
+/// ce PC. Avec un point, seul `tailscale_name`, celui que Tailscale donne à ce PC, l'est.
+pub fn is_for_this_pc(host: &str, own: IpAddr, tailscale_name: Option<&str>) -> bool {
     let name = match host.rsplit_once(':') {
         Some((name, port)) if port.bytes().all(|byte| byte.is_ascii_digit()) => name,
         _ => host,
@@ -129,7 +130,7 @@ pub fn is_for_this_pc(host: &str, own: IpAddr) -> bool {
     let is_written_well = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
     !name.is_empty()
         && name.chars().all(is_written_well)
-        && (!name.contains('.') || name.ends_with(".ts.net"))
+        && (!name.contains('.') || Some(name.as_str()) == tailscale_name)
 }
 
 /// Les morceaux d'un chemin, décodés.
@@ -290,12 +291,13 @@ mod tests {
     #[test]
     fn a_domain_led_here_is_refused() {
         let own = "10.90.0.2".parse().unwrap();
+        let is_for_this_pc = |host, own| is_for_this_pc(host, own, Some("pc.tail1.ts.net"));
         for host in [
             "10.90.0.2:8000",
             "10.90.0.2",
             "mon-pc:8000",
             "pc.",
-            "pc.tail1.ts.net",
+            "PC.tail1.ts.net:8000",
         ] {
             assert!(is_for_this_pc(host, own), "{host}");
         }
@@ -305,6 +307,8 @@ mod tests {
             "10.90.0.3:8000",
             "[::1]:8000",
             "ts.net.evil.example",
+            "evil.tail1.ts.net",
+            "pc.tail2.ts.net",
             "",
             ":8000",
             "a b",

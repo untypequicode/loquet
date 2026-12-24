@@ -99,7 +99,7 @@ in
         write("h")
         capture("partage")
         keys("Enter")
-        sees("est partagé avec bob", f"http://{PC}:8000/", "Le partage continue", timeout=60)
+        sees("est partagé avec bob", "sans ses images ni ses styles", f"http://{PC}:8000/", "Le partage continue", timeout=60)
         capture("partagé")
         t.assertEqual(bob.succeed(fetch(URL)), "<h1>Maquette</h1>\n")
         [share] = shares()

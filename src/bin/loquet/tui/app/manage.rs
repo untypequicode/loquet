@@ -552,6 +552,7 @@ impl App {
         self.created = Some((Page::Shares, Some(Row::Share(share.number))));
         let mut lines = vec![share::shared(share, self.messages)];
         lines.extend(share::addresses(share, self.messages));
+        lines.extend(share::warning(share, self.messages).map(str::to_owned));
         lines.push(String::new());
         lines.push(fill(self.texts().share_details, &[&share.path]));
         self.show(Modal::Message {
@@ -1032,6 +1033,7 @@ impl App {
                         path: chosen.path,
                         is_folder: false,
                         port: 0,
+                        addresses: Vec::new(),
                         seconds,
                     };
                     let purpose = Purpose::Share {

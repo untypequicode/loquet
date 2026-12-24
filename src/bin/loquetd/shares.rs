@@ -5,13 +5,13 @@
 //! écoute, ouvre son port aux seuls destinataires, et ferme ce port à tous les autres, même
 //! si une autorisation le leur donnerait. Il reste fermé tant que le serveur n'a pas fini.
 
-use std::{collections::BTreeSet, fs, net::IpAddr, path::Path, time::Duration};
+use std::{fs, net::IpAddr, path::Path, time::Duration};
 
 use loquet::{
     check::Question,
     protocol::{
-        Access, Connection, Direction, Group, MAX_SECONDS, Member, PortRange, Ports, Protocol,
-        Reach, Recipient, Refusal, Response, Scope, Share, Target,
+        Access, Connection, Direction, Group, MAX_SECONDS, PortRange, Ports, Protocol, Reach,
+        Reader, Recipient, Refusal, Response, Scope, Share, Target,
     },
     url,
 };
@@ -25,7 +25,7 @@ use crate::{
     listening::Listening,
     network::Network,
     openings::now,
-    own_devices::{self, OwnDevices},
+    own_devices::OwnDevices,
     ports::{common, is_empty, single},
 };
 
@@ -54,7 +54,7 @@ struct Kept {
     /// L'échéance, sur l'horloge de [`now`].
     until: Duration,
     given: Duration,
-    /// Celles de ce PC où il a commencé à écouter.
+    /// Celles de ce PC où `loquetd` a vérifié qu'il écoute : le port n'est ouvert que là.
     addresses: Vec<IpAddr>,
     server: Server,
     /// Terminé, mais son serveur tourne encore : le port reste fermé à tous.
@@ -75,6 +75,7 @@ pub struct Asked {
     pub path: String,
     pub is_folder: bool,
     pub port: u16,
+    pub addresses: Vec<IpAddr>,
     pub seconds: u64,
 }
 
@@ -98,16 +99,16 @@ fn started(pid: i32) -> Option<String> {
     after.split_whitespace().nth(19).map(str::to_owned)
 }
 
-/// Par où un partage est joint : les adresses de ce PC, et celles des destinataires.
+/// Par où un partage est joint : les adresses de ce PC, et celles de chaque destinataire.
 #[derive(Default)]
 struct Reached {
     own: Vec<IpAddr>,
-    devices: Vec<IpAddr>,
+    readers: Vec<Reader>,
 }
 
 impl Reached {
     /// Une adresse de ce PC ne sert que si quelqu'un peut la joindre.
-    fn add(&mut self, own: &[IpAddr], devices: &[IpAddr]) {
+    fn add(&mut self, own: &[IpAddr], name: &str, devices: &[IpAddr]) {
         for address in own {
             let mut devices = devices.iter();
             if devices.any(|device| device.is_ipv6() == address.is_ipv6())
@@ -116,9 +117,21 @@ impl Reached {
                 self.own.push(*address);
             }
         }
+        if devices.is_empty() {
+            return;
+        }
+        let known = self.readers.iter().position(|reader| reader.name == name);
+        let known = known.unwrap_or_else(|| {
+            self.readers.push(Reader {
+                name: name.to_owned(),
+                addresses: Vec::new(),
+            });
+            self.readers.len() - 1
+        });
+        let addresses = &mut self.readers[known].addresses;
         for device in devices {
-            if !self.devices.contains(device) {
-                self.devices.push(*device);
+            if !addresses.contains(device) {
+                addresses.push(*device);
             }
         }
     }
@@ -127,24 +140,55 @@ impl Reached {
 /// `config` et `groups` : sans les adresses désactivées.
 fn reached(config: &Config, groups: &[Group], with: &Recipient) -> Reached {
     let mut reached = Reached::default();
-    let mut ways = member_grants(groups, with, 0, None);
-    if *with == Recipient::OwnDevices {
-        ways.extend(own_devices::grants(config));
-    }
-    for grant in ways {
-        if let Some((_, own)) = config.interface(&grant.via) {
-            reached.add(own, &grant.devices);
+    for group in groups.iter().filter(|group| concerns(group, with)) {
+        for member in &group.members {
+            if matches!(with, Recipient::Member(name) if *name != member.name) {
+                continue;
+            }
+            let only = Group {
+                members: vec![member.clone()],
+                ..group.clone()
+            };
+            for grant in port_grants(only, 0, None) {
+                if let Some((_, own)) = config.interface(&grant.via) {
+                    reached.add(own, &member.name, &grant.devices);
+                }
+            }
         }
     }
-    if *with == Recipient::OwnDevices && config.tailscale.is_some() {
-        let known = OwnDevices::load().unwrap_or_else(|error| {
-            eprintln!("own devices: {error}");
-            OwnDevices::default()
-        });
-        let devices = known.devices.iter().flat_map(|device| &device.addresses);
-        reached.add(&known.pc, &devices.copied().collect::<Vec<_>>());
+    if *with == Recipient::OwnDevices {
+        for device in &config.own_devices {
+            let via = Via::Wireguard(device.link.clone());
+            if let Some((_, own)) = config.interface(&via) {
+                reached.add(own, &device.name, &device.addresses);
+            }
+        }
+        let known = on_tailscale(config);
+        for device in &known.devices {
+            reached.add(&known.pc, &device.name, &device.addresses);
+        }
     }
     reached
+}
+
+/// Ce que Tailscale dit de Mes PC, s'il est là.
+fn on_tailscale(config: &Config) -> OwnDevices {
+    if config.tailscale.is_none() {
+        return OwnDevices::default();
+    }
+    OwnDevices::load().unwrap_or_else(|error| {
+        eprintln!("own devices: {error}");
+        OwnDevices::default()
+    })
+}
+
+/// Vrai si ce groupe contient des destinataires.
+fn concerns(group: &Group, with: &Recipient) -> bool {
+    match with {
+        Recipient::OwnDevices => false,
+        Recipient::Member(name) => group.members.iter().any(|member| member.name == *name),
+        Recipient::Group(name) => group.name == *name,
+    }
 }
 
 /// Ce port, et rien d'autre, pour les membres concernés. Rien pour Mes PC, qui joignent déjà
@@ -155,48 +199,51 @@ fn member_grants(
     port: u16,
     until: Option<Duration>,
 ) -> Vec<Grant> {
+    let concerned = groups.iter().filter(|group| concerns(group, with));
+    concerned
+        .flat_map(|group| {
+            let mut only = group.clone();
+            if let Recipient::Member(name) = with {
+                only.members.retain(|member| member.name == *name);
+            }
+            port_grants(only, port, until)
+        })
+        .collect()
+}
+
+/// Ce port, pour tous les membres de ce groupe, quelles que soient ses autorisations.
+fn port_grants(mut group: Group, port: u16, until: Option<Duration>) -> Vec<Grant> {
     let range = PortRange {
         from: port,
         to: port,
     };
+    group.incoming = Access::Only(single(Protocol::Tcp, &range));
+    group.outgoing = Access::Only(Ports::default());
+    for member in &mut group.members {
+        (member.incoming, member.outgoing) = Default::default();
+    }
     let scope = Scope {
         member: None,
         permission: Some(Reach {
             direction: Direction::Incoming,
-            target: Target::Ports(Protocol::Tcp, range.clone()),
+            target: Target::Ports(Protocol::Tcp, range),
         }),
     };
-    let concerned = groups.iter().filter_map(|group| {
-        let mut only = group.clone();
-        match with {
-            Recipient::OwnDevices => return None,
-            Recipient::Member(name) => only.members.retain(|member| member.name == *name),
-            Recipient::Group(name) if *name == group.name => {}
-            Recipient::Group(_) => return None,
-        }
-        // Les autres autorisations ne comptent pas ici.
-        only.incoming = Access::Only(single(Protocol::Tcp, &range));
-        only.outgoing = Access::Only(Ports::default());
-        for member in &mut only.members {
-            (member.incoming, member.outgoing) = Default::default();
-        }
-        Some(only)
-    });
-    concerned
-        .flat_map(|group| grants(&group, &scope, until))
-        .collect()
+    grants(&group, &scope, until)
 }
 
 fn exists(groups: &[Group], with: &Recipient) -> bool {
-    let has = |group: &Group, name: &str| {
-        let mut members = group.members.iter();
-        members.any(|member: &Member| member.name == name)
-    };
-    match with {
-        Recipient::OwnDevices => true,
-        Recipient::Member(name) => groups.iter().any(|group| has(group, name)),
-        Recipient::Group(name) => groups.iter().any(|group| group.name == *name),
+    *with == Recipient::OwnDevices || groups.iter().any(|group| concerns(group, with))
+}
+
+/// La même configuration, comme si ce PC n'avait que ces adresses.
+fn only_at(config: &Config, addresses: &[IpAddr]) -> Config {
+    let mut only = config.clone();
+    let links = only.links.values_mut().map(|link| &mut link.addresses);
+    for own in links.chain([&mut only.tailscale_addresses]) {
+        own.retain(|address| addresses.contains(address));
     }
+    only
 }
 
 impl Shares {
@@ -236,22 +283,25 @@ impl Shares {
     /// `config` et `groups` : sans les adresses désactivées.
     pub fn rules(&self, config: &Config, groups: &[Group]) -> String {
         let [mut incoming, mut outgoing, mut elsewhere] = [const { String::new() }; 3];
-        let grants = self.grants(groups);
-        for (suffix, rules) in filter::CHAINS {
-            match suffix {
-                "in" => incoming = rules(config, &grants),
-                "out" => outgoing = rules(config, &grants),
-                // Un partage n'est jamais dans un conteneur.
-                _ => {}
-            }
-        }
         for share in &self.list {
-            let mut own: BTreeSet<IpAddr> = share.addresses.iter().copied().collect();
-            own.extend(reached(config, groups, &share.with).own);
-            let own: Vec<IpAddr> = own.into_iter().collect();
+            if !share.ended {
+                let until = Some(share.until);
+                let grants = member_grants(groups, &share.with, share.port, until);
+                // Une adresse arrivée depuis reste fermée : un autre programme peut y écouter.
+                let config = only_at(config, &share.addresses);
+                for (suffix, rules) in filter::CHAINS {
+                    match suffix {
+                        "in" => incoming += &rules(&config, &grants),
+                        "out" => outgoing += &rules(&config, &grants),
+                        // Un partage n'est jamais dans un conteneur.
+                        _ => {}
+                    }
+                }
+            }
+            let own = &share.addresses;
             let port = share.port;
             for family in ["ip", "ip6"] {
-                let Some(own) = filter::addresses(&own, family) else {
+                let Some(own) = filter::addresses(own, family) else {
                     continue;
                 };
                 incoming += &format!("{family} daddr {own} tcp dport {port} drop\n");
@@ -281,14 +331,18 @@ impl Shares {
                     .until
                     .checked_sub(now)
                     .filter(|left| !left.is_zero())?;
-                let mut reached = reached(config, groups, &share.with);
+                let reached = reached(config, groups, &share.with);
+                let (mut served, to_serve): (Vec<IpAddr>, Vec<IpAddr>) = reached
+                    .own
+                    .iter()
+                    .partition(|own| share.addresses.contains(own));
                 // Le lien n'a plus d'adresse en ce moment.
-                if reached.own.is_empty() {
-                    reached.own.clone_from(&share.addresses);
+                if served.is_empty() {
+                    served.clone_from(&share.addresses);
                 }
                 let name = Path::new(&share.path).file_name()?.to_str()?;
                 let file = (!share.is_folder).then_some(name);
-                let urls = reached.own.iter();
+                let urls = served.iter();
                 let urls = urls.map(|own| url::of(&url::host(own), share.port, file));
                 Some(Share {
                     number: share.number,
@@ -302,8 +356,10 @@ impl Shares {
                     active: !is_cut || share.with == Recipient::OwnDevices,
                     urls: urls.collect(),
                     by_name: host_name().map(|host| url::of(&host, share.port, file)),
-                    addresses: reached.own,
-                    recipients: reached.devices,
+                    addresses: served,
+                    to_serve,
+                    readers: reached.readers,
+                    tailscale_name: on_tailscale(config).pc_name,
                 })
             })
             .collect()
@@ -313,6 +369,12 @@ impl Shares {
         let mut shares = self.list.iter_mut().filter(|share| !share.ended);
         let share = shares.find(|share| share.number == number);
         share.ok_or(Refusal::UnknownShare(number))
+    }
+
+    /// Vrai si c'est bien le serveur de ce partage qui parle.
+    fn is_served_by(&self, number: u64, pid: i32) -> bool {
+        let mut shares = self.current().filter(|share| share.number == number);
+        shares.any(|share| share.server.pid == pid && share.server.is_alive())
     }
 
     fn stop(&mut self, number: u64) -> Result<(), Refusal> {
@@ -445,10 +507,11 @@ impl Service {
             return Response::Refused(Refusal::InvalidName(asked.path.clone()));
         }
         // Avant de bloquer les autres demandes : lire tout le pare-feu peut être long.
-        let addresses = match self.served(asked, caller.uid.as_raw()) {
-            Ok(addresses) => addresses,
-            Err(refusal) => return Response::Refused(refusal),
-        };
+        let account = caller.uid.as_raw();
+        let served = self.check_served(&asked.with, asked.port, &asked.addresses, account);
+        if let Err(refusal) = served {
+            return Response::Refused(refusal);
+        }
         let mut number = 0;
         let response = self.update(|state| {
             if state.locked && asked.with != Recipient::OwnDevices {
@@ -486,7 +549,7 @@ impl Service {
                 port: asked.port,
                 until: now() + given,
                 given,
-                addresses: addresses.clone(),
+                addresses: asked.addresses.clone(),
                 server: Server::new(caller.pid.as_raw_nonzero().get()),
                 ended: false,
             });
@@ -502,13 +565,51 @@ impl Service {
         }
     }
 
-    /// Les adresses de ce partage, si c'est bien ce compte qui y écoute, et lui seul. Sans
-    /// cela, un programme pourrait ouvrir le port d'un service qui n'est pas à lui.
-    fn served(&self, asked: &Asked, account: u32) -> Result<Vec<IpAddr>, Refusal> {
+    /// Ouvre le partage à des adresses arrivées depuis, une fois que son serveur y écoute.
+    pub fn share_serve(&self, client: &Connection, number: u64, addresses: &[IpAddr]) -> Response {
+        let Ok(caller) = socket_peercred(client.stream()) else {
+            return Response::Refused(Refusal::NotAuthorized);
+        };
+        let pid = caller.pid.as_raw_nonzero().get();
+        let known = {
+            let state = self.state();
+            let mut shares = state.openings.shares.clone();
+            let is_server = shares.is_served_by(number, pid);
+            let share = shares.get(number).ok();
+            share
+                .filter(|_| is_server)
+                .map(|share| (share.with.clone(), share.port))
+        };
+        let Some((with, port)) = known else {
+            return Response::Refused(Refusal::UnknownShare(number));
+        };
+        if let Err(refusal) = self.check_served(&with, port, addresses, caller.uid.as_raw()) {
+            return Response::Refused(refusal);
+        }
+        self.update(|state| {
+            let share = state.openings.shares.get(number)?;
+            for address in addresses {
+                if !share.addresses.contains(address) {
+                    share.addresses.push(*address);
+                }
+            }
+            Ok(Vec::new())
+        })
+    }
+
+    /// Vérifie que ces adresses mènent aux destinataires, et que ce compte y écoute, lui seul.
+    /// Sans cela, un programme pourrait ouvrir le port d'un service qui n'est pas à lui.
+    fn check_served(
+        &self,
+        with: &Recipient,
+        port: u16,
+        addresses: &[IpAddr],
+        account: u32,
+    ) -> Result<(), Refusal> {
         let question = Question {
             member: String::new(),
             protocol: Protocol::Tcp,
-            port: asked.port,
+            port,
         };
         let listening =
             Listening::read(&question).map_err(|error| Refusal::CheckFailed(error.to_string()))?;
@@ -516,26 +617,24 @@ impl Service {
             let store = self.state().store.clone();
             self.usable(&store)
         };
-        let addresses = reached(&config, &groups, &asked.with).own;
-        if addresses.is_empty() {
+        let own = reached(&config, &groups, with).own;
+        if addresses.is_empty() || !addresses.iter().all(|address| own.contains(address)) {
             return Err(Refusal::NobodyToShareWith);
         }
-        let grants = member_grants(&groups, &asked.with, asked.port, None);
-        let vias = grants.into_iter().map(|grant| grant.via);
-        let is_redirected = vias
-            .chain([Via::Tailscale])
-            .chain(
-                config
-                    .own_devices
-                    .iter()
-                    .map(|own| Via::Wireguard(own.link.clone())),
-            )
-            .filter_map(|via| config.interface(&via))
-            .any(|(link, own)| own.iter().any(|own| listening.redirects(link, own)));
-        if is_redirected || !listening.is_only_from(account, &addresses) {
-            return Err(Refusal::PortTaken(asked.port));
+        let links = config.links.iter();
+        let links = links.map(|(name, link)| (name.as_str(), &link.addresses));
+        let known = on_tailscale(&config);
+        let tailscale = config.tailscale.iter();
+        let tailscale = tailscale
+            .flat_map(|name| [&config.tailscale_addresses, &known.pc].map(|own| (&**name, own)));
+        let is_redirected = links.chain(tailscale).any(|(link, own)| {
+            let mut own = own.iter().filter(|own| addresses.contains(own));
+            own.any(|own| listening.redirects(link, own))
+        });
+        if is_redirected || !listening.is_only_from(account, addresses) {
+            return Err(Refusal::PortTaken(port));
         }
-        Ok(addresses)
+        Ok(())
     }
 
     pub fn share_extend(&self, number: u64, seconds: u64, expected: Option<u64>) -> Response {

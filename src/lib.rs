@@ -2,5 +2,6 @@
 
 pub mod check;
 pub mod protocol;
+pub mod text;
 pub mod url;
 pub mod wireguard;

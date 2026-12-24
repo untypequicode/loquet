@@ -27,11 +27,13 @@ Le serveur vérifie aussi l'adresse de chacun. Pour Mes PC, où tout est ouvert,
 
 Entre la mort du serveur et la fermeture de l'accès, un autre programme pourrait prendre le port, et recevoir les destinataires. systemd garde donc une copie du socket jusqu'à ce que l'accès soit fermé. Dans l'autre sens, quand un partage est arrêté, son port reste fermé à tous tant que le serveur n'a pas fini.
 
+Une adresse peut arriver pendant un partage, par exemple quand Tailscale revient. Un autre programme peut déjà y écouter. Elle reste donc fermée, et n'est pas affichée, tant que le serveur n'y écoute pas et que `loquetd` ne l'a pas vérifié, comme au début.
+
 ## Ne pas sortir du dossier
 
 Chaque fichier est ouvert à partir du dossier partagé, avec `openat2` : le noyau refuse d'en sortir, et de suivre un lien symbolique, même changé au dernier moment. Seuls les fichiers et les dossiers ordinaires sont servis. Ce qui est caché n'est ni servi, ni listé, à aucune profondeur.
 
-Loquet refuse aussi de partager la racine, un dossier personnel entier, un dossier caché ou un dossier du système. Un lien symbolique choisi exprès est suivi une seule fois, et le vrai chemin est montré.
+Loquet refuse aussi de partager la racine, un dossier personnel entier, un dossier caché ou un dossier du système. Un dossier personnel est reconnu à sa place sur le disque, quel que soit son chemin, et sa copie à ce qu'elle contient (`.ssh`, `.gnupg` ou `.config`). Un lien symbolique choisi exprès est suivi une seule fois, et le vrai chemin est montré.
 
 Le serveur reçoit le fichier ou le dossier déjà ouvert. Son service ne voit ni le dossier personnel, ni le bus de la session : seulement le programme lui-même, et le socket de `loquetd`.
 
@@ -40,7 +42,13 @@ Le serveur reçoit le fichier ou le dossier déjà ouvert. Son service ne voit n
 Un site malveillant, ouvert dans le navigateur d'un destinataire, peut lui faire demander une adresse du partage. Il ne doit pas pouvoir lire la réponse :
 
 - aucun en-tête n'autorise un autre site à lire ou à montrer ce contenu ;
-- un nom de domaine que Loquet ne connaît pas est refusé. Sans cela, un site pourrait faire mener son propre nom à ce PC. Restent les adresses, les noms sans point et ceux de Tailscale.
+- un nom de domaine est refusé. Sans cela, un site pourrait faire mener le sien à ce PC. Restent l'adresse, le nom que Tailscale donne à ce PC, et les noms sans point : l'ami peut donner à ce PC celui qu'il veut.
+
+## Un destinataire hostile
+
+Il ne doit pas pouvoir priver les autres du partage. Chaque membre a 24 connexions au plus, combien d'adresses qu'il ait, et les 32 dernières places sont pour ceux qui en ont moins de 4. Une connexion dont plus rien n'avance pendant une minute est coupée, mais pas un téléchargement lent.
+
+La mémoire est limitée. Les fichiers n'y passent pas, et la liste d'un dossier y tient au plus 1 Mo par connexion : au-delà, ou de 10 000 éléments, seuls les premiers sont montrés.
 
 ## Options écartées
 
@@ -57,5 +65,7 @@ Un site malveillant, ouvert dans le navigateur d'un destinataire, peut lui faire
 - **Le nom de ce PC** chez l'ami est choisi par l'ami : l'adresse donnée avec le nom de ce PC ne marche que s'il a gardé le même. L'autre marche toujours.
 - **Mes PC** : à la fin d'un partage, seul l'arrêt du serveur coupe un téléchargement, car leurs règles ne changent jamais.
 - **systemd du compte tué brutalement** : personne ne prévient `loquetd`. L'accès se ferme à la prochaine demande qu'il reçoit, ou à l'échéance.
+- **Wi-Fi hostile** : il peut répondre à un nom sans point, comme `intranet`, et le faire mener à ce PC. Une page piégée qu'il sert lirait alors le partage dans le navigateur d'un destinataire, tant que celui-ci est relié à ce PC. Refuser ces noms empêcherait d'utiliser ceux de Loquet.
+- **Un dossier qui contient `.config`**, comme celui de certains projets, est pris pour un dossier personnel.
 - **Noms** qui ne sont pas en UTF-8 : ils ne sont ni servis, ni listés.
 - **Ce qui est déjà téléchargé** le reste.

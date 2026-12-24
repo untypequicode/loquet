@@ -5,10 +5,11 @@ use std::fmt::Write as _;
 
 use loquet::url;
 
-use super::{
-    files::{Entry, MAX_LISTED},
-    text::Texts,
-};
+use super::{files::List, text::Texts};
+
+/// La taille d'une liste, à peu près. Chaque connexion peut en garder une en mémoire tant
+/// qu'elle ne la lit pas, et il y en a une centaine.
+const MAX_ROWS: usize = 1024 * 1024;
 
 /// Rien d'autre que ce style ne peut s'appliquer.
 pub const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; \
@@ -24,57 +25,62 @@ ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}\
 li{border-bottom:1px solid var(--line)}\
 a{color:var(--link)}\
 li a{display:flex;gap:1rem;justify-content:space-between;padding:.65rem .25rem;text-decoration:none}\
-li a:hover .name,li a:focus .name{text-decoration:underline}\
+li a:hover span,li a:focus span{text-decoration:underline}\
 a:focus-visible{outline:2px solid var(--link);outline-offset:-2px}\
-.name{overflow-wrap:anywhere;min-width:0}\
-.size,footer{color:var(--soft);font-size:.875rem}\
-.size{white-space:nowrap;font-variant-numeric:tabular-nums}\
+li span{overflow-wrap:anywhere;min-width:0}\
+small,footer{color:var(--soft);font-size:.875rem}\
+small{white-space:nowrap;font-variant-numeric:tabular-nums}\
 footer{margin-top:1.5rem}";
 
 /// `parts` : le chemin du dossier dans le partage.
-pub fn listing(
-    share: &str,
-    parts: &[String],
-    entries: &[Entry],
-    has_more: bool,
-    texts: &Texts,
-) -> String {
+pub fn listing(share: &str, parts: &[String], list: &List, texts: &Texts) -> String {
     let mut path = share.to_owned();
     for part in parts {
         path += " / ";
         path += part;
     }
-    let mut body = format!("<h1>{}</h1>\n<ul>\n", escape(&path));
-    if !parts.is_empty() {
-        _ = writeln!(
-            body,
-            "<li><a href=\"../\"><span class=\"name\">↑ {}</span></a></li>",
-            texts.parent
-        );
-    }
-    for entry in entries {
+    let mut rows = String::new();
+    let mut shown = 0;
+    for entry in &list.entries {
         let (slash, size) = match entry.is_folder {
             true => ("/", texts.folder.to_owned()),
             false => ("", size(entry.size, texts)),
         };
         // « ./ » : un nom comme « a:b » n'est pas le début d'une autre adresse.
-        _ = writeln!(
-            body,
-            "<li><a href=\"./{}{slash}\"><span class=\"name\">{}{slash}</span> \
-             <span class=\"size\">{size}</span></a></li>",
+        let row = format!(
+            "<li><a href=\"./{}{slash}\"><span>{}{slash}</span><small>{size}</small></a>\n",
             url::encode(entry.name.as_bytes()),
             escape(&entry.name),
         );
+        if rows.len() + row.len() > MAX_ROWS {
+            break;
+        }
+        rows += &row;
+        shown += 1;
     }
-    body += "</ul>\n";
-    if entries.is_empty() {
-        _ = writeln!(body, "<p>{}</p>", texts.empty);
-    }
-    if has_more {
-        let more = texts.more.replace("{}", &MAX_LISTED.to_string());
+    let mut body = format!("<h1>{}</h1>\n", escape(&path));
+    if shown < list.total {
+        let more = texts.more.replacen("{}", &shown.to_string(), 1);
+        let more = more.replacen("{}", &list.total.to_string(), 1);
         _ = writeln!(body, "<p>{more}</p>");
     }
-    document(&path, &body, texts)
+    body += "<ul>\n";
+    if !parts.is_empty() {
+        _ = writeln!(
+            body,
+            "<li><a href=\"../\"><span>↑ {}</span></a>",
+            texts.parent
+        );
+    }
+    body += &rows;
+    drop(rows);
+    body += "</ul>\n";
+    if list.total == 0 {
+        _ = writeln!(body, "<p>{}</p>", texts.empty);
+    }
+    let mut page = document(&path, &body, texts);
+    page.shrink_to_fit();
+    page
 }
 
 pub fn error((title, explanation): (&str, &str), texts: &Texts) -> String {
@@ -140,24 +146,53 @@ fn escape(text: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        super::text::{ENGLISH, FRENCH},
+        super::{
+            files::Entry,
+            text::{ENGLISH, FRENCH},
+        },
         *,
     };
 
     #[test]
     fn a_name_is_only_text() {
-        let entries = [Entry {
+        let entries = vec![Entry {
             name: "\"><script>alert('1')</script>.html".to_owned(),
             is_folder: false,
             size: 5,
         }];
-        let page = listing("<b>", &["a&b".to_owned()], &entries, false, &FRENCH);
+        let list = List {
+            total: entries.len(),
+            entries,
+        };
+        let page = listing("<b>", &["a&b".to_owned()], &list, &FRENCH);
         assert!(!page.contains("<script") && !page.contains("<b>"));
         assert!(
             page.contains("href=\"./%22%3E%3Cscript%3Ealert%28%271%27%29%3C%2Fscript%3E.html\"")
         );
         assert!(page.contains("&lt;b&gt; / a&amp;b") && page.contains("href=\"../\""));
         assert!(page.contains("lang=\"fr\"") && page.contains("5\u{a0}o"));
+    }
+
+    #[test]
+    fn a_page_stays_small_whatever_the_names() {
+        let entries: Vec<Entry> = (0..10_000)
+            .map(|number| Entry {
+                name: format!("{number:05}{}", "\"".repeat(250)),
+                is_folder: false,
+                size: 1,
+            })
+            .collect();
+        let list = List {
+            entries,
+            total: 12_000,
+        };
+        let page = listing("x", &[], &list, &FRENCH);
+        assert!(page.len() < MAX_ROWS + 10_000, "{}", page.len());
+        let shown = page.matches("<li>").count();
+        assert!(shown > 100 && page.contains(&format!("{shown} premiers")));
+        // Avant la liste : personne ne lit jusqu'en bas.
+        assert!(page.find("premiers") < page.find("<ul>"));
+        assert!(page.contains("12000"));
     }
 
     #[test]

@@ -136,7 +136,14 @@ pub enum Request {
         path: String,
         is_folder: bool,
         port: u16,
+        /// Celles de ce PC où il écoute.
+        addresses: Vec<IpAddr>,
         seconds: u64,
+    },
+    /// Le serveur du partage écoute aussi à ces adresses, parmi [`Share::to_serve`].
+    ShareServe {
+        number: u64,
+        addresses: Vec<IpAddr>,
     },
     ShareExtend {
         number: u64,
@@ -243,8 +250,21 @@ pub struct Share {
     pub by_name: Option<String>,
     /// Celles de ce PC où le partage est servi.
     pub addresses: Vec<IpAddr>,
-    /// Celles des appareils qui peuvent le joindre.
-    pub recipients: Vec<IpAddr>,
+    /// Celles qui viennent d'apparaître, encore fermées : son serveur n'y écoute pas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to_serve: Vec<IpAddr>,
+    /// Ceux qui peuvent le joindre.
+    pub readers: Vec<Reader>,
+    /// Le nom que Tailscale donne à ce PC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_name: Option<String>,
+}
+
+/// Un membre, ou un appareil de Mes PC, qui peut joindre un partage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reader {
+    pub name: String,
+    pub addresses: Vec<IpAddr>,
 }
 
 /// Une demande à porter à un relais, dans la session de ce lien.

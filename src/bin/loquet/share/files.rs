@@ -2,6 +2,7 @@
 //! et le noyau refuse lui-même d'en sortir ou de suivre un lien symbolique.
 
 use std::{
+    collections::BinaryHeap,
     fs::File,
     io,
     os::{
@@ -12,10 +13,12 @@ use std::{
 
 use rustix::fs::{AtFlags, CWD, Dir, FileType, Mode, OFlags, ResolveFlags, openat2, statat};
 
+use loquet::text::without_accent;
+
 use super::http;
 
-/// Au-delà, la liste d'un dossier est coupée : elle est écrite en mémoire.
-pub const MAX_LISTED: usize = 10_000;
+/// Au-delà, seuls les premiers éléments d'un dossier sont listés.
+const MAX_LISTED: usize = 10_000;
 
 /// De quoi reconnaître un texte.
 const SAMPLE: usize = 64 * 1024;
@@ -58,11 +61,22 @@ pub struct Shown {
     pub modified: i64,
 }
 
+/// Le contenu d'un dossier.
+pub struct List {
+    /// Les premiers, dans l'ordre.
+    pub entries: Vec<Entry>,
+    /// Combien il y en a en tout.
+    pub total: usize,
+}
+
 pub struct Entry {
     pub name: String,
     pub is_folder: bool,
     pub size: u64,
 }
+
+/// La place d'un élément : les dossiers, puis par nom.
+type Rank = (bool, Vec<u8>, String);
 
 /// Ouvre ce que le propriétaire a choisi. `path` : sans lien symbolique.
 pub fn open(path: &str) -> io::Result<File> {
@@ -192,9 +206,11 @@ impl Shown {
     }
 }
 
-/// Ce que contient un dossier, sans ce qui n'est pas servi. Vrai s'il y en a davantage.
-pub fn list(folder: &File) -> io::Result<(Vec<Entry>, bool)> {
-    let mut entries = Vec::new();
+/// Ce que contient un dossier, sans ce qui n'est pas servi.
+pub fn list(folder: &File) -> io::Result<List> {
+    // Les premiers de tous ceux déjà lus : le noyau les donne dans le désordre.
+    let mut first: BinaryHeap<Rank> = BinaryHeap::new();
+    let mut total = 0;
     for entry in Dir::read_from(folder)? {
         let entry = entry?;
         // Un nom qui n'est pas en UTF-8 n'a pas d'adresse sûre.
@@ -204,30 +220,65 @@ pub fn list(folder: &File) -> io::Result<(Vec<Entry>, bool)> {
         if !http::is_visible(name) {
             continue;
         }
-        let Ok(stat) = statat(folder, name, AtFlags::SYMLINK_NOFOLLOW) else {
-            continue;
+        let kind = match entry.file_type() {
+            FileType::Unknown => kind_of(folder, name),
+            kind => Some((kind, 0)),
         };
-        let is_folder = match FileType::from_raw_mode(stat.st_mode) {
-            FileType::Directory => true,
-            FileType::RegularFile => false,
+        let is_folder = match kind {
+            Some((FileType::Directory, _)) => true,
+            Some((FileType::RegularFile, _)) => false,
             _ => continue,
         };
-        if entries.len() == MAX_LISTED {
-            return Ok((sorted(entries), true));
+        total += 1;
+        first.push((!is_folder, natural(name), name.to_owned()));
+        if first.len() > MAX_LISTED {
+            first.pop();
         }
-        entries.push(Entry {
-            name: name.to_owned(),
-            is_folder,
-            size: stat.st_size as u64,
-        });
     }
-    Ok((sorted(entries), false))
+    let first = first.into_sorted_vec().into_iter();
+    let entries = first.map(|(is_file, _, name)| Entry {
+        size: kind_of(folder, &name).map_or(0, |(_, size)| size),
+        is_folder: !is_file,
+        name,
+    });
+    Ok(List {
+        entries: entries.collect(),
+        total,
+    })
 }
 
-/// Les dossiers d'abord, puis par nom.
-fn sorted(mut entries: Vec<Entry>) -> Vec<Entry> {
-    entries.sort_by_cached_key(|entry| (!entry.is_folder, entry.name.to_lowercase()));
-    entries
+/// Le type et la taille, sans suivre un lien symbolique.
+fn kind_of(folder: &File, name: &str) -> Option<(FileType, u64)> {
+    let stat = statat(folder, name, AtFlags::SYMLINK_NOFOLLOW).ok()?;
+    Some((FileType::from_raw_mode(stat.st_mode), stat.st_size as u64))
+}
+
+/// De quoi ranger les noms comme on les lit : sans les accents ni les majuscules, et `img2`
+/// avant `img10`.
+fn natural(name: &str) -> Vec<u8> {
+    let mut key = Vec::new();
+    let mut letters = name.chars().flat_map(char::to_lowercase).peekable();
+    while let Some(letter) = letters.next() {
+        if !letter.is_ascii_digit() {
+            match without_accent(letter) {
+                // Un accent écrit à part de sa lettre.
+                None if ('\u{300}'..='\u{36f}').contains(&letter) => {}
+                Some(plain) => key.extend(plain.bytes()),
+                None => key.extend(letter.encode_utf8(&mut [0; 4]).bytes()),
+            }
+            continue;
+        }
+        let mut number = vec![letter as u8];
+        while let Some(digit) = letters.next_if(char::is_ascii_digit) {
+            number.push(digit as u8);
+        }
+        // Le nombre le plus long est le plus grand.
+        let zeros = number.iter().take_while(|digit| **digit == b'0').count();
+        let number = &number[zeros..];
+        key.extend([b'0', number.len() as u8]);
+        key.extend(number);
+    }
+    key
 }
 
 /// Le type à annoncer. Le navigateur ne le devine pas : il s'y tient.
@@ -340,8 +391,8 @@ mod tests {
                 String::from_utf8(content).unwrap()
             }
             Found::Folder(folder) => {
-                let (entries, _) = list(&folder).unwrap();
-                let names: Vec<String> = entries.into_iter().map(|entry| entry.name).collect();
+                let list = list(&folder).unwrap();
+                let names: Vec<String> = list.entries.into_iter().map(|entry| entry.name).collect();
                 format!("[{}]", names.join(", "))
             }
             Found::NeedsSlash => "slash".to_owned(),
@@ -397,6 +448,49 @@ mod tests {
         fs::write(shared.join("photos/index.html"), "index").unwrap();
         assert_eq!(found(&root, "/photos/"), "index");
         fs::remove_dir_all(outside).unwrap();
+    }
+
+    #[test]
+    fn names_are_sorted_as_they_are_read() {
+        let mut names = [
+            "img10.png",
+            "Zoé",
+            "eau",
+            "IMG2.png",
+            "été",
+            "img02b",
+            "abc",
+            "Ecole",
+        ];
+        names.sort_by_key(|name| natural(name));
+        let sorted = [
+            "abc",
+            "eau",
+            "Ecole",
+            "été",
+            "IMG2.png",
+            "img02b",
+            "img10.png",
+            "Zoé",
+        ];
+        assert_eq!(names, sorted);
+    }
+
+    #[test]
+    fn a_huge_folder_shows_its_first_names() {
+        let folder = folder("huge");
+        for number in 0..MAX_LISTED + 5 {
+            File::create(folder.join(format!("img{number}"))).unwrap();
+        }
+        let list = list(&File::open(&folder).unwrap()).unwrap();
+        assert_eq!(list.total, MAX_LISTED + 6);
+        assert_eq!(list.entries.len(), MAX_LISTED);
+        // Le dossier d'abord, puis tous les premiers, sans trou.
+        assert_eq!(list.entries[0].name, "partage");
+        for (number, entry) in list.entries[1..].iter().enumerate() {
+            assert_eq!(entry.name, format!("img{number}"));
+        }
+        fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
