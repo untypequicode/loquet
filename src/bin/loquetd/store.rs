@@ -1,9 +1,10 @@
 //! Les groupes limités : créés en ligne de commande, conservés sur le disque.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io::{self, Write},
+    net::IpAddr,
     path::Path,
 };
 
@@ -18,6 +19,7 @@ use crate::{
     devices::{Devices, KeptDevice, is_declared},
     imports::{Imported, ImportedLinks},
     ports::single,
+    relays::Relay,
     services::Catalog,
     shared::Shared,
 };
@@ -120,6 +122,53 @@ impl Store {
         self.links.remove(name);
         for group in self.groups.values_mut() {
             group.link.take_if(|link| link == name);
+        }
+    }
+
+    /// Donne une autre adresse à ce PC sur un lien. `loquetd` le redémarre ensuite.
+    pub fn move_link(&mut self, name: &str, address: IpAddr) {
+        if let Some(link) = self.links.get_mut(name) {
+            link.set_address(address);
+        }
+    }
+
+    pub fn relays_mut(&mut self) -> impl Iterator<Item = (&String, &mut Relay)> {
+        let links = self.links.iter_mut();
+        links.filter_map(|(name, link)| Some((name, link.relay_mut()?)))
+    }
+
+    pub fn device_addresses(&self) -> BTreeSet<IpAddr> {
+        let devices = self.members.values().flat_map(|devices| devices.values());
+        devices
+            .flat_map(|device| &device.addresses)
+            .copied()
+            .collect()
+    }
+
+    pub fn members_with(&self, suits: impl Fn(&IpAddr) -> bool) -> Vec<String> {
+        let members = self.members.iter().filter(|(_, devices)| {
+            let mut addresses = devices.values().flat_map(|device| &device.addresses);
+            addresses.any(&suits)
+        });
+        members.map(|(name, _)| name.clone()).collect()
+    }
+
+    /// Chaque groupe, avec chacun de ses membres.
+    pub fn member_names(&self) -> BTreeSet<(String, String)> {
+        let groups = self.groups.iter();
+        let names = groups.flat_map(|(group, content)| {
+            let members = content.members.keys();
+            members.map(|member| (group.clone(), member.clone()))
+        });
+        names.collect()
+    }
+
+    pub fn forget_member_without_device(&mut self, group: &str, member: &str) {
+        if self.members.get(member).is_some_and(Devices::is_empty)
+            && let Some(group) = self.groups.get_mut(group)
+        {
+            group.members.remove(member);
+            self.forget_if_unused(member.to_owned());
         }
     }
 
@@ -490,6 +539,8 @@ impl Store {
                     .any(|(_, device)| device.links().any(|l| l == *link))
             })
             .collect();
+        let mut addresses = devices.flat_map(|(_, device)| &device.addresses);
+        let relay = addresses.any(|address| self.is_on_relay(address));
         if still_in.is_empty() {
             self.members.remove(&name);
             self.primaries.remove(&name);
@@ -498,6 +549,7 @@ impl Store {
             name,
             still_in,
             links,
+            relay,
         }
     }
 

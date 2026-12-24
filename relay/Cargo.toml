@@ -1,0 +1,19 @@
+[package]
+name = "loquet-relay"
+version = "0.1.0"
+edition = "2024"
+description = "Relais WireGuard aveugle entre des PC protégés par Loquet"
+repository = "https://github.com/untypequicode/loquet"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+blake2 = "0.10"
+boringtun = "0.7.1"
+getrandom = "0.2"
+loquet-control = { path = "control" }
+rustix = { version = "1.1.7", features = ["event", "fs", "net"] }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+signal-hook = { version = "0.3", default-features = false }

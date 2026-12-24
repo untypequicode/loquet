@@ -348,6 +348,9 @@ fn catalog(frame: &mut Frame, app: &App, area: Rect) {
             };
             let room = width.saturating_sub(6 + names + text_width(from));
             let mut details = format!("{} · {}", crate::join(&link.addresses), link.end());
+            if link.relay {
+                details += &format!(" · {}", messages.relay);
+            }
             if let Some(tunnel) = link.full_tunnel.as_ref()
                 && tunnel.state != TunnelState::Off
             {
