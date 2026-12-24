@@ -126,40 +126,30 @@ L'autre bout peut attendre celui-ci : donne à son lien un `listenPort` et pas d
 
 ### Sans aucune machine joignable : le relais
 
-Si personne n'est joignable d'Internet, un petit relais sur n'importe quel serveur avec une adresse publique transmet les paquets d'un PC à l'autre. WireGuard chiffre toujours d'un PC à l'autre : le relais ne peut rien lire, et chaque PC décide seul de ce qu'il ouvre. Il lui faut Docker, un port UDP et environ 1 Mo de mémoire :
+Si personne n'est joignable d'Internet, un petit relais sur n'importe quel serveur avec une adresse publique transmet les paquets d'un PC à l'autre. WireGuard chiffre toujours d'un PC à l'autre : le relais ne peut rien lire, et chaque PC décide seul de ce qu'il ouvre. Il lui faut Docker, un port UDP et environ 1 Mo de mémoire. Sur le serveur :
 
 ```sh
 git clone https://github.com/untypequicode/loquet
 cd loquet/relay
-docker compose up -d                                    # port UDP 51877
-docker compose exec loquet-relay loquet-relay show      # sa clé publique
-docker compose exec loquet-relay loquet-relay allow <clé d'un PC> <clé de l'autre>
+echo LOQUET_RELAY_ENDPOINT=relay.example.org > .env  # le nom ou l'adresse de ce serveur
+docker compose up -d                                 # port UDP 51877
+docker compose exec loquet-relay loquet-relay invite # un code pour ton PC
 ```
 
-Sur chaque PC, le serveur du lien est un relais, et chaque appareil a sa clé publique :
+Puis sur les PC, sans aucun fichier à modifier :
 
-```nix
-services.loquet = {
-  links.wg-relay = {
-    addresses = [ "10.91.0.2" ];
-    privateKeyFile = config.age.secrets.wg-relay.path;
-    server = {
-      publicKey = "…"; # celle du relais
-      endpoint = "relay.example.org:51877";
-      relay = true;
-    };
-  };
-  groups.web = {
-    link = "wg-relay";
-    members.bob.devices.bob-desktop = {
-      addresses = [ "10.91.0.3" ];
-      publicKey = "…"; # celle de Bob
-    };
-  };
-};
+```sh
+loquet relay join               # sur ton PC, puis colle le code du serveur
+loquet relay invite bob         # demande ton mot de passe, donne un code pour Bob
+
+loquet relay join               # sur le PC de Bob, puis le code
 ```
+
+Toi et Bob êtes maintenant membres sur le PC l'un de l'autre, dans un groupe nommé `relais`, sans que rien ne soit ouvert : `loquet permission add relais in Minecraft`, puis `loquet open relais`. Le code sert une fois, pendant 24 heures. Donne-le à Bob par un moyen sûr : le premier qui s'en sert prend sa place. Le relais, lui, ne peut pas remplacer une clé. Si le PC de Bob ou le tien est éteint, tout se termine seul plus tard. `loquet relay list` dit où cela en est, et retirer Bob le retire aussi du relais.
 
 Les PC ne se voient que par paires : un même relais peut servir à plusieurs cercles d'amis. Sauvegarde son volume : avec une nouvelle clé, tous les liens sont à refaire.
+
+Un relais marche aussi avec des liens déclarés dans NixOS. Permets les deux clés avec `loquet-relay allow <clé> <clé>` sur le serveur, mets `server.relay = true` sur le lien, et donne sa `publicKey` à chaque appareil.
 
 ### Une icône dans la barre du bureau
 

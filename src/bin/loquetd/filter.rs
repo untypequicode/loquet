@@ -16,13 +16,14 @@ use std::{
 };
 
 use loquet::protocol::{Access, Group, Ports, Scope};
+use loquet_control::PORT;
 
 use crate::{
     Config,
     access::{Grant, grants},
     lockdown,
     openings::{Openings, now},
-    own_devices, published,
+    own_devices, published, relay_sync,
 };
 
 /// Le même chemin que dans le module NixOS. Effacé au redémarrage.
@@ -84,10 +85,11 @@ pub fn enforce(
     locked: bool,
 ) -> io::Result<()> {
     let grants = openings.grants(groups);
-    let opened: String = CHAINS
+    let mut opened: String = CHAINS
         .iter()
         .map(|(suffix, rules)| block(&format!("openings_{suffix}"), &rules(config, &grants)))
         .collect();
+    opened += &relay_rules(config);
 
     let runtime = Path::new(RUNTIME_DIR);
     fs::create_dir_all(runtime.join("closed"))?;
@@ -212,6 +214,35 @@ fn rules(config: &Config, grants: &[Grant], side: Side) -> String {
         }
     }
     text
+}
+
+/// Les demandes de `loquet-relay-sync` aux relais, et leurs réponses. Un relais ne peut rien demander à
+/// ce PC, et aucun autre programme ne peut lui parler au nom de ce PC.
+fn relay_rules(config: &Config) -> String {
+    let (mut requests, mut replies) = (String::new(), String::new());
+    let account = match relay_sync::account() {
+        Ok(account) => account,
+        Err(error) => {
+            eprintln!("relays: {error}");
+            return String::new();
+        }
+    };
+    for (name, link) in &config.links {
+        let (Some(control), [own, ..]) = (link.control, link.addresses.as_slice()) else {
+            continue;
+        };
+        _ = writeln!(
+            requests,
+            "oifname \"{name}\" ip saddr {own} ip daddr {control} udp dport {PORT} \
+             meta skuid {account} ct direction original {ACCEPT}"
+        );
+        _ = writeln!(
+            replies,
+            "iifname \"{name}\" ip saddr {control} ip daddr {own} udp sport {PORT} \
+             ct direction reply {ACCEPT}"
+        );
+    }
+    block("openings_out", &requests) + &block("openings_in", &replies)
 }
 
 /// Le noyau compare l'heure à chaque paquet : l'accès expire sans loquetd, et le

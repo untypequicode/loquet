@@ -4,15 +4,14 @@
 
 use std::{
     io::{self, BufRead as _, BufReader, Read as _, Write as _},
-    net::SocketAddr,
+    net::{Ipv4Addr, SocketAddr},
     os::unix::net::UnixStream,
     path::Path,
     time::Duration,
 };
 
+use loquet_control::{Key, Registered};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
-
-use crate::key::Key;
 
 pub const SOCKET: &str = "admin.sock";
 
@@ -29,6 +28,12 @@ pub enum Request {
     Allow(Key, Key),
     Remove(Key),
     Separate(Key, Key),
+    /// Une invitation pour un premier PC, ou un autre administrateur.
+    Invite {
+        /// Où les PC joignent le relais, `serveur:port`.
+        endpoint: String,
+        seconds: u32,
+    },
     Health,
 }
 
@@ -36,6 +41,8 @@ pub enum Request {
 pub enum Answer {
     Done,
     Shown(Overview),
+    /// Le code, qui ne sera plus affiché.
+    Invited(String),
     Refused(Refusal),
 }
 
@@ -43,13 +50,18 @@ pub enum Answer {
 pub struct Overview {
     pub key: Key,
     pub port: u16,
+    /// Le réseau dont le relais donne les adresses, un /16.
+    pub control: Ipv4Addr,
+    pub invitations: usize,
     pub peers: Vec<PeerOverview>,
 }
 
 #[derive(Serialize, Deserialize)]
 pub struct PeerOverview {
     pub key: Key,
-    /// Son adresse et les secondes depuis son dernier signe, s'il est joignable.
+    /// Celle que lui a donnée le relais, et s'il peut en inviter d'autres.
+    pub registered: Registered,
+    /// D'où il parle, et les secondes depuis son dernier signe, s'il est joignable.
     pub online: Option<(SocketAddr, u64)>,
     pub friends: Vec<Key>,
 }
@@ -61,6 +73,8 @@ pub enum Refusal {
     OwnKey,
     UnknownKey,
     UnknownPair,
+    /// Ce n'est pas `serveur:port`.
+    BadEndpoint,
     Full,
     SaveFailed(String),
 }
