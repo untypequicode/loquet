@@ -10,10 +10,14 @@ pub fn describe(names: &[Name], messages: &Messages) -> String {
     lines.join("\n  ")
 }
 
-/// `portable: bob, portable (10.90.0.4)`
+/// `portable: bob, portable (10.90.0.4)`, ou `bureau: Mes PC (10.77.0.1)`
 pub fn describe_name(name: &Name, messages: &Messages) -> String {
     let host = name.host.as_deref().unwrap_or(messages.no_name);
-    let mut line = format!("{host}: {}", name.member);
+    let owner = match name.own_device {
+        true => messages.tui.own_devices,
+        false => &name.member,
+    };
+    let mut line = format!("{host}: {owner}");
     if let Some(device) = name.device.as_ref().or(name.primary.as_ref()) {
         line += &format!(", {device}");
     }

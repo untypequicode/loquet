@@ -185,12 +185,7 @@ fn describe_links(links: &[LinkInfo], messages: &Messages) -> String {
     let lines: Vec<String> = links
         .iter()
         .map(|link| {
-            let mut line = format!(
-                "{} ({}, {})",
-                link.name,
-                join(&link.addresses),
-                link.endpoint
-            );
+            let mut line = format!("{} ({}, {})", link.name, join(&link.addresses), link.end());
             if link.in_nixos {
                 line += ", NixOS";
             }

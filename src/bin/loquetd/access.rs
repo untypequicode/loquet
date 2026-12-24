@@ -31,6 +31,8 @@ pub struct Grant {
     pub outgoing: Access,
     /// Le ping, permis dans les deux sens sauf pour une seule autorisation.
     pub ping: bool,
+    /// Vrai si un échange né sur ce lien ne doit jamais continuer ailleurs.
+    pub stays_on_link: bool,
     /// L'échéance, sur l'horloge de [`crate::openings::now`].
     pub until: Option<Duration>,
 }
@@ -80,6 +82,7 @@ fn grants_by(via: Via, group: &Group, scope: &Scope, until: Option<Duration>) ->
         incoming: narrow(incoming, Direction::Incoming, scope),
         outgoing: narrow(outgoing, Direction::Outgoing, scope),
         ping: scope.permission.is_none(),
+        stays_on_link: true,
         until,
     };
 

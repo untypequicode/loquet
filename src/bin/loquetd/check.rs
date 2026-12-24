@@ -15,6 +15,7 @@ use crate::{
     listening::Listening,
     network::Network,
     openings::Openings,
+    store::Store,
 };
 
 struct Checker<'a> {
@@ -28,6 +29,7 @@ struct Checker<'a> {
 /// `openings` : sans ce qui a expiré.
 pub fn check(
     config: &Config,
+    store: &Store,
     groups: &[Group],
     openings: &Openings,
     locked: bool,
@@ -69,7 +71,7 @@ pub fn check(
         return Err(Refusal::UnknownMember(question.member.clone()));
     }
 
-    let network = Network::read(&config.links);
+    let network = Network::read(config, store);
     let mut usable = groups.to_vec();
     network.keep_usable(&mut usable);
     let checker = Checker {
@@ -249,7 +251,7 @@ impl Checker<'_> {
 
         // Rien d'autre que Tailscale ne règle les routes vers ses appareils.
         if link == LinkKind::Wireguard
-            && let Some(conflict) = self.network.forbids(address)
+            && let Some(conflict) = self.network.forbids(group.link.as_deref(), address)
         {
             return blocked(Blocked::AddressDisabled { conflict });
         }
