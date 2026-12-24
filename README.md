@@ -18,6 +18,7 @@ You want to show a friend the site you are building, host a game for the evening
 - **Hand over a file in one command.** `loquet share ./photos --with bob`, or drop the folder into the interface: Bob opens the address in his browser, for 2 hours. No web server to start, no port to remember.
 - **Names instead of addresses.** `http://bob-desktop:3000` just works, on this PC only.
 - **All your traffic through one server, when you want it.** `loquet vpn on` sends the whole Internet through a WireGuard link, DNS included. If the tunnel goes down, nothing goes around it.
+- **Connected even when nobody can be reached.** A small relay on your server, and a single-use code for each friend. The relay cannot read anything.
 - **Your own machines stay connected.** The devices of your Tailscale account reach each other freely, even during an emergency cut.
 
 It also filters the ports published by Docker, warns you with a notification 5 minutes before an opening ends, imports existing WireGuard configs, and exports a group as Nix code.

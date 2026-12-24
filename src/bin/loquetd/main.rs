@@ -50,7 +50,7 @@ use std::{
         mpsc,
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use loquet::{
@@ -359,9 +359,40 @@ fn refresh() -> Result<(), Box<dyn Error>> {
     }
 }
 
+/// Un changement de configuration arrête un moment `loquetd` et son socket. Sans socket au bout
+/// du compte, Loquet est retiré ou arrêté : il lira le réseau à son retour.
+fn refresh_once_back() -> Result<(), Box<dyn Error>> {
+    const RETURNS_WITHIN: Duration = Duration::from_secs(20);
+
+    let start = Instant::now();
+    loop {
+        match UnixStream::connect(SOCKET_PATH) {
+            Ok(_) => return refresh(),
+            Err(error)
+                if !matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused
+                ) =>
+            {
+                return Err(error.into());
+            }
+            Err(error) if start.elapsed() > RETURNS_WITHIN => {
+                eprintln!("loquetd is stopped: {error}");
+                return Ok(());
+            }
+            Err(_) => thread::sleep(Duration::from_millis(200)),
+        }
+    }
+}
+
 /// Règle les liens si le réseau a changé. Un échec fait réessayer systemd.
 fn network_changed(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
-    network::wait_until_quiet(systemd_socket()?)?;
+    // Le socket est arrêté, le temps d'un changement de configuration ou pour de bon.
+    let Ok(messages) = systemd_socket() else {
+        eprintln!("the network is not followed at the moment");
+        return Ok(());
+    };
+    network::wait_until_quiet(messages)?;
     let (config, store) = (read_config(config_file)?, Store::load(store_file)?);
     let tunnel = Tunnel::load()?;
     let moved = away::follow(&config, tunnel.as_ref());
@@ -370,7 +401,7 @@ fn network_changed(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn 
     let is_applied = network.is_applied() && tunnel::is_applied(&all, &network, tunnel.as_ref())?;
     // Même si le lien n'a pas suivi : le reste ne doit pas attendre.
     if !is_applied || !matches!(moved, Ok(false)) {
-        refresh()?;
+        refresh_once_back()?;
     }
     servers::follow_network(&all, &network)?;
     moved?;
