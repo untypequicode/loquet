@@ -384,7 +384,7 @@ in
         phone.wait_until_succeeds(http(PC), timeout=60)
 
     with subtest("retirer un téléphone le retire aussi du relais"):
-        for member in ["dan", "eve"]:
+        for member in ["eve", "dan"]:
             address = address_of(pc, member)
             run(pc, f"device remove {member} {member}-telephone")
             phone.fail(http(PC))
