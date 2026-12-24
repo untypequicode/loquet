@@ -38,7 +38,7 @@ use crate::{
 /// La table des routes, et la marque du trafic chiffré. Un numéro au hasard, qu'un autre
 /// programme n'utilise sans doute pas : « lq » en ASCII.
 pub const TABLE: &str = "27761";
-const MARK: &str = "0x6c71";
+pub const MARK: &str = "0x6c71";
 
 /// Le service qui suit le tunnel et règle le DNS (`nix/full-tunnel.nix`).
 const WATCH_UNIT: &str = "loquet-full-tunnel.service";
@@ -234,7 +234,7 @@ fn servers() -> io::Result<Vec<(String, SocketAddr)>> {
 /// Les liens dont le trafic chiffré ne doit pas entrer dans le tunnel : le sien, ceux qui
 /// le portent, et ceux que l'autre bout joint sur ce PC, à une adresse qui ne doit pas
 /// changer.
-fn marked(config: &Config, network: &Network, link: &str) -> BTreeSet<String> {
+pub fn marked(config: &Config, network: &Network, link: &str) -> BTreeSet<String> {
     let listening = config.links.iter();
     let listening = listening.filter(|(_, link)| link.listen_port.is_some());
     let needed = network.needed_by(link).into_iter();
@@ -293,6 +293,12 @@ fn is_private(range: &Prefix) -> bool {
     private.any(|private| range.is_in(&private))
 }
 
+/// Vrai si le blocage peut laisser passer cette adresse vers le réseau local.
+pub fn is_local(address: &IpAddr) -> bool {
+    let mut private = PRIVATE.iter().filter_map(|range| Prefix::parse(range));
+    private.any(|private| private.contains(address))
+}
+
 fn is_tailscale(range: &Prefix) -> bool {
     let ranges = [TAILSCALE4, TAILSCALE6].into_iter();
     let mut ranges = ranges.filter_map(Prefix::parse);
@@ -304,7 +310,13 @@ fn family(range: &Prefix) -> &'static str {
 }
 
 impl Plan {
-    fn new(config: &Config, network: &Network, tunnel: &Tunnel) -> io::Result<Self> {
+    /// `expected` : l'adresse que le serveur d'un lien va prendre.
+    fn new(
+        config: &Config,
+        network: &Network,
+        tunnel: &Tunnel,
+        expected: Option<(&str, SocketAddr)>,
+    ) -> io::Result<Self> {
         if network.is_unreadable() {
             return Err(io::Error::other("the network cannot be read"));
         }
@@ -361,7 +373,8 @@ impl Plan {
 
         let mut chains: BTreeMap<&str, String> = BTreeMap::new();
         let ports = config.links.values().filter_map(|link| link.listen_port);
-        let servers = servers()?;
+        let mut servers = servers()?;
+        servers.extend(expected.map(|(link, server)| (link.to_owned(), server)));
         let mark = chains.entry("tunnel_mark").or_default();
         // Aussi les erreurs du réseau qui en parlent.
         *mark += &format!("ct label {ENCRYPTED} meta mark set {MARK}\n");
@@ -814,7 +827,7 @@ pub fn apply(
     if is_new {
         remove_file(&health_file())?;
     }
-    let plan = Plan::new(config, network, tunnel)?;
+    let plan = Plan::new(config, network, tunnel, None)?;
     let is_loaded = filter::is_loaded()?;
 
     // Un rechargement ne doit pas perdre ces règles, même si la suite échoue.
@@ -835,6 +848,24 @@ pub fn apply(
         result = result.and(links::launch(&tunnel.link));
     }
     result
+}
+
+/// Laisse passer le trafic chiffré d'un lien vers la nouvelle adresse de son serveur, avant le
+/// premier paquet : il serait sinon pris pour du trafic du tunnel, et resterait bloqué quand
+/// le tunnel s'éteint.
+pub fn expect(
+    config: &Config,
+    network: &Network,
+    tunnel: &Tunnel,
+    link: &str,
+    server: SocketAddr,
+) -> io::Result<()> {
+    let plan = Plan::new(config, network, tunnel, Some((link, server)))?;
+    replace_file(&rules_file(), plan.filter.as_bytes())?;
+    if filter::is_loaded()? {
+        load(&plan.filter)?;
+    }
+    Ok(())
 }
 
 /// Lance ou arrête le suivi, sans attendre : systemd-resolved peut être bloqué, et la
@@ -869,7 +900,7 @@ fn block(barrier: Option<&str>) -> io::Result<()> {
     filter::load(barrier)
 }
 
-fn is_blocking() -> io::Result<bool> {
+pub fn is_blocking() -> io::Result<bool> {
     let table = Command::new("nft")
         .args(["list", "table", "inet", BARRIER])
         .output()?;
@@ -915,7 +946,7 @@ pub fn is_applied(config: &Config, network: &Network, tunnel: Option<&Tunnel>) -
     let Some(tunnel) = tunnel else {
         return Ok(!state_file().try_exists()?);
     };
-    let plan = Plan::new(config, network, tunnel)?;
+    let plan = Plan::new(config, network, tunnel, None)?;
     let filter = fs::read(rules_file()).unwrap_or_default();
     let Some((name, internet)) = &plan.accepted else {
         return Ok(false);
