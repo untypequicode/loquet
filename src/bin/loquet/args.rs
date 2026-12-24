@@ -18,6 +18,10 @@ pub enum Command {
     Help,
     /// Lancé par systemd, donc absent de l'aide.
     Notify,
+    /// Aussi. `terminal` : la commande qui ouvre un terminal.
+    Tray {
+        terminal: Vec<String>,
+    },
     Status {
         json: bool,
     },
@@ -137,6 +141,13 @@ pub fn parse() -> Result<Command, UsageError> {
     if command == "notify" {
         words.end()?;
         return Ok(Command::Notify);
+    }
+    if command == "tray" {
+        let terminal: Vec<String> = words.0.collect();
+        if terminal.is_empty() {
+            return Err(UsageError::MissingArgument);
+        }
+        return Ok(Command::Tray { terminal });
     }
     if command == "lockdown" {
         words.end()?;
