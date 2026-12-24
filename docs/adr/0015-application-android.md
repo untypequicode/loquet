@@ -1,0 +1,35 @@
+# L'application Android participe, et n'administre rien
+
+`loquet relay phone` (ADR 13) et la page des membres (ADR 14) suffisent à un téléphone, avec l'application WireGuard et un navigateur. L'application Loquet réunit les deux : scanner le QR code, se connecter, voir ce qui est ouvert et le temps qui reste, l'ouvrir en un appui.
+
+Elle ne crée ni groupe, ni autorisation, et n'ouvre rien vers le téléphone.
+
+## Peu de code à nous
+
+- **Le tunnel** est la bibliothèque officielle de WireGuard pour Android, sans droits root.
+- **Le QR code** est lu par ZXing, sur le téléphone, sans les services de Google.
+- **Ce qui est ouvert** vient de `/loquet.json`, que sert déjà ce PC. L'application n'a pas de protocole à elle.
+
+Le format reste celui de WireGuard. Une première ligne en commentaire, `# Loquet = <nom> <page>`, donne le nom de ce PC et l'adresse de sa page. L'application WireGuard l'ignore, donc le même QR code sert aux deux.
+
+## Un QR code ne peut pas détourner le téléphone
+
+Une config WireGuard peut faire passer tout Internet par un inconnu, ou changer le DNS. L'application refuse donc tout ce qui n'est pas quelques adresses privées, une par une, et toute config avec un DNS. Elle ne remplace pas l'application WireGuard pour un vrai VPN.
+
+Ce que dit un PC n'est que du texte. Un lien n'est gardé que s'il mène à ce même PC, en HTTP ou en HTTPS.
+
+## La clé
+
+Elle est dans le dossier privé de l'application, hors des sauvegardes d'Android. Retirer un PC l'efface.
+
+## Options écartées
+
+- **Répondre à une invitation (ADR 9)** : le téléphone garderait sa clé pour lui, mais il faudrait refaire ici le protocole du relais et son chiffrement.
+- **Réutiliser le code Rust** : il n'en resterait presque rien d'utile.
+- **Surveiller en arrière-plan, pour prévenir d'une ouverture** : la batterie le paierait. L'application ne demande rien quand elle n'est pas à l'écran.
+
+## Limites
+
+- Android n'a qu'un VPN actif à la fois : un seul PC, et ni Tailscale ni un autre VPN en même temps.
+- Un groupe fermé et un PC éteint se ressemblent, exprès : la page se tait dans les deux cas.
+- Les APK ne sont pas encore publiés. Il faudra choisir une clé de signature, et la garder : Android refuse une mise à jour signée par une autre.
