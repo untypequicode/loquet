@@ -158,7 +158,12 @@ in
           mode = "0400";
         };
       };
+      users.users.owner = {
+        isNormalUser = true;
+        linger = true;
+      };
       services.loquet = {
+        users = [ "owner" ];
         links = {
           wg-sortie = {
             addresses = [ "10.90.0.2" ];
@@ -349,6 +354,23 @@ in
             exit.succeed("nft delete table ip silence")
             come_home()
         alice.wait_until_succeeds(f"ping -c1 -W2 {PC}", timeout=90)
+
+    with part("un partage suit son lien, téléchargement compris"):
+        pc.wait_for_unit("user@1000.service")
+        pc.succeed("head -c 80000000 /dev/urandom > /home/owner/film.mkv; chown owner /home/owner/film.mkv")
+        pc.succeed("su owner -c 'loquet share /home/owner/film.mkv --with alice'")
+        url = f"http://{PC}:8000/film.mkv"
+        alice.wait_until_succeeds(f"curl -sfI -m 5 {url}", timeout=30)
+        alice.succeed(f"curl -sf --limit-rate 2M -o /tmp/film {url} >/dev/null 2>&1 & disown")
+        alice.wait_until_succeeds("test $(stat -c %s /tmp/film) -gt 1000000", timeout=30)
+        run(pc, "vpn on wg-sortie", "vpn off")
+        go_to_cafe()
+        pc.sleep(8)
+        come_home()
+        alice.wait_until_fails("pgrep curl", timeout=120)
+        t.assertEqual(alice.succeed("sha256sum < /tmp/film"), pc.succeed("sha256sum < /home/owner/film.mkv"))
+        pc.succeed("su owner -c 'loquet share stop'")
+        alice.fail(f"curl -sfI -m 5 {url}")
 
     with part("rien ne tourne quand tout va bien"):
         pc.wait_until_succeeds(

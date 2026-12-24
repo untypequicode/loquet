@@ -96,6 +96,7 @@ in
           ${ownDevices "iifname" "in"}
           jump own_wireguard_in
           iifname @links goto from_link
+          jump shares_elsewhere
           jump not_spoofed
           jump stays_on_link
         }
@@ -216,6 +217,16 @@ in
         chain icmp_errors {
           ct state related icmp type { destination-unreachable, time-exceeded, parameter-problem } accept
           ct state related icmpv6 type { destination-unreachable, packet-too-big, time-exceeded, parameter-problem } accept
+        }
+
+        # Le port de chaque partage : ses destinataires, puis plus personne. `groups_in` et
+        # `groups_out` y passent avant les autorisations. La dernière le ferme au réseau local,
+        # et la coupure d'urgence n'y touche pas.
+        chain shares_in {
+        }
+        chain shares_out {
+        }
+        chain shares_elsewhere {
         }
 
         # Remplies par loquetd. Le fichier garde les ouvertures et leur échéance quand

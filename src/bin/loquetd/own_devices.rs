@@ -115,6 +115,9 @@ pub fn carried(config: &Config) -> Vec<Grant> {
 pub struct OwnDevices {
     /// Les adresses de ce PC.
     pub pc: Vec<IpAddr>,
+    /// Le nom que Tailscale donne à ce PC, en entier.
+    #[serde(default)]
+    pub pc_name: Option<String>,
     pub devices: Vec<Device>,
 }
 

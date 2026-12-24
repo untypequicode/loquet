@@ -188,13 +188,14 @@ fn list(frame: &mut Frame, app: &App, area: Rect) {
         lines.push(row(line, index == app.entry, !app.in_detail, width));
     }
     let mut selected = app.entry + 1;
-    if usize::from(area.height) > lines.len() + 2 {
+    if usize::from(area.height) > lines.len() + 3 {
         lines.push(Line::default());
         selected += usize::from(app.current().is_none());
     }
     for (index, name, count) in [
-        (0, texts.services_page, app.board.services.len()),
-        (1, texts.links_page, app.board.links.len()),
+        (0, texts.shares_page, app.board.shares.len()),
+        (1, texts.services_page, app.board.services.len()),
+        (2, texts.links_page, app.board.links.len()),
     ] {
         let mut line = Line::from(name);
         push_right(&mut line, count.to_string().into(), width - 3);
@@ -296,7 +297,7 @@ fn detail(frame: &mut Frame, app: &App, area: Rect) {
     }
 }
 
-/// Les services ou les liens.
+/// Les partages, les services ou les liens.
 fn catalog(frame: &mut Frame, app: &App, area: Rect) {
     let (texts, messages) = (app.texts(), app.messages);
     let width = area.width as usize;
@@ -306,7 +307,10 @@ fn catalog(frame: &mut Frame, app: &App, area: Rect) {
         Origin::Builtin => texts.from_loquet,
     };
     let mut lines = Vec::new();
-    let (title, note, none) = if app.page() == Page::Services {
+    let (title, note, none) = if app.page() == Page::Shares {
+        lines = share_lines(app, width);
+        (texts.shares, texts.shares_note, messages.no_shares)
+    } else if app.page() == Page::Services {
         let services = &app.board.services;
         let names = services.iter().map(|entry| entry.service.name.as_str());
         let names = column(names, 14, width / 3);
@@ -385,6 +389,32 @@ fn catalog(frame: &mut Frame, app: &App, area: Rect) {
         all.extend(shared.map(|(index, line)| choosable(first + index, line)));
     }
     scroll(frame, area, all, selected);
+}
+
+/// Ce qui est partagé, avec qui, encore combien de temps, puis à quelle adresse.
+fn share_lines(app: &App, width: usize) -> Vec<Line<'static>> {
+    let shares = &app.board.shares;
+    let with: Vec<String> = shares
+        .iter()
+        .map(|share| crate::share::with(&share.with, app.messages))
+        .collect();
+    let names = column(shares.iter().map(crate::share::name), 9, width / 3);
+    let with_width = column(with.iter().map(String::as_str), 4, width / 4);
+    let lines = shares.iter().zip(&with).map(|(share, with)| {
+        let time = match share.active {
+            true => short_time(app, Some(share.seconds_left)),
+            false => app.texts().cut.to_owned(),
+        };
+        let room = width.saturating_sub(4 + names + with_width + 12);
+        let url = share.urls.first().map_or("", String::as_str);
+        Line::from(vec![
+            pad(crate::share::name(share), names).into(),
+            pad(with, with_width).into(),
+            pad(&time, 12).into(),
+            clip(url, room).dim(),
+        ])
+    });
+    lines.collect()
 }
 
 /// Le nom, l'adresse, puis le compte : ce qu'un inconnu choisit reste dans sa colonne.
@@ -679,6 +709,7 @@ fn footer(app: &App, width: usize, short: bool) -> Vec<Line<'static>> {
             ("m", texts.modify),
             ("s", texts.remove),
             ("t", texts.test),
+            ("p", texts.share),
         ];
         let mut keys = vec![
             ("o", texts.open),
@@ -690,7 +721,7 @@ fn footer(app: &App, width: usize, short: bool) -> Vec<Line<'static>> {
         keys.splice(2..2, manage);
         let mut line = hints(&keys, "  ");
         if line.width() > width {
-            keys.drain(2..6);
+            keys.drain(2..7);
             line = hints(&keys, "  ");
         }
         return vec![line];
@@ -716,6 +747,10 @@ fn footer(app: &App, width: usize, short: bool) -> Vec<Line<'static>> {
     {
         first = vec![("o", open.as_str()), ("f", texts.close)];
     }
+    if app.page() == Page::Shares && app.in_detail {
+        first = vec![("o", texts.extend), ("f", texts.stop)];
+    }
+    first.push(("p", texts.share));
     first.extend([
         ("a", texts.add),
         ("m", texts.modify),

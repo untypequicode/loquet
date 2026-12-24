@@ -15,6 +15,7 @@ You want to show a friend the site you are building, host a game for the evening
 - **An emergency cut.** `!` in the interface, or `loquet lockdown`, cuts every group at once. It survives a reboot, until you lift it with your password.
 - **Sensitive access is flagged.** SSH, databases, remote desktop and the like ask for your password every time, and last 8 hours at most, whatever name or port range you use.
 - **An answer when it does not work.** `loquet check bob 3000` says whether Bob can reach that port and, if not, why.
+- **Hand over a file in one command.** `loquet share ./photos --with bob`, or drop the folder into the interface: Bob opens the address in his browser, for 2 hours. No web server to start, no port to remember.
 - **Names instead of addresses.** `http://bob-desktop:3000` just works, on this PC only.
 - **All your traffic through one server, when you want it.** `loquet vpn on` sends the whole Internet through a WireGuard link, DNS included. If the tunnel goes down, nothing goes around it.
 - **Your own machines stay connected.** The devices of your Tailscale account reach each other freely, even during an emergency cut.
@@ -75,7 +76,20 @@ loquet extend games --for 1h
 loquet close games
 ```
 
-`loquet status` shows everything and `loquet --help` lists every command. For scripts, `status`, `check` and `vpn` take `--json`.
+`loquet status` shows everything and `loquet --help` lists every command. For scripts, `status`, `check`, `vpn` and `share list` take `--json`.
+
+### Share a file or a folder
+
+```sh
+loquet share ./mockup.html --with bob          # 2 hours by default, prints the address to send
+loquet share ./photos --with games --for 1d    # a member, a group, or own-devices
+loquet share list
+loquet share stop
+```
+
+In the interface, press `p` or drop the file into the terminal. Only the people you chose can open the address, with or without Loquet on their side. It is read-only: hidden files are never served, and nothing leads out of the folder. A folder shows its `index.html`, or its list of files, and large downloads can resume.
+
+The share goes on when you close the terminal. It ends at its time, with `share stop`, when you log out, or on reboot, and downloads in progress are cut. A single file that your editor replaces has to be shared again: share its folder to keep editing.
 
 ### Groups declared in NixOS
 
