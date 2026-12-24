@@ -95,6 +95,7 @@ fn reason(verdict: &Verdict, messages: &Messages) -> Option<String> {
             Blocked::NoAddress { group } => (messages.no_address, group.clone()),
             Blocked::NoLink { group } => (messages.no_link, group.clone()),
             Blocked::LinkStopped { link } => (messages.link_stopped, link.clone()),
+            Blocked::NoKey { link } => (messages.no_key, link.clone()),
             Blocked::NotShared { device } => (messages.not_shared, device.clone()),
             Blocked::GroupOff { group } => (messages.group_off, group.clone()),
             Blocked::OpeningExpired { group } => (messages.opening_expired, group.clone()),

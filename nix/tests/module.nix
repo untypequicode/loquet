@@ -50,6 +50,20 @@ let
     };
   };
 
+  # Un lien par un relais. `device` : celui d'alice.
+  throughRelay =
+    { server, device }:
+    {
+      services.loquet = {
+        links.wg-friends.server = {
+          relay = true;
+        }
+        // server;
+        groups.friends.members.alice.devices.laptop = device;
+      };
+    };
+  aliceKey = "YpoG92nYGaoZysOxoLcvndsiWL3RsnVZ+YPrsroC1Dc=";
+
   # Les messages de Loquet seulement : ce système n'a pas de disque.
   failures =
     module:
@@ -209,6 +223,110 @@ let
         "wg-friends"
         "wg-pair"
       ];
+
+    "un lien par un relais est accepté, avec les clés de ses appareils" =
+      let
+        module.imports = [
+          (throughRelay {
+            server = { };
+            device = {
+              publicKey = aliceKey;
+              presharedKeyFile = "/run/agenix/alice";
+            };
+          })
+          {
+            # Le même appareil dans un autre groupe, et un de Mes PC.
+            services.loquet = {
+              groups.work = {
+                link = "wg-friends";
+                members.alice.devices.laptop = {
+                  addresses = [
+                    "10.90.0.3"
+                    "10.90.0.4"
+                  ];
+                  publicKey = aliceKey;
+                };
+              };
+              ownDevices.desktop = {
+                link = "wg-friends";
+                addresses = [ "10.90.0.5" ];
+                publicKey = "QfcdgfMDE1opQGr8hoP24oUF8aBFPMlYv2odI8o0JHo=";
+              };
+            };
+          }
+        ];
+        inherit ((evaluate module).services.loquet.links.wg-friends) peers;
+      in
+      failures module == [ ]
+      && acceptsValues module
+      &&
+        map (peer: peer.addresses) peers == [
+          [ "10.90.0.5" ]
+          [
+            "10.90.0.3"
+            "10.90.0.4"
+          ]
+        ];
+
+    "un appareil sans clé est refusé derrière un relais" =
+      mentions [ "groups.friends.members.alice.devices.laptop" "publicKey" "relais" ]
+        (
+          failures (throughRelay {
+            server = { };
+            device = { };
+          })
+        );
+
+    "une clé d'appareil est refusée sans relais" =
+      mentions [ "groups.friends.members.alice.devices.laptop" "n'est pas un relais" ]
+        (
+          failures (throughRelay {
+            server.relay = false;
+            device.publicKey = aliceKey;
+          })
+        );
+
+    "un relais sans adresse est refusé" = mentions [ "wg-friends" "server.endpoint" ] (
+      failures (throughRelay {
+        server.endpoint = lib.mkForce null;
+        device.publicKey = aliceKey;
+      })
+    );
+
+    "un appareil qui a la clé du relais est refusé" = mentions [ "wg-friends" "relais lui-même" ] (
+      failures (throughRelay {
+        server = { };
+        device = { inherit (server) publicKey; };
+      })
+    );
+
+    "une adresse à deux clés derrière un relais est refusée" =
+      mentions [ "wg-friends" "10.90.0.3" "clés différentes" ]
+        (
+          failures (
+            lib.recursiveUpdate
+              (throughRelay {
+                server = { };
+                device.publicKey = aliceKey;
+              })
+              {
+                services.loquet.groups.friends.members.bob.devices.tower = {
+                  addresses = [ "10.90.0.3" ];
+                  publicKey = "QfcdgfMDE1opQGr8hoP24oUF8aBFPMlYv2odI8o0JHo=";
+                };
+              }
+          )
+        );
+
+    "un relais joint par lui-même est refusé" = mentions [ "wg-friends" "lui-même" ] (
+      failures (throughRelay {
+        server = { };
+        device = {
+          publicKey = aliceKey;
+          addresses = [ "192.0.2.1" ];
+        };
+      })
+    );
 
     "un groupe dont le lien n'existe pas est refusé" = mentions [ "friends" "wg-typo" ] (failures {
       services.loquet.groups.friends.link = lib.mkForce "wg-typo";

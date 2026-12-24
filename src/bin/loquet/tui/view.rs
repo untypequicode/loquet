@@ -335,7 +335,10 @@ fn catalog(frame: &mut Frame, app: &App, area: Rect) {
                 texts.imported
             };
             let room = width.saturating_sub(6 + names + text_width(from));
-            let details = format!("{} · {}", crate::join(&link.addresses), link.end());
+            let mut details = format!("{} · {}", crate::join(&link.addresses), link.end());
+            if link.relay {
+                details += &format!(" · {}", messages.relay);
+            }
             let mut line = Line::from(vec![
                 pad(&link.name, names).into(),
                 clip(&details, room).dim(),

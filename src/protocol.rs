@@ -204,6 +204,13 @@ pub struct Export {
     pub link: String,
     /// Le lien importé, que NixOS ne connaît pas encore.
     pub imported: Option<ImportedLink>,
+    /// Les clés des appareils, si le lien passe par un relais.
+    #[serde(default)]
+    pub public_keys: BTreeMap<IpAddr, Key>,
+    /// Retirées du groupe : le lien passe par un relais, et on ne sait pas à quelle clé elles
+    /// mènent.
+    #[serde(default)]
+    pub without_key: Vec<IpAddr>,
     /// Les services du groupe que ni NixOS ni Loquet ne connaissent.
     pub services: Vec<Service>,
     /// L'appareil principal des membres exportés avec plusieurs appareils.
@@ -368,6 +375,9 @@ pub struct LinkInfo {
     /// Le port où ce PC l'attend.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listen_port: Option<u16>,
+    /// Le serveur transmet sans pouvoir lire : chaque appareil a sa clé.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub relay: bool,
 }
 
 impl LinkInfo {

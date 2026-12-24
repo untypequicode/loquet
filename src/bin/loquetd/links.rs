@@ -2,7 +2,7 @@
 //! permanents, de ce qui est ouvert et de Mes PC, et elles seules.
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io,
     net::IpAddr,
@@ -13,7 +13,7 @@ use std::{
 use loquet::protocol::{Group, Scope};
 
 use crate::{
-    Config,
+    Config, Link,
     access::{Via, grants},
     filter::{RUNTIME_DIR, replace_file},
     imports::{self, is_imported},
@@ -65,7 +65,7 @@ pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Res
     // Un lien en panne ne doit pas empêcher de mettre à jour les autres.
     let mut result = Ok(());
     for (name, link, addresses) in running {
-        if let Err(error) = route(name, &link.public_key, &addresses) {
+        if let Err(error) = route(name, link, &addresses) {
             result = Err(io::Error::other(format!("{name}: {error}")));
         }
     }
@@ -83,7 +83,7 @@ pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Res
 }
 
 /// Active un lien importé qui vient d'être créé, avec ses adresses du moment.
-pub fn start(config: &Config, store: &Store, name: &str, server_key: &str) -> io::Result<()> {
+pub fn start(config: &Config, store: &Store, name: &str, link: &Link) -> io::Result<()> {
     // [`update`] change les adresses avant de regarder si le lien est actif : avec ce
     // verrou, l'un des deux voit toujours les dernières.
     let lock = File::open(lock_file())?;
@@ -96,7 +96,7 @@ pub fn start(config: &Config, store: &Store, name: &str, server_key: &str) -> io
         .filter_map(|prefix| prefix.split('/').next()?.parse().ok())
         .filter(|address| network.forbids(Some(name), address).is_none())
         .collect();
-    route(name, server_key, &addresses)
+    route(name, link, &addresses)
 }
 
 fn directory() -> PathBuf {
@@ -115,13 +115,29 @@ pub fn is_running(name: &str) -> bool {
     u32::from_str_radix(flags, 16).is_ok_and(|flags| flags & IFF_UP != 0)
 }
 
-fn route(name: &str, server_key: &str, addresses: &BTreeSet<IpAddr>) -> io::Result<()> {
-    let prefixes: Vec<String> = addresses.iter().map(host_prefix).collect();
-    let allowed = prefixes.join(",");
-    run(
-        "wg",
-        &["set", name, "peer", server_key, "allowed-ips", &allowed],
-    )?;
+fn route(name: &str, link: &Link, addresses: &BTreeSet<IpAddr>) -> io::Result<()> {
+    // Un relais ne reçoit aucune adresse : seuls les appareils au-delà en ont.
+    let mut allowed: BTreeMap<&str, Vec<String>> = match &link.peers {
+        None => [(link.public_key.as_str(), Vec::new())].into(),
+        Some(peers) => {
+            let keys = peers.iter().map(|peer| peer.public_key.as_str());
+            keys.map(|key| (key, Vec::new())).collect()
+        }
+    };
+    let mut prefixes = Vec::new();
+    for address in addresses {
+        if let Some(key) = link.key_for(address) {
+            allowed.entry(key).or_default().push(host_prefix(address));
+            prefixes.push(host_prefix(address));
+        }
+    }
+    for (key, allowed) in allowed {
+        let allowed = allowed.join(",");
+        run("wg", &["set", name, "peer", key, "allowed-ips", &allowed])?;
+    }
+    if link.peers.is_some() {
+        call_relay(name, &link.public_key)?;
+    }
     for prefix in &prefixes {
         run("ip", &["route", "replace", prefix, "dev", name])?;
     }
@@ -143,6 +159,17 @@ fn route(name: &str, server_key: &str, addresses: &BTreeSet<IpAddr>) -> io::Resu
                 run("ip", &[family, "route", "del", prefix, "dev", name])?;
             }
         }
+    }
+    Ok(())
+}
+
+/// Fait signe au relais sans attendre le prochain maintien de connexion : ce PC a peut-être
+/// changé de réseau, et personne ne peut le joindre avant. Le noyau envoie ce message quand
+/// le maintien devient actif.
+fn call_relay(name: &str, key: &str) -> io::Result<()> {
+    for seconds in ["0", "25"] {
+        let keepalive = ["set", name, "peer", key, "persistent-keepalive", seconds];
+        run("wg", &keepalive)?;
     }
     Ok(())
 }

@@ -155,7 +155,7 @@ fn progress((permitted, verdict): &(bool, Verdict)) -> (bool, u8) {
             Blocked::Lockdown => 0,
             Blocked::NoAddress { .. } => 1,
             Blocked::NotShared { .. } => 2,
-            Blocked::NoLink { .. } => 3,
+            Blocked::NoLink { .. } | Blocked::NoKey { .. } => 3,
             Blocked::LinkStopped { .. } => 4,
             Blocked::GroupOff { .. } => 5,
             Blocked::OpeningExpired { .. } => 6,
@@ -202,6 +202,14 @@ impl Checker<'_> {
             .collect();
         if own.is_empty() {
             return blocked(Blocked::NoAddress { group: name() });
+        }
+
+        if let Some(link) = self.config.links.get(interface)
+            && link.key_for(address).is_none()
+        {
+            return blocked(Blocked::NoKey {
+                link: interface.to_owned(),
+            });
         }
 
         let granted = |group: &Group| -> Vec<Grant> {

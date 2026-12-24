@@ -16,6 +16,7 @@ pub struct Messages {
     pub usage: &'static str,
     pub no_groups: &'static str,
     pub no_links: &'static str,
+    pub relay: &'static str,
     pub own_devices: &'static str,
     pub shared_devices: &'static str,
     pub not_on_tailscale: &'static str,
@@ -154,6 +155,7 @@ pub struct Messages {
     pub blocked_by_lockdown: &'static str,
     pub no_address: &'static str,
     pub link_stopped: &'static str,
+    pub no_key: &'static str,
     /// `{}` : l'appareil.
     pub not_shared: &'static str,
     pub group_off: &'static str,
@@ -172,6 +174,7 @@ pub struct Messages {
     /// `{}` : les services ou les adresses.
     pub export_sensitive: &'static str,
     pub export_unreachable: &'static str,
+    pub export_without_key: &'static str,
     pub export_lost_services: &'static str,
     /// `{}` : les membres et leurs appareils.
     pub export_without_tailscale: &'static str,
@@ -260,6 +263,7 @@ accent, espace ni majuscule : « status » l'affiche.
 check : TCP par défaut. Rend 0 pour oui, 1 pour non, 2 sans réponse.",
     no_groups: "Aucun groupe.",
     no_links: "Aucun lien.",
+    relay: "relais",
     own_devices: "Mes PC (toujours ouvert)",
     shared_devices: "Appareils partagés par Tailscale, encore à aucun membre",
     not_on_tailscale: "absent de Tailscale",
@@ -415,6 +419,8 @@ un appareil partagé avec toi de se connecter à ce PC, sauf si tu partages auss
     no_address: "Dans le groupe « {} », ce membre n'a aucune adresse que le lien peut joindre. \
 Ajoute-la avec « loquet device add ».",
     link_stopped: "Le lien « {} » est arrêté. « systemctl status 'loquet-*link*' » dit pourquoi.",
+    no_key: "Le lien « {} » passe par un relais, et rien ne dit à quelle clé mène cette adresse. \
+Déclare l'appareil avec sa publicKey dans la config NixOS.",
     not_shared: "Tailscale ne montre pas l'appareil associé à « {} ». Son partage a pu être retiré, \
 ou Tailscale est arrêté sur ce PC.",
     group_off: "Le groupe « {} » est éteint, ou ouvert sans cet accès. Ouvre-le avec « loquet open ».",
@@ -443,6 +449,8 @@ Sinon, n'importe pas ce code sans renommer l'un des deux : leurs autorisations s
 ouvert dès le démarrage, sans mot de passe ni limite de durée.",
     export_unreachable: "Adresses retirées, car ce PC n'a pas d'adresse de la même famille, \
 IPv4 ou IPv6, sur le lien : {}.",
+    export_without_key: "Adresses retirées, car le lien passe par un relais et rien ne dit à quelle \
+clé elles mènent : {}.",
     export_lost_services: "Services retirés, car ils n'existent plus : {}.",
     export_without_tailscale: "Lien Tailscale retiré, car un groupe déclaré dans NixOS n'est joignable que \
 par WireGuard : {}.",
@@ -535,6 +543,7 @@ space or capital: \"status\" shows it.
 check: TCP by default. Returns 0 for yes, 1 for no, 2 without an answer.",
     no_groups: "No groups.",
     no_links: "No links.",
+    relay: "relay",
     own_devices: "Own devices (always open)",
     shared_devices: "Devices shared through Tailscale, not attached to a member yet",
     not_on_tailscale: "missing from Tailscale",
@@ -690,6 +699,8 @@ shared with you from connecting to this PC, unless you also share this PC with t
     no_address: "In the group \"{}\", this member has no address that the link can reach. \
 Add it with \"loquet device add\".",
     link_stopped: "The link \"{}\" is stopped. \"systemctl status 'loquet-*link*'\" tells why.",
+    no_key: "The link \"{}\" goes through a relay, and nothing tells which key this address leads to. \
+Declare the device with its publicKey in the NixOS config.",
     not_shared: "Tailscale does not show the device attached to \"{}\". It may no longer be shared, \
 or Tailscale is stopped on this PC.",
     group_off: "The group \"{}\" is off, or open without this access. Open it with \"loquet open\".",
@@ -718,6 +729,8 @@ Otherwise, do not import this code without renaming one of them: their permissio
 open from boot, with no password and no time limit.",
     export_unreachable: "Addresses left out, because this PC has no address of the same family, \
 IPv4 or IPv6, on the link: {}.",
+    export_without_key: "Addresses left out, because the link goes through a relay and nothing tells \
+which key they lead to: {}.",
     export_lost_services: "Services left out, because they no longer exist: {}.",
     export_without_tailscale: "Tailscale link left out, because a group declared in NixOS can only be reached \
 through WireGuard: {}.",
