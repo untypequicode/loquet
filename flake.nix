@@ -13,6 +13,9 @@
     {
       packages = forAllSystems (pkgs: rec {
         loquet = pkgs.callPackage ./nix/package.nix { };
+        # Sans aucune bibliothèque : l'image ne contient que ce programme.
+        loquet-relay = pkgs.pkgsStatic.callPackage ./nix/relay.nix { };
+        loquet-relay-image = pkgs.callPackage ./nix/relay-image.nix { inherit loquet-relay; };
         default = loquet;
       });
 
@@ -35,6 +38,15 @@
               import file {
                 inherit lib;
                 loquetModule = self.nixosModules.loquet;
+              }
+            );
+          relayTest =
+            file:
+            pkgs.testers.runNixOSTest (
+              import file {
+                inherit lib;
+                loquetModule = self.nixosModules.loquet;
+                relayImage = self.packages.${pkgs.stdenv.hostPlatform.system}.loquet-relay-image;
               }
             );
         in
@@ -62,6 +74,10 @@
           import = vmTest ./nix/tests/import.nix;
           openings = vmTest ./nix/tests/openings.nix;
           permanent-group = vmTest ./nix/tests/permanent-group.nix;
+          full-tunnel-relay = relayTest ./nix/tests/full-tunnel-relay.nix;
+          relay = relayTest ./nix/tests/relay.nix;
+          relay-hostile = relayTest ./nix/tests/relay-hostile.nix;
+          relay-invitations = relayTest ./nix/tests/relay-invitations.nix;
           restricted-group = vmTest ./nix/tests/restricted-group.nix;
           services = vmTest ./nix/tests/services.nix;
           status = vmTest ./nix/tests/status.nix;

@@ -1,9 +1,11 @@
 //! Ce qu'il faut pour rendre permanent un groupe limité. C'est `loquet` qui l'écrit en
 //! code Nix. Rien ici ne vient des clés.
 
+use std::collections::BTreeMap;
+
 use loquet::{
     protocol::{Access, Export, Group, ImportedLink, Ports, Refusal, Scope},
-    wireguard::LINK_PREFIX,
+    wireguard::{Key, LINK_PREFIX},
 };
 
 use crate::{
@@ -30,10 +32,15 @@ pub fn export(
         return Err(Refusal::OnlyTailscale(name.to_owned()));
     }
     let links = config.clone().with_imported(store).links;
-    let own_addresses = match links.get(link) {
-        Some(link) => &link.addresses,
-        None => return Err(Refusal::UnknownLink(link.to_owned())),
-    };
+    if store
+        .links()
+        .get(link)
+        .is_some_and(|link| link.relay().is_some())
+    {
+        return Err(Refusal::OnlyRelay(name.to_owned()));
+    }
+    let known = links.get(link);
+    let known = known.ok_or_else(|| Refusal::UnknownLink(link.to_owned()))?;
     let (link, imported) = name_in_nixos(link, config, store);
     let catalog = store.catalog(&config.services);
     let declared_twice = is_declared_twice(groups, group);
@@ -42,12 +49,22 @@ pub fn export(
 
     // Le module refuse une adresse que le lien ne peut pas joindre, et un appareil
     // sans adresse.
+    // Par un relais, il refuse aussi un appareil sans clé.
+    let (mut public_keys, mut without_key) = (BTreeMap::new(), Vec::new());
     let (mut unreachable, mut without_tailscale) = (Vec::new(), Vec::new());
     for member in &mut group.members {
         for device in &mut member.devices {
             device.addresses.retain(|address| {
-                let mut own = own_addresses.iter();
+                let mut own = known.addresses.iter();
                 let reachable = own.any(|own| own.is_ipv6() == address.is_ipv6());
+                if reachable && known.peers.is_some() {
+                    let key = known.key_for(address);
+                    let Some(key) = key.and_then(|key| Key::try_from(key.to_owned()).ok()) else {
+                        without_key.push(*address);
+                        return false;
+                    };
+                    public_keys.insert(*address, key);
+                }
                 if !reachable {
                     unreachable.push(*address);
                 }
@@ -92,6 +109,8 @@ pub fn export(
     Ok(Export {
         link,
         imported,
+        public_keys,
+        without_key,
         services,
         primaries,
         declared_twice,

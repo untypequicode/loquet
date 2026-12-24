@@ -164,6 +164,12 @@ in
         exits_by(MAISON, MAISON6, timeout=timeout)
         dns_answers("maison", timeout=timeout)
 
+    def dns():
+        shown = pc.succeed("resolvectl dns; resolvectl domain")
+        # Un lien relancé par le test a un autre numéro, et un conteneur retiré peut rester.
+        lines = [line.split("(", 1)[-1] for line in shown.splitlines()]
+        return sorted(line for line in lines if not line.startswith("ve-c"))
+
     def network_wakes():
         return int(pc.succeed("journalctl -b -u loquet-network.service | grep -c 'Finished' || true"))
 
@@ -175,7 +181,7 @@ in
         exits_by(DIRECT, DIRECT6, timeout=90)
         pc.wait_until_succeeds("resolvectl domain eth1 | grep -w corp.example", timeout=30)
         leaks_are_seen()
-        dns_before = pc.succeed("resolvectl dns; resolvectl domain")
+        dns_before = dns()
 
     with subtest("le tunnel tient quand le réseau et le DNS sont relancés"):
         with NoLeak("restarts"):
@@ -243,7 +249,7 @@ in
 
     with subtest("la coupure d'urgence n'attend pas un DNS bloqué"):
         run("vpn off")
-        t.assertEqual(pc.succeed("resolvectl dns; resolvectl domain"), dns_before)
+        t.assertEqual(dns(), dns_before)
         pc.wait_until_succeeds(http("10.90.0.1"), timeout=30)
         pc.succeed("systemctl kill -s STOP systemd-resolved.service")
         pc.execute("(" + loquet("vpn on wg-maison") + ") >/tmp/on 2>&1 &")

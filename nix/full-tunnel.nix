@@ -136,13 +136,21 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    assertions = lib.mapAttrsToList (name: link: {
-      assertion = !link.autoStart;
-      message = ''
-        services.loquet.links.${name} : startAwayFrom décide seul quand ce lien démarre. Retire
-        autoStart = true.
-      '';
-    }) away;
+    assertions =
+      lib.mapAttrsToList (name: link: {
+        assertion = !(link.fullTunnel.allow && link.server.relay);
+        message = ''
+          services.loquet.links.${name} : un relais ne transmet que d'un PC à l'autre. Retire
+          fullTunnel.allow = true : ce lien ne peut pas servir de tunnel complet.
+        '';
+      }) cfg.links
+      ++ lib.mapAttrsToList (name: link: {
+        assertion = !link.autoStart;
+        message = ''
+          services.loquet.links.${name} : startAwayFrom décide seul quand ce lien démarre. Retire
+          autoStart = true.
+        '';
+      }) away;
 
     # Un filtrage strict du chemin de retour doit tenir compte de la marque du trafic
     # chiffré : sinon, il refuserait les réponses du serveur du tunnel.
