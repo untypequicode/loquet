@@ -40,6 +40,9 @@ const DEFAULT_LINK: &str = "relais";
 /// Les demandes portées d'un coup à un même relais.
 const MAX_TASKS: usize = 8;
 
+/// Les invitations annulées qu'un relais n'a pas encore effacées.
+const MAX_CANCELLED: usize = 100;
+
 /// Les dernières invitations finies, pour celui qui attend devant son terminal.
 const MAX_OUTCOMES: usize = 16;
 
@@ -104,6 +107,9 @@ struct Join {
     address: Option<Ipv4Addr>,
     expires: u64,
     member: String,
+    /// Le propriétaire a donné ce nom : un membre qui l'a déjà est bien le même.
+    #[serde(default)]
+    chosen: bool,
     group: String,
     /// Le relais a dit s'il connaît ce PC, dont l'adresse est donc la bonne.
     greeted: bool,
@@ -308,9 +314,21 @@ impl Service {
         let group = received.group.map_or_else(|| short(&link), str::to_owned);
         let mut member = String::new();
         if let Some(inviter) = &invitation.inviter {
-            member = received
-                .member
-                .map_or_else(|| safe_name(&inviter.name), str::to_owned);
+            // L'adresse vient de l'invitant : elle ne doit rien prendre ici.
+            let network = Network::read(&self.config, &state.store);
+            let address = IpAddr::from(inviter.address);
+            if let Some(kind) = network.forbids_received(Some(&link), &address) {
+                return Err(Refusal::AddressConflict(address, kind));
+            }
+            member = match received.member {
+                Some(member) => member.to_owned(),
+                None => {
+                    // Le nom vient de l'autre PC. Il commence par celui du lien, pour ne
+                    // prendre celui de rien d'autre.
+                    let name = format!("{}-{}", short(&link), safe_name(&inviter.name));
+                    self.free_member(&state.store, &name)?
+                }
+            };
             // Un nom refusé l'est tout de suite, tant que quelqu'un peut en choisir un autre.
             let mut attempt = state.clone();
             self.add_to_group(&mut attempt, &group, &link, &member)?;
@@ -326,6 +344,7 @@ impl Service {
             address: invitation.address,
             expires: invitation.expires,
             member,
+            chosen: received.member.is_some(),
             group,
             greeted: false,
             delivered: false,
@@ -340,6 +359,18 @@ impl Service {
         Ok((ticket, group))
     }
 
+    /// Ce nom, ou le même avec un numéro si un membre l'a déjà, ou l'aura bientôt.
+    fn free_member(&self, store: &Store, name: &str) -> Result<String, Refusal> {
+        let groups = self.groups(store);
+        let members = groups.iter().flat_map(|group| &group.members);
+        let mut taken: BTreeSet<&String> = members.map(|member| &member.name).collect();
+        for (_, _, relay) in store.relays() {
+            taken.extend(relay.joins.values().map(|join| &join.member));
+        }
+        let free = numbered(name).find(|name| !taken.contains(name));
+        free.ok_or_else(|| Refusal::InvalidName(name.to_owned()))
+    }
+
     /// Le nom du nouveau lien. Sa clé privée est créée ici, et chiffrée pour cette machine.
     fn create_link(
         &self,
@@ -352,7 +383,7 @@ impl Service {
         };
         let network = Network::read(&self.config, store);
         for address in [address, invitation.control] {
-            if let Some(kind) = network.forbids_own(&address.into()) {
+            if let Some(kind) = network.forbids_received(None, &address.into()) {
                 return Err(Refusal::AddressConflict(address.into(), kind));
             }
         }
@@ -451,9 +482,14 @@ impl Service {
     /// Ce qu'il y a à porter aux relais, s'il y a quelque chose.
     pub fn relay_work(&self) -> Vec<RelayTask> {
         let store = &self.state().store;
+        let network = Network::read(&self.config, store);
         let name = own_name();
         let relays = store.relays().filter_map(|(link, imported, relay)| {
             let own = own_address(imported)?;
+            // Son adresse est celle d'une autre machine sur ce réseau.
+            if network.forbids_relay(link).is_some() {
+                return None;
+            }
             let asks = relay.tasks(server_key(imported)?, own, &name);
             Some(asks.into_iter().map(move |ask| RelayTask {
                 link: link.clone(),
@@ -485,6 +521,18 @@ impl Service {
         match (ask, answer) {
             (Ask::Hello, Answer::Hello(known)) => {
                 self.greeted(state, link, known.is_some(), &network)?;
+                // Le relais dit aux autres celle qu'il lui a donnée : ce PC doit s'y tenir.
+                let own = state.store.links().get(link).and_then(own_address);
+                if let Some(address) = known.and_then(|known| known.address)
+                    && Some(address) != own
+                    && relay_mut(&mut state.store, link)?.peers.is_empty()
+                    && is_neighbor(relay_mut(&mut state.store, link)?.control, address)
+                    && network
+                        .forbids_received(Some(link), &address.into())
+                        .is_none()
+                {
+                    state.store.move_link(link, address.into());
+                }
                 if let Some(known) = known {
                     let relay = relay_mut(&mut state.store, link)?;
                     (relay.registered, relay.admin) = (true, known.admin);
@@ -516,6 +564,9 @@ impl Service {
                     is_neighbor(relay.control, address)
                         && Some(address) != own
                         && !relay.is_peer(&address.into())
+                        && network
+                            .forbids_received(Some(link), &address.into())
+                            .is_none()
                 });
                 if let Some(invited) = relay.invitations.get_mut(ticket)
                     && invited.step == Step::Asked
@@ -591,7 +642,7 @@ impl Service {
                     *ticket,
                     RelayFailure::Refused(loquet_control::Refusal::NotAllowed),
                 )),
-                Some(new) if network.forbids_own(&new.into()).is_some() => {
+                Some(new) if network.forbids_received(Some(link), &new.into()).is_some() => {
                     failed.push((*ticket, RelayFailure::UnsafeAddress));
                 }
                 Some(new) => address = Some(new),
@@ -653,7 +704,14 @@ impl Service {
                 state.remember(ticket, progress);
                 return Ok(());
             }
-            let mut names = numbered(&join.member);
+            // Seul un nom donné par le propriétaire désigne un membre déjà là.
+            let others = self.groups(&state.store);
+            let is_taken = |name: &String| {
+                let mut members = others.iter().flat_map(|group| &group.members);
+                members.any(|member| member.name == *name)
+            };
+            let mut names = numbered(&join.member)
+                .filter(|name| join.chosen && *name == join.member || !is_taken(name));
             let added = names.find_map(|member| {
                 let mut attempt = state.clone();
                 match self.add_to_group(&mut attempt, &join.group, link, &member) {
@@ -706,9 +764,9 @@ impl Service {
         let invited = invited.filter(|invited| {
             invited.expires > unix_time() && matches!(invited.step, Step::Open { .. })
         });
+        // Inconnue : rien à retenir, un relais peut en inventer sans fin. Celles que ce PC a
+        // annulées ou laissées expirer lui sont déjà signalées.
         let (Some(invited), Some(server)) = (invited, server) else {
-            // Inconnue, expirée ou déjà utilisée : le relais n'a pas à la garder.
-            relay.cancelled.insert(ticket);
             return Ok(());
         };
         let context = Context {
@@ -721,6 +779,15 @@ impl Service {
         let Some(joining) = joining.filter(|_| is_other) else {
             return self.fail(state, link, &ticket, RelayFailure::Tampered);
         };
+
+        // Un PC que le relais ne connaît pas prend l'adresse qu'il lui a réservée. Un autre garde
+        // la sienne, que le relais dit aussi : l'un des deux ne suffit pas pour en changer.
+        let Step::Open { address: reserved } = invited.step else {
+            return Ok(());
+        };
+        if !is_expected(joining.address, reserved, arrival.registered) {
+            return self.fail(state, link, &ticket, RelayFailure::UnsafeAddress);
+        }
 
         let acceptance = Acceptance {
             address: own.ok_or_else(|| Refusal::UnknownLink(link.to_owned()))?,
@@ -766,7 +833,7 @@ impl Service {
         let address = IpAddr::from(peer.address);
         let own = state.store.links().get(link).and_then(own_address);
         let network = Network::read(&self.config, &state.store);
-        if let Some(kind) = network.forbids(Some(link), &address) {
+        if let Some(kind) = network.forbids_received(Some(link), &address) {
             return Err(Refusal::AddressConflict(address, kind));
         }
         let groups = self.groups(&state.store);
@@ -800,12 +867,7 @@ impl Service {
             return Ok(Some(known.name.clone()));
         }
         let before = state.clone();
-        // Un appareil ne peut pas avoir le nom simple de son membre, souvent tiré du même PC.
-        let other = format!("{}-pc", peer.name);
-        let other = (!peer.name.ends_with("pc")).then_some(other);
-        let mut names: Vec<String> = numbered(&peer.name).collect();
-        names.splice(1..1, other);
-        for device in names {
+        for device in numbered(&device_name(member, &peer.name)) {
             // Une autre machine du même nom : ses adresses seraient ajoutées à celle-là.
             if devices.iter().any(|known| known.name == device) {
                 continue;
@@ -960,6 +1022,12 @@ impl Store {
         members
     }
 
+    /// Le nombre de PC que le relais de ce lien doit encore séparer de celui-ci.
+    pub fn to_separate(&self, link: &str) -> usize {
+        let relay = self.links().get(link).and_then(Imported::relay);
+        relay.map_or(0, |relay| relay.separated.len())
+    }
+
     /// Vrai si le membre n'a cette adresse que par un relais.
     pub fn is_on_relay(&self, address: &IpAddr) -> bool {
         self.relays().any(|(_, _, relay)| relay.is_peer(address))
@@ -984,10 +1052,21 @@ pub fn reconcile(store: &mut Store) {
             !addresses.contains(&IpAddr::from(*address))
         });
         relay.separated.extend(gone.map(|(key, _)| key));
+        // Retiré avant que le relais ne sache qu'il est accepté : le lui dire ferait revenir la
+        // paire.
+        let peers = &relay.peers;
+        let refused = relay.invitations.extract_if(.., |_, invited| {
+            matches!(&invited.step, Step::Accepted { key, .. } if !peers.contains_key(key))
+        });
+        relay.cancelled.extend(refused.map(|(ticket, _)| ticket));
         let left = relay.invitations.extract_if(.., |_, invited| {
             !members.contains(&(invited.group.clone(), invited.member.clone()))
         });
         relay.cancelled.extend(left.map(|(ticket, _)| ticket));
+        // Un relais qui ne répond plus à cela les oubliera à leur fin.
+        while relay.cancelled.len() > MAX_CANCELLED {
+            relay.cancelled.pop_first();
+        }
     }
 }
 
@@ -1089,6 +1168,11 @@ fn own_name() -> String {
     safe_name(name.split('.').next().unwrap_or_default())
 }
 
+/// Vrai si l'adresse que donne un invité est celle que le relais a pour lui.
+fn is_expected(given: Ipv4Addr, reserved: Option<Ipv4Addr>, registered: Option<Ipv4Addr>) -> bool {
+    Some(given) == registered.or(reserved)
+}
+
 /// Un nom venu d'un autre PC : seulement de quoi faire un nom simple.
 fn safe_name(name: &str) -> String {
     let kept = name
@@ -1102,6 +1186,20 @@ fn safe_name(name: &str) -> String {
     } else {
         "pc".to_owned()
     }
+}
+
+/// Le nom d'un appareil reçu commence toujours par celui de son membre : seul, il pourrait être
+/// celui d'une machine que d'autres programmes cherchent, comme `nas` ou `wpad`.
+fn device_name(member: &str, name: &str) -> String {
+    let prefix = format!("{member}-");
+    if name.starts_with(&prefix) {
+        return name.to_owned();
+    }
+    // Assez court pour un nom simple, même numéroté.
+    let member: String = member.chars().take(30).collect();
+    let name: String = name.chars().take(25).collect();
+    let same = member == name || member.ends_with(&format!("-{name}"));
+    format!("{}-{}", member.trim_end(), if same { "pc" } else { &name })
 }
 
 /// Ce nom, puis d'autres au cas où il est pris.
@@ -1137,4 +1235,132 @@ fn wg(command: &str, input: &str) -> io::Result<String> {
 pub fn unix_time() -> u64 {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
     now.unwrap_or_default().as_secs()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::services::Catalog;
+
+    fn key(number: u8) -> Key {
+        Key([number; 32])
+    }
+
+    fn relay() -> Relay {
+        Relay {
+            own_key: key(1),
+            control: Ipv4Addr::new(10, 91, 0, 1),
+            admin: true,
+            registered: true,
+            peers: BTreeMap::new(),
+            invitations: BTreeMap::new(),
+            joins: BTreeMap::new(),
+            separated: BTreeSet::new(),
+            cancelled: BTreeSet::new(),
+        }
+    }
+
+    fn store(relay: Relay) -> Store {
+        let config = WireguardConfig {
+            private_key: SecretKey::try_from(key(9).to_string()).unwrap(),
+            addresses: vec!["10.91.0.2".parse().unwrap()],
+            mtu: None,
+            server_key: wireguard::Key::try_from(key(8).to_string()).unwrap(),
+            preshared_key: None,
+            endpoint: Endpoint::try_from("192.0.2.1:51877".to_owned()).unwrap(),
+        };
+        let mut store = Store::default();
+        let link = Imported::from(&config).with_relay(relay);
+        store.add_link("lq-relais".to_owned(), link, None);
+        store
+    }
+
+    fn invited(step: Step) -> Invited {
+        Invited {
+            secret: Secret::random().unwrap(),
+            member: "bob".to_owned(),
+            group: "amis".to_owned(),
+            created_member: false,
+            expires: unix_time() + 60,
+            step,
+        }
+    }
+
+    /// L'appareil de bob a été retiré avant que le relais ne sache qu'il est accepté.
+    #[test]
+    fn a_removed_device_is_never_accepted_afterwards() {
+        let context = Context {
+            relay: key(8),
+            inviter: key(1),
+            guest: key(2),
+        };
+        let address = Ipv4Addr::new(10, 91, 0, 3);
+        let secret = Secret::random().unwrap();
+        let reply = secret.seal_acceptance(&Acceptance { address }, &context);
+        let accepted = invited(Step::Accepted {
+            key: key(2),
+            device: "bob-pc".to_owned(),
+            reply: reply.unwrap(),
+        });
+        let ticket = accepted.secret.ticket();
+        let mut relay = relay();
+        relay.peers.insert(key(2), address);
+        relay.invitations.insert(ticket, accepted);
+        let mut store = store(relay);
+        // Il est encore membre du groupe : seul son appareil est parti.
+        let (group, member) = ("amis".to_owned(), "bob".to_owned());
+        let add = Change::GroupAdd {
+            group: group.clone(),
+        };
+        for change in [add, Change::MemberAdd { group, member }] {
+            let applied = store.apply(&change, &[], &Catalog::builtin());
+            assert!(applied.is_ok());
+        }
+        reconcile(&mut store);
+        let relay = relay_mut(&mut store, "lq-relais").unwrap();
+        let tasks = relay.tasks(key(8), Ipv4Addr::new(10, 91, 0, 2), "pc");
+        assert_eq!(
+            tasks,
+            [Ask::Cancel { ticket }, Ask::Separate { key: key(2) }]
+        );
+        assert_eq!(store.to_separate("lq-relais"), 1);
+    }
+
+    #[test]
+    fn cancelled_invitations_are_bounded() {
+        let mut relay = relay();
+        for _ in 0..500 {
+            relay.cancelled.insert(Secret::random().unwrap().ticket());
+        }
+        let mut store = store(relay);
+        reconcile(&mut store);
+        let relay = relay_mut(&mut store, "lq-relais").unwrap();
+        assert_eq!(relay.cancelled.len(), MAX_CANCELLED);
+    }
+
+    #[test]
+    fn a_guest_keeps_the_address_the_relay_has_for_it() {
+        let [given, other] = [3, 4].map(|last| Ipv4Addr::new(10, 91, 0, last));
+        assert!(is_expected(given, Some(given), None));
+        assert!(!is_expected(given, Some(other), None));
+        assert!(is_expected(given, Some(other), Some(given)));
+        assert!(!is_expected(given, Some(given), Some(other)));
+        assert!(!is_expected(given, None, None));
+    }
+
+    #[test]
+    fn a_received_device_name_starts_with_its_member() {
+        for (member, name, expected) in [
+            ("bob", "nas", "bob-nas"),
+            ("bob", "bob", "bob-pc"),
+            ("bob", "bob-tour", "bob-tour"),
+            // Pas seulement les premières lettres.
+            ("r", "router", "r-router"),
+            ("relais-tour", "tour", "relais-tour-pc"),
+        ] {
+            assert_eq!(device_name(member, name), expected);
+        }
+        let long = device_name(&"é".repeat(63), &"x".repeat(40));
+        assert!(is_valid_name(&format!("{long}-49")));
+    }
 }

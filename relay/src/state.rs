@@ -274,6 +274,7 @@ impl State {
                     (kept.inviter == Some(from)).then_some(Arrival {
                         ticket: *ticket,
                         key: guest.key,
+                        registered: self.keys.get(&guest.key).and_then(|known| known.address),
                         request: guest.request.clone()?,
                     })
                 }))

@@ -216,7 +216,7 @@ pub fn up(config: &Config, store_file: &Path, name: &str) -> Result<(), Box<dyn 
     if let Some(mtu) = link.mtu {
         run("ip", &["link", "set", "dev", name, "mtu", &mtu.to_string()])?;
     }
-    links::start(config, &store, name, &link.into())?;
+    links::start(config, &store, name, link.into())?;
     Ok(())
 }
 

@@ -82,13 +82,31 @@ fn main() -> ExitCode {
             messages,
         ),
         Ok(Command::RelayInvite(request)) => relay::invite(&request, messages),
-        Ok(Command::RelayJoin(request)) => relay::join(&request, messages),
+        Ok(Command::RelayJoin {
+            code,
+            link,
+            member,
+            group,
+        }) => {
+            let code = code.map_or_else(|| relay::read_code(messages), Ok);
+            code.and_then(|code| {
+                let request = Request::RelayJoin {
+                    code,
+                    link,
+                    member,
+                    group,
+                };
+                relay::join(&request, messages)
+            })
+        }
         Ok(Command::RelayCancel { member }) => apply(Request::RelayCancel { member }, messages),
         Ok(Command::Relays) => relay::list(messages),
         Ok(Command::Notify) => notify::run(messages).map(|()| String::new()),
         Ok(Command::Tray { terminal }) => tray::run(terminal, messages).map(|()| String::new()),
         Ok(Command::Import { file, name }) => import::import(&file, name.as_deref(), messages),
-        Ok(Command::LinkRemove { link }) => apply(Request::LinkRemove { link }, messages),
+        Ok(Command::LinkRemove { link, force }) => {
+            apply(Request::LinkRemove { link, force }, messages)
+        }
         Ok(Command::Close { group, scope }) => apply(Request::Close { group, scope }, messages),
         Ok(Command::Lockdown { lift: false }) => apply(Request::Lockdown, messages),
         Ok(Command::Lockdown { lift: true }) => apply(Request::LiftLockdown, messages),

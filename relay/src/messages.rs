@@ -37,7 +37,7 @@ Utilisation :
   loquet-relay show                  Affiche sa clé publique, les PC et qui voit qui
   loquet-relay invite [--for <durée>] [<serveur>[:<port>]]
                                      Donne un code pour un premier PC, à taper dessus :
-                                     loquet relay join <code>
+                                     loquet relay join
                                      Ce PC peut ensuite en inviter d'autres.
   loquet-relay allow <clé> <clé>     Permet à deux PC de se joindre, sans invitation
   loquet-relay remove <clé>          Oublie un PC
@@ -57,7 +57,7 @@ Variables :
     bad_duration: "Durée invalide : il faut par exemple 30min, 24h ou 7j, une semaine au plus.",
     no_endpoint: "Où les PC peuvent-ils joindre ce serveur ? Ajoute son nom ou son adresse à la \
 commande, comme « invite relais.example.org », ou donne LOQUET_RELAY_ENDPOINT.",
-    invited: "Ce code ne sert qu'une fois, et ne sera plus affiché. Sur le PC : loquet relay join <code>",
+    invited: "Ce code ne sert qu'une fois, et ne sera plus affiché. Sur le PC : loquet relay join, puis ce code",
     key: "Clé publique du relais",
     port: "Port UDP",
     network: "Réseau des PC",
@@ -83,7 +83,7 @@ Usage:
   loquet-relay show                Show its public key, the PCs and who sees whom
   loquet-relay invite [--for <duration>] [<server>[:<port>]]
                                    Give a code for a first PC, to type on it:
-                                   loquet relay join <code>
+                                   loquet relay join
                                    This PC can then invite others.
   loquet-relay allow <key> <key>   Let two PCs reach each other, with no invitation
   loquet-relay remove <key>        Forget a PC
@@ -103,7 +103,7 @@ Variables:
     bad_duration: "Invalid duration: use for example 30min, 24h or 7d, one week at most.",
     no_endpoint: "Where can PCs reach this server? Add its name or address to the command, \
 as in \"invite relay.example.org\", or set LOQUET_RELAY_ENDPOINT.",
-    invited: "This code works only once, and will not be shown again. On the PC: loquet relay join <code>",
+    invited: "This code works only once, and will not be shown again. On the PC: loquet relay join, then this code",
     key: "Public key of the relay",
     port: "UDP port",
     network: "Network of the PCs",

@@ -148,12 +148,12 @@ in
         refused(alice, f"relay join {code}", "Mot de passe non donné", user="owner")
         t.assertIn("Aucun lien", run(alice, "link list"))
         output = run(alice, f"relay join {code}")
-        t.assertIn("« pc » est maintenant un membre", output)
+        t.assertIn("« relais-pc » est maintenant un membre", output)
         t.assertNotIn("Tu peux inviter", output)
 
     with subtest("chacun a l'autre, sans que rien ne soit ouvert"):
         pc.wait_until_succeeds("loquet relay list | grep 'alice: alice-pc'", timeout=30)
-        PC, ALICE = address_of(alice, "pc"), address_of(pc, "alice")
+        PC, ALICE = address_of(alice, "relais-pc"), address_of(pc, "alice")
         t.assertEqual(PC, pc.succeed("loquet link list").split("(")[1].split(",")[0])
         for machine in [pc, alice]:
             t.assertFalse(any(group["active"] for group in status(machine)["groups"]))
@@ -167,7 +167,7 @@ in
     with subtest("ce que chacun autorise passe, et rien d'autre"):
         run(pc, "permission add relais in tcp 80")
         alice.wait_until_succeeds(http(PC), timeout=30)
-        alice.succeed(http("pc"))
+        alice.succeed(http("relais-pc"))
         alice.fail(http(PC, 3500))
         pc.fail(http(ALICE))
         refused(pc, "link remove lq-relais", "alice")
@@ -216,7 +216,7 @@ in
         relay.succeed(compose("restart"))
         pc.start()
         pc.wait_for_unit("multi-user.target")
-        carl.wait_until_succeeds("loquet relay list | grep 'ethan: pc'", timeout=120)
+        carl.wait_until_succeeds("loquet relay list | grep 'ethan: ethan-pc'", timeout=120)
         t.assertIsNotNone(address_of(pc, "carl"))
         run(pc, "permission add amis in tcp 80", "open amis")
         run(carl, "open relais")
@@ -253,7 +253,7 @@ in
         run(alice, "relay cancel bob")
         code = invite(alice, "carl")
         output = run(carl, f"relay join {code}")
-        t.assertIn("« alice » est maintenant un membre", output)
+        t.assertIn("« relais-alice » est maintenant un membre", output)
         # Le même lien et la même clé.
         t.assertEqual(run(carl, "link list").count("lq-"), 1)
         alice.wait_until_succeeds("loquet relay list | grep 'carl: carl-pc'", timeout=30)

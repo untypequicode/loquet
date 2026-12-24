@@ -139,10 +139,10 @@ docker compose exec loquet-relay loquet-relay invite # un code pour ton PC
 Puis sur les PC, sans aucun fichier à modifier :
 
 ```sh
-loquet relay join <code>        # sur ton PC, avec le code du serveur
+loquet relay join               # sur ton PC, puis colle le code du serveur
 loquet relay invite bob         # demande ton mot de passe, donne un code pour Bob
 
-loquet relay join <code>        # sur le PC de Bob
+loquet relay join               # sur le PC de Bob, puis le code
 ```
 
 Toi et Bob êtes maintenant membres sur le PC l'un de l'autre, dans un groupe nommé `relais`, sans que rien ne soit ouvert : `loquet permission add relais in Minecraft`, puis `loquet open relais`. Le code sert une fois, pendant 24 heures. Donne-le à Bob par un moyen sûr : le premier qui s'en sert prend sa place. Le relais, lui, ne peut pas remplacer une clé. Si le PC de Bob ou le tien est éteint, tout se termine seul plus tard. `loquet relay list` dit où cela en est, et retirer Bob le retire aussi du relais.

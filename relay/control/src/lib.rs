@@ -102,6 +102,9 @@ pub struct Registered {
 pub struct Arrival {
     pub ticket: Ticket,
     pub key: Key,
+    /// L'adresse que le relais lui avait déjà donnée. Absente s'il ne le connaît pas : il doit
+    /// alors prendre celle de l'invitation.
+    pub registered: Option<Ipv4Addr>,
     pub request: Sealed,
 }
 

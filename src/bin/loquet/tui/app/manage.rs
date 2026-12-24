@@ -220,7 +220,7 @@ impl App {
                 notes: Vec::new(),
                 items: vec![Item::new(
                     texts.remove_it,
-                    Action::Confirm(Request::LinkRemove { link }),
+                    Action::Confirm(Request::LinkRemove { link, force: false }),
                 )],
                 at: 0,
             },
@@ -262,7 +262,7 @@ impl App {
                     ports: Vec::new(),
                 })
             }
-            (Some(Row::Link(link)), _) => Request::LinkRemove { link },
+            (Some(Row::Link(link)), _) => Request::LinkRemove { link, force: false },
             (Some(Row::Shared(_)), _) => {
                 self.info(self.texts().shared_no_access);
                 return;
@@ -942,7 +942,7 @@ impl App {
                 };
                 (question, self.change_purpose(change, None))
             }
-            Request::LinkRemove { link } => {
+            Request::LinkRemove { link, .. } => {
                 let done = fill(texts.link_removed, &[link]);
                 let purpose = Purpose::Manage {
                     form: None,

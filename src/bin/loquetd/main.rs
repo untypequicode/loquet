@@ -426,7 +426,18 @@ fn has_client(listener: &UnixListener) -> io::Result<bool> {
 }
 
 fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
+    // Celui qui parle au réseau ne peut rien demander d'autre, et lui seul parle pour un relais.
+    let is_relay_sync = {
+        let caller = socket_peercred(client.stream())?.uid.as_raw();
+        relay_sync::account().is_ok_and(|account| account == caller)
+    };
     let response = match client.receive() {
+        Ok(request)
+            if is_relay_sync
+                != matches!(request, Request::RelayWork | Request::RelayAnswer { .. }) =>
+        {
+            Response::Refused(Refusal::NotAuthorized)
+        }
         Ok(Request::Status) => service.status(),
         Ok(Request::Services) => {
             let catalog = service.state().store.catalog(&service.config.services);
@@ -459,12 +470,6 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
         Ok(Request::RelayList) => Response::Relays(service.relay_list()),
         Ok(Request::RelayProgress(ticket)) => {
             Response::RelayProgress(service.relay_progress(&ticket))
-        }
-        // Les comptes autorisés à utiliser Loquet ne peuvent pas parler au nom d'un relais.
-        Ok(Request::RelayWork | Request::RelayAnswer { .. })
-            if !socket_peercred(client.stream())?.uid.is_root() =>
-        {
-            Response::Refused(Refusal::NotAuthorized)
         }
         Ok(Request::RelayWork) => {
             if service.has_expired_invitation() {
@@ -655,7 +660,7 @@ impl Service {
             // Le lien retiré, ou la clé d'un import qui n'a pas abouti.
             imports::forget_unused_secrets(&self.store_file, self.state().store.links());
         }
-        if let (Request::LinkRemove { link }, Response::Changed { .. }) = (request, &response) {
+        if let (Request::LinkRemove { link, .. }, Response::Changed { .. }) = (request, &response) {
             // Le filtrage ne connaît déjà plus ce lien : tout y est bloqué.
             if let Err(error) = imports::stop(link) {
                 eprintln!("{link}: {error}");
@@ -693,7 +698,7 @@ impl Service {
                 opening,
             } => self.extend(state, group, scope, *seconds, *opening)?,
             Request::Import { link, config } => self.import(state, link, config)?,
-            Request::LinkRemove { link } => self.remove_link(state, link)?,
+            Request::LinkRemove { link, force } => self.remove_link(state, link, *force)?,
             Request::RelayInvite {
                 member,
                 group,
@@ -967,6 +972,7 @@ impl Service {
             store, openings, ..
         }: &mut State,
         link: &str,
+        force: bool,
     ) -> Result<Vec<RemovedMember>, Refusal> {
         if self.config.links.contains_key(link) {
             return Err(Refusal::PermanentLink(link.to_owned()));
@@ -975,6 +981,11 @@ impl Service {
         let members = store.members_on_relay(link);
         if !members.is_empty() {
             return Err(Refusal::RelayInUse(members));
+        }
+        // Sans ce lien, plus personne ne pourrait le dire au relais.
+        let pending = store.to_separate(link);
+        if pending > 0 && !force {
+            return Err(Refusal::RelayPending(pending));
         }
         // Sinon, le prochain lien les reprendrait ouverts.
         let catalog = store.catalog(&self.config.services);
@@ -1112,6 +1123,10 @@ impl Service {
             device
                 .addresses
                 .retain(|address| network.forbids_own_device(link, address).is_none());
+        }
+        for (name, link) in &mut config.links {
+            link.control
+                .take_if(|_| network.forbids_relay(name).is_some());
         }
         filter::enforce(&config, &groups, openings, state.locked)?;
         // Le filtrage est en place : un lien en panne ne doit pas empêcher de fermer.
