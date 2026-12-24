@@ -77,6 +77,7 @@
           full-tunnel-relay = relayTest ./nix/tests/full-tunnel-relay.nix;
           relay = relayTest ./nix/tests/relay.nix;
           relay-hostile = relayTest ./nix/tests/relay-hostile.nix;
+          server-address = relayTest ./nix/tests/server-address.nix;
           relay-invitations = relayTest ./nix/tests/relay-invitations.nix;
           restricted-group = vmTest ./nix/tests/restricted-group.nix;
           services = vmTest ./nix/tests/services.nix;

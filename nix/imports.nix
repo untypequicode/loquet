@@ -58,13 +58,19 @@ in
       bindsTo = [ "nftables.service" ];
       after = [
         "nftables.service"
+        "loquet-resolver.socket"
         # Pour la même raison que les liens de NixOS.
         "network.target"
       ];
 
+      # Le DNS, et la suite s'il change (`servers.nix`).
+      wants = [
+        "loquet-resolver.socket"
+        "loquet-servers.timer"
+      ];
+
       # Le réseau ou le DNS du serveur peuvent manquer un moment.
       startLimitIntervalSec = 0;
-      environment.WG_ENDPOINT_RESOLUTION_RETRIES = "1";
 
       path = [
         pkgs.iproute2
