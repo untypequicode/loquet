@@ -52,6 +52,10 @@ _À éviter_ : serveur, proxy, VPN
 Deux PC que le **Relais** laisse se joindre. Hors de leurs **Paires**, les PC d'un même **Relais** ne se voient pas. Elle ne donne aucune **Autorisation**.
 _À éviter_ : groupe, réseau
 
+**Invitation** (`Invitation`):
+Un code à usage unique et à durée limitée, qui fait de deux personnes les **Membres** l'une de l'autre à travers un **Relais**. La première vient du **Relais** lui-même, et permet d'inviter à son tour.
+_À éviter_ : partage, lien
+
 **Lien préféré** (`Preferred link`):
 Le **Lien** auquel mène le nom d'un **Appareil** qui en a plusieurs. Il ne change pas ses **Autorisations**, et Loquet n'en change jamais seul.
 

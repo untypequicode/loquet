@@ -65,6 +65,7 @@ in
     ./network.nix
     ./notification.nix
     ./own-devices.nix
+    ./relays.nix
     ./tray.nix
   ];
 

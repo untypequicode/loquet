@@ -9,6 +9,7 @@ mod messages;
 mod names;
 mod notify;
 mod own_devices;
+mod relay;
 mod tray;
 mod tui;
 
@@ -80,6 +81,10 @@ fn main() -> ExitCode {
             },
             messages,
         ),
+        Ok(Command::RelayInvite(request)) => relay::invite(&request, messages),
+        Ok(Command::RelayJoin(request)) => relay::join(&request, messages),
+        Ok(Command::RelayCancel { member }) => apply(Request::RelayCancel { member }, messages),
+        Ok(Command::Relays) => relay::list(messages),
         Ok(Command::Notify) => notify::run(messages).map(|()| String::new()),
         Ok(Command::Tray { terminal }) => tray::run(terminal, messages).map(|()| String::new()),
         Ok(Command::Import { file, name }) => import::import(&file, name.as_deref(), messages),
