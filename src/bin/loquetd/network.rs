@@ -439,6 +439,11 @@ impl Network {
         conflicts
     }
 
+    /// Comment ce PC est branché, sans ce que changent les liens eux-mêmes.
+    pub fn surroundings(&self) -> impl Serialize {
+        (&self.own, &self.gateways, &self.local, self.unreadable)
+    }
+
     pub fn is_unreadable(&self) -> bool {
         self.unreadable
     }
