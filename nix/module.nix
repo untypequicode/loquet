@@ -17,6 +17,15 @@ let
         inherit (link.server) endpoint;
         listen_port = link.listenPort;
         auto_start = link.autoStart;
+        # Absent si tout ce qui passe par le lien a la clé du serveur.
+        peers =
+          if link.server.relay then
+            map (peer: {
+              inherit (peer) addresses;
+              public_key = peer.publicKey;
+            }) link.peers
+          else
+            null;
       }) cfg.links;
       own_devices = lib.mapAttrsToList (name: device: {
         inherit name;
