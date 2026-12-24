@@ -206,6 +206,8 @@ You and Bob are now members on each other's PC, in a group named `relais`, with 
 
 **A phone** only needs the WireGuard app: `loquet relay phone bob` shows a QR code to scan with it, and gives the phone to Bob, with nothing open to it. It then reaches this PC by its address, for example the one that `loquet share` gives. To a file (`loquet relay phone bob > bob.conf`), the same command writes the config, for a tablet or a Windows PC. The relay must be up to date.
 
+An **Android app** is in [`android`](android), still experimental and with no published APK: it scans the same QR code, connects, and shows what is open with the time left.
+
 PCs only see each other in pairs, so one relay can serve several circles of friends. Back up its volume: with a new key, every link has to be made again.
 
 A relay also works with links declared in NixOS. Allow the two keys with `loquet-relay allow <key> <key>` on the server, set `server.relay = true` on the link, and give each device its `publicKey`.
@@ -250,6 +252,7 @@ The rules live in the kernel, with their end time: once they are set, no Loquet 
 
 ```sh
 nix develop                 # cargo, clippy, rustfmt
+nix develop .#android       # gradle and the Google SDK, for android/
 nix build                   # the package
 nix build .#checks.x86_64-linux.openings   # one test
 ```

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">Loquet</string>
+    <string name="no_pcs_title">No PC yet</string>
+    <string name="no_pcs">Ask your friend to run \"loquet relay phone\" on their PC, then scan the QR code it shows.</string>
+    <string name="scan">Scan a QR code</string>
+    <string name="open_file">Open a config file</string>
+    <string name="connected">Connected</string>
+    <string name="disconnected">Disconnected</string>
+    <string name="connecting">Connecting…</string>
+    <string name="open_now">Open to you</string>
+    <string name="nothing_open">Nothing to reach right now, or this PC is off.</string>
+    <string name="no_page">This PC does not say what it opens to you. Its address: %1$s</string>
+    <string name="looking">Looking…</string>
+    <string name="no_limit">no limit</string>
+    <string name="left">%1$s left</string>
+    <string name="days">%1$d d</string>
+    <string name="folder">Folder</string>
+    <string name="file">File</string>
+    <string name="copied">Address copied: %1$s</string>
+    <string name="copy_hint">Tap to copy the address</string>
+    <string name="remove">Remove</string>
+    <string name="remove_title">Remove %1$s?</string>
+    <string name="remove_text">Its key is erased from this phone. To come back, you need a new QR code.</string>
+    <string name="cancel">Cancel</string>
+    <string name="added">%1$s added</string>
+    <string name="not_a_config">This is not a WireGuard config.</string>
+    <string name="takes_everything">This config sends more than one PC through it, perhaps all your Internet. Use the WireGuard app for it.</string>
+    <string name="refused_vpn">Android did not allow the connection.</string>
+    <string name="cannot_connect">Cannot connect. Check your Internet connection.</string>
+    <string name="no_browser">No app can open this address.</string>
+    <string name="one_vpn">Android keeps only one VPN active at a time: connecting stops another one.</string>
+</resources>
