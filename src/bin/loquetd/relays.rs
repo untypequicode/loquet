@@ -916,6 +916,7 @@ impl Service {
             control,
             pc: own_key,
             pc_address: own,
+            page: self.config.member_page,
         };
         state.remember(*ticket, Progress::Phone(phone));
         Ok(())

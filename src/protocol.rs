@@ -160,6 +160,12 @@ pub enum Request {
     },
     /// Les partages en cours.
     Shares,
+    /// Ce qu'un membre joint ici, d'après l'adresse de son appareil et celle de ce PC qu'il a
+    /// jointe. Pour le serveur de la page des membres seulement.
+    MemberPage {
+        from: IpAddr,
+        own: IpAddr,
+    },
     /// Après [`Response::PasswordNeeded`] : quelqu'un peut répondre à polkit.
     ReadyForPassword,
 }
@@ -216,6 +222,7 @@ pub enum Response {
     },
     Shared(Share),
     Shares(Vec<Share>),
+    MemberPage(MemberView),
     /// Rien n'a changé.
     Refused(Refusal),
     /// Demande illisible, par exemple après une mise à jour d'un seul des deux
@@ -280,6 +287,24 @@ pub struct Reader {
     pub addresses: Vec<IpAddr>,
 }
 
+/// Ce qu'un seul membre joint sur ce PC en ce moment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemberView {
+    /// Le nom de ce PC.
+    pub pc: String,
+    pub open: Vec<MemberAccess>,
+    pub shares: Vec<Share>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemberAccess {
+    pub service: Option<String>,
+    pub protocol: Protocol,
+    pub ports: PortRange,
+    /// Absent si c'est sans limite.
+    pub seconds_left: Option<u64>,
+}
+
 /// Une demande à porter à un relais, dans la session de ce lien.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RelayTask {
@@ -327,6 +352,9 @@ pub struct PhoneLink {
     pub control: Ipv4Addr,
     pub pc: PublicKey,
     pub pc_address: Ipv4Addr,
+    /// Le port de la page des membres de ce PC, s'il en a une.
+    #[serde(default)]
+    pub page: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

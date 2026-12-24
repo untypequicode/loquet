@@ -12,6 +12,13 @@ pub struct Texts {
     pub decimal: &'static str,
     pub read_only: &'static str,
 
+    // La page des membres. `{}` : le nom du PC.
+    pub open_to_you: &'static str,
+    pub nothing_open: &'static str,
+    pub no_limit: &'static str,
+    pub by_loquet: &'static str,
+    pub nothing_here: (&'static str, &'static str),
+
     // Les erreurs : le titre, puis l'explication.
     pub missing: (&'static str, &'static str),
     pub replaced: (&'static str, &'static str),
@@ -32,6 +39,11 @@ Les autres s'ouvrent par leur adresse exacte.",
     units: ["o", "ko", "Mo", "Go", "To"],
     decimal: ",",
     read_only: "Partagé avec Loquet, en lecture seule.",
+    open_to_you: "Ouvert pour toi sur {}",
+    nothing_open: "Rien à joindre pour l'instant.",
+    no_limit: "sans limite",
+    by_loquet: "Cette page se met à jour seule. Tu es le seul à voir celle-ci. Par Loquet.",
+    nothing_here: ("Introuvable", "Il n'y a rien à cette adresse."),
     missing: ("Introuvable", "Il n'y a rien de partagé à cette adresse."),
     replaced: (
         "Fichier remplacé",
@@ -64,6 +76,11 @@ open by their exact address.",
     units: ["B", "kB", "MB", "GB", "TB"],
     decimal: ".",
     read_only: "Shared with Loquet, read-only.",
+    open_to_you: "Open to you on {}",
+    nothing_open: "Nothing to reach right now.",
+    no_limit: "no limit",
+    by_loquet: "This page updates by itself. Only you see this one. By Loquet.",
+    nothing_here: ("Not found", "There is nothing at this address."),
     missing: ("Not found", "Nothing is shared at this address."),
     replaced: (
         "File replaced",

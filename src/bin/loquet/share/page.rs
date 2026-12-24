@@ -24,7 +24,7 @@ h1{font-size:1.35rem;overflow-wrap:anywhere;margin:0 0 1rem}\
 ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}\
 li{border-bottom:1px solid var(--line)}\
 a{color:var(--link)}\
-li a{display:flex;gap:1rem;justify-content:space-between;padding:.65rem .25rem;text-decoration:none}\
+li a,li p{display:flex;gap:1rem;justify-content:space-between;padding:.65rem .25rem;margin:0;text-decoration:none}\
 li a:hover span,li a:focus span{text-decoration:underline}\
 a:focus-visible{outline:2px solid var(--link);outline-offset:-2px}\
 li span{overflow-wrap:anywhere;min-width:0}\
@@ -78,7 +78,7 @@ pub fn listing(share: &str, parts: &[String], list: &List, texts: &Texts) -> Str
     if list.total == 0 {
         _ = writeln!(body, "<p>{}</p>", texts.empty);
     }
-    let mut page = document(&path, &body, texts);
+    let mut page = document(&path, "", &body, texts.read_only, texts);
     page.shrink_to_fit();
     page
 }
@@ -89,18 +89,45 @@ pub fn error((title, explanation): (&str, &str), texts: &Texts) -> String {
         escape(title),
         escape(explanation)
     );
-    document(title, &body, texts)
+    document(title, "", &body, texts.read_only, texts)
 }
 
-fn document(title: &str, body: &str, texts: &Texts) -> String {
+/// Chaque ligne : ce que c'est, l'adresse à ouvrir s'il y en a une, et le temps qui reste.
+pub fn member(pc: &str, rows: &[(String, Option<String>, String)], texts: &Texts) -> String {
+    let title = texts.open_to_you.replace("{}", pc);
+    let mut body = format!("<h1>{}</h1>\n", escape(&title));
+    if rows.is_empty() {
+        _ = writeln!(body, "<p>{}</p>", texts.nothing_open);
+    } else {
+        body += "<ul>\n";
+    }
+    for (name, url, left) in rows {
+        let content = format!(
+            "<span>{}</span><small>{}</small>",
+            escape(name),
+            escape(left)
+        );
+        _ = match url {
+            Some(url) => writeln!(body, "<li><a href=\"{}\">{content}</a>", escape(url)),
+            None => writeln!(body, "<li><p>{content}</p>"),
+        };
+    }
+    if !rows.is_empty() {
+        body += "</ul>\n";
+    }
+    let refresh = "<meta http-equiv=\"refresh\" content=\"15\">\n";
+    document(&title, refresh, &body, texts.by_loquet, texts)
+}
+
+fn document(title: &str, head: &str, body: &str, footer: &str, texts: &Texts) -> String {
     format!(
         "<!doctype html>\n<html lang=\"{}\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>{}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n<main>\n{body}</main>\n\
+         {head}<title>{}</title>\n<style>{STYLE}</style>\n</head>\n<body>\n<main>\n{body}</main>\n\
          <footer>{}</footer>\n</body>\n</html>\n",
         texts.language,
         escape(title),
-        texts.read_only
+        footer
     )
 }
 

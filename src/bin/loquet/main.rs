@@ -122,6 +122,7 @@ fn main() -> ExitCode {
         }
         Ok(Command::ShareServer) => share::server::run().map(|()| String::new()),
         Ok(Command::ShareEnded) => share::server::ended().map(|()| String::new()),
+        Ok(Command::MemberPage) => share::member::run().map(|()| String::new()),
         Ok(Command::Notify) => notify::run(messages).map(|()| String::new()),
         Ok(Command::Tray { terminal }) => tray::run(terminal, messages).map(|()| String::new()),
         Ok(Command::Import { file, name }) => import::import(&file, name.as_deref(), messages),

@@ -92,6 +92,10 @@ In the interface, press `p` or drop the file into the terminal. Only the people 
 
 The share goes on when you close the terminal. It ends at its time, with `share stop`, when you log out, or on reboot, and downloads in progress are cut. A single file that your editor replaces has to be shared again: share its folder to keep editing.
 
+### What a member sees
+
+`services.loquet.memberPage.enable = true;` gives each member a web page, at `http://<address of this PC>:7070`: the shares and ports open to them, with the time left. They only see their own. Once nothing is open to them, the page no longer answers.
+
 ### Groups declared in NixOS
 
 A group can also live in your configuration. It is then active from boot and read-only in the interface, but you can still close it.
