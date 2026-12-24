@@ -101,6 +101,29 @@ services.loquet = {
 
 `loquet export-nix games` prints this code for a group you created by hand.
 
+### Your own machines over WireGuard
+
+Without Tailscale, declare them yourself. Everything is open between them and this PC, both ways:
+
+```nix
+services.loquet = {
+  links.wg-pair = {
+    addresses = [ "10.77.0.2" ];
+    privateKeyFile = config.age.secrets.wg-pair.path;
+    server = {
+      publicKey = "…";
+      endpoint = "192.168.1.20:51820";
+    };
+  };
+  ownDevices.desktop = {
+    link = "wg-pair";
+    addresses = [ "10.77.0.1" ];
+  };
+};
+```
+
+The other end can wait for this one: give its link a `listenPort` and no `endpoint`, and open that UDP port in its firewall. With `autoStart = false`, Loquet never starts or stops a link: use `loquet-link-<name>.service`.
+
 ### Tailscale
 
 With `services.tailscale.enable`, the devices of your account are recognised by themselves. A device that someone shares with you can be attached to a member with `loquet device attach`, and then follows the same rules as over WireGuard.
