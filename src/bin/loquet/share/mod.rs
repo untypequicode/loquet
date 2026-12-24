@@ -5,6 +5,7 @@
 
 mod files;
 mod http;
+pub mod member;
 mod page;
 pub mod path;
 pub mod server;
@@ -18,6 +19,7 @@ use crate::{apply, args::With, ask, describe_time_left, fetch_status, messages::
 /// Les commandes que systemd lance, absentes de l'aide.
 pub const SERVER: &str = "share-server";
 pub const ENDED: &str = "share-ended";
+pub const MEMBER_PAGE: &str = "member-page";
 
 /// La durée d'un partage quand on ne la donne pas : 2 h, comme une ouverture.
 pub const DEFAULT_SECONDS: u64 = 2 * 60 * 60;

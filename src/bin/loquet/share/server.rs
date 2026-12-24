@@ -208,7 +208,7 @@ fn refused(response: Response) -> Refusal {
 }
 
 /// Ces demandes n'ont jamais besoin d'un mot de passe.
-fn ask(request: &Request) -> io::Result<Response> {
+pub fn ask(request: &Request) -> io::Result<Response> {
     exchange(request, |_, _| ())
 }
 
@@ -542,7 +542,7 @@ fn current(number: u64, end: Duration) -> io::Result<Option<Share>> {
 
 /// La prochaine demande, sans la ligne vide qui la finit. Rien si la connexion est finie.
 /// `received` : ce qui est déjà arrivé, dont peut-être le début de la suivante.
-fn read_head(
+pub fn read_head(
     mut stream: &TcpStream,
     received: &mut Vec<u8>,
 ) -> io::Result<Option<Result<Vec<u8>, http::Status>>> {
@@ -584,7 +584,7 @@ fn read_head(
 }
 
 /// Ferme sans perdre la réponse : elle le serait si la suite de la demande arrivait après.
-fn finish(mut stream: &TcpStream) -> io::Result<()> {
+pub fn finish(mut stream: &TcpStream) -> io::Result<()> {
     stream.shutdown(Shutdown::Write)?;
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut chunk = [0; 4096];
@@ -600,7 +600,7 @@ fn finish(mut stream: &TcpStream) -> io::Result<()> {
     }
 }
 
-struct Answer {
+pub struct Answer {
     status: http::Status,
     headers: Vec<(&'static str, String)>,
     body: Body,
@@ -623,11 +623,20 @@ impl Answer {
         }
     }
 
-    fn set(&mut self, name: &'static str, value: impl Into<String>) {
+    pub fn set(&mut self, name: &'static str, value: impl Into<String>) {
         self.headers.push((name, value.into()));
     }
 
-    fn page(status: http::Status, page: String) -> Self {
+    /// Pour un programme.
+    pub fn json(content: &impl Serialize) -> Self {
+        let text = serde_json::to_string(content).expect("always valid JSON");
+        let mut answer = Self::new(200, Body::Text(text));
+        answer.set("Content-Type", "application/json");
+        answer.set("Cache-Control", "no-store");
+        answer
+    }
+
+    pub fn page(status: http::Status, page: String) -> Self {
         let mut answer = Self::new(status, Body::Text(page));
         answer.set("Content-Type", "text/html; charset=utf-8");
         answer.set("Content-Security-Policy", page::POLICY);
@@ -636,7 +645,7 @@ impl Answer {
         answer
     }
 
-    fn error(status: http::Status, text: (&str, &str), texts: &Texts) -> Self {
+    pub fn error(status: http::Status, text: (&str, &str), texts: &Texts) -> Self {
         Self::page(status, page::error(text, texts))
     }
 
@@ -695,7 +704,7 @@ impl Answer {
         answer
     }
 
-    fn send(self, stream: &TcpStream, is_head: bool, keeps_alive: bool) -> io::Result<()> {
+    pub fn send(self, stream: &TcpStream, is_head: bool, keeps_alive: bool) -> io::Result<()> {
         stream.set_nonblocking(true)?;
         self.send_all(&mut Sending::new(stream)?, is_head, keeps_alive)?;
         stream.set_nonblocking(false)

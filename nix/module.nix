@@ -58,6 +58,7 @@ let
       primaries = cfg.primaryDevices;
       inherit (cfg) services;
       dns_manager = cfg.dnsManager;
+      member_page = if cfg.memberPage.enable then cfg.memberPage.port else null;
     }
   );
 in
@@ -68,6 +69,7 @@ in
     ./groups.nix
     ./imports.nix
     ./links.nix
+    ./member-page.nix
     ./names.nix
     ./tailscale.nix
     ./network.nix

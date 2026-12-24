@@ -283,9 +283,16 @@ impl Checker<'_> {
                 && grant.devices.contains(address)
                 && match &grant.incoming {
                     Access::All => true,
-                    Access::Only(ports) => self.allows(ports),
+                    Access::Only(ports) => {
+                        self.allows(ports) || self.is_about_page() && grant.shows_page()
+                    }
                 }
         })
+    }
+
+    fn is_about_page(&self) -> bool {
+        let Question { protocol, port, .. } = self.question;
+        *protocol == Protocol::Tcp && self.config.member_page == Some(*port)
     }
 
     /// `ports` : sans nom de service.

@@ -3,7 +3,10 @@
 //! Sa clé est créée ici, et ne va qu'à l'écran ou sur la sortie : `loquetd` et le relais n'en
 //! connaissent que la partie publique. Voir l'ADR 13.
 
-use std::io::{self, IsTerminal as _, Write as _};
+use std::{
+    fs,
+    io::{self, IsTerminal as _, Write as _},
+};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use loquet::protocol::{PhoneLink, Progress, Request};
@@ -57,7 +60,7 @@ pub fn add(
             return Err(messages.phone_silent.to_owned());
         }
     };
-    let config = config(&link, &secret);
+    let config = config(&link, &own_name(), &secret);
     let added = messages.phone_added.replace("{}", &link.device);
     if io::stdout().is_terminal() {
         let shown = QrCode::with_error_correction_level(&config, EcLevel::L)
@@ -70,11 +73,32 @@ pub fn add(
     Ok(config.trim_end().to_owned())
 }
 
+/// Le nom de ce PC, en un seul mot.
+fn own_name() -> String {
+    let name = fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+    let name = name.split('.').next().unwrap_or_default();
+    let name: String = name
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-')
+        .collect();
+    if name.is_empty() {
+        "pc".to_owned()
+    } else {
+        name
+    }
+}
+
 /// Au format de WireGuard. Le relais n'est joint que pour la session : seul ce PC l'est
 /// vraiment, et le reste du téléphone ne passe pas par là.
-fn config(link: &PhoneLink, secret: &StaticSecret) -> String {
+fn config(link: &PhoneLink, pc: &str, secret: &StaticSecret) -> String {
+    // L'application WireGuard ne lit pas cette ligne, celle de Loquet si.
+    let page = link
+        .page
+        .map(|port| format!(" http://{}:{port}/", link.pc_address));
+    let page = page.unwrap_or_default();
     format!(
-        "[Interface]
+        "# Loquet = {pc}{page}
+[Interface]
 PrivateKey = {}
 Address = {}/32
 
@@ -205,9 +229,10 @@ mod tests {
             control: [10, 91, 0, 1].into(),
             pc: Key([1; 32]),
             pc_address: [10, 91, 0, 2].into(),
+            page: Some(7070),
         };
         let secret = StaticSecret::from([7; 32]);
-        let config = config(&link, &secret);
+        let config = config(&link, "mon-pc", &secret);
         let values = |name: &str| -> Vec<&str> {
             let lines = config.lines();
             lines
@@ -218,7 +243,12 @@ mod tests {
         assert_eq!(values("Endpoint"), [&link.endpoint; 2]);
         assert_eq!(values("Address"), ["10.91.0.3/32"]);
 
-        // Un adresse de serveur bien plus longue tient encore dans un terminal courant.
+        assert_eq!(
+            config.lines().next(),
+            Some("# Loquet = mon-pc http://10.91.0.2:7070/")
+        );
+
+        // Une adresse de serveur bien plus longue tient encore dans un terminal courant.
         let code = QrCode::with_error_correction_level(config, EcLevel::L).unwrap();
         let shown = lines(&code);
         assert!(shown.len() <= 40, "{}", shown.len());
