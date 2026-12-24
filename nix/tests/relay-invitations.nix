@@ -366,10 +366,10 @@ in
             bits.append("".join("1" if c in "█▄" else "0" for c in row))
         # Quatre points par carré, agrandis là-bas : la ligne de commande serait trop longue.
         script = (
-            "import sys; lines = [''.join(c * 4 for c in l.strip()) for l in sys.stdin for _ in range(4)]; "
+            "import sys; lines = [str().join(c * 4 for c in l.strip()) for l in sys.stdin for _ in range(4)]; "
             "print('P1', len(lines[0]), len(lines)); print('\\n'.join(lines))"
         )
-        pc.succeed(f"cat > /root/bits << 'FIN'\n" + "\n".join(bits) + "\nFIN")
+        pc.succeed("cat > /root/bits << 'FIN'\n" + "\n".join(bits) + "\nFIN")
         pc.succeed(f'python3 -c "{script}" < /root/bits > /root/qr.pbm; rm /root/bits')
         read = pc.succeed("zbarimg -q --raw /root/qr.pbm; rm /root/qr.pbm")
         t.assertIn(f"Address = {address_of(pc, 'eve')}/32", read)
