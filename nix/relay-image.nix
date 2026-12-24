@@ -5,7 +5,8 @@ let
   user = "65532:65532";
 in
 dockerTools.buildLayeredImage {
-  name = "loquet-relay";
+  # Le nom attendu par relay/compose.yaml.
+  name = "ghcr.io/untypequicode/loquet-relay";
   tag = "latest";
   contents = [ loquet-relay ];
   fakeRootCommands = ''
