@@ -12,7 +12,10 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::filter::{self, RUNTIME_DIR};
+use crate::{
+    filter::{self, RUNTIME_DIR},
+    imports::is_imported,
+};
 
 fn rules_file() -> PathBuf {
     Path::new(RUNTIME_DIR).join("groups.nft")
@@ -46,15 +49,22 @@ pub fn is_on(marker: &Path) -> bool {
 
 /// Coupe tout de suite. Ne lit rien et n'a pas besoin du disque.
 pub fn cut<'a>(mut links: impl Iterator<Item = &'a String>) -> io::Result<()> {
+    let mut has_link = || links.any(|name| has_interface(name)) || has_imported_link();
     // Le fichier d'abord : un rechargement du pare-feu ne doit pas annuler la suite.
     // Le vider marche même sans place pour un nouveau.
     let noted = write_rules(true).or_else(|_| File::create(rules_file()).map(drop));
     match filter::load(&transaction(true)) {
         // Le pare-feu est arrêté, et les liens aussi : il n'y a rien à couper.
-        Err(_) if !links.any(|name| has_interface(name)) => noted,
+        Err(_) if !has_link() => noted,
         Err(error) => Err(error),
         Ok(()) => noted,
     }
+}
+
+fn has_imported_link() -> bool {
+    let interfaces = fs::read_dir("/sys/class/net").into_iter().flatten();
+    let mut names = interfaces.flatten().map(|entry| entry.file_name());
+    names.any(|name| name.to_str().is_some_and(is_imported))
 }
 
 fn has_interface(name: &str) -> bool {

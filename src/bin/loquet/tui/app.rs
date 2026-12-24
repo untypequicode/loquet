@@ -141,8 +141,8 @@ pub enum Purpose {
     Cut,
     Lift,
     Check,
-    /// Mettre ou arrêter le tunnel complet.
-    Tunnel,
+    /// Mettre le tunnel complet, ou l'arrêter si c'est faux.
+    Tunnel(bool),
     Manage {
         /// Ce qui a été rempli, à rendre en cas de refus.
         form: Option<Box<Form>>,
@@ -154,11 +154,11 @@ pub enum Purpose {
 }
 
 impl Purpose {
-    /// Fermer, couper, tester et le tunnel complet ne demandent jamais de mot de passe.
+    /// Fermer, couper, tester et arrêter le tunnel ne demandent jamais de mot de passe.
     fn may_ask_password(&self) -> bool {
         !matches!(
             self,
-            Self::Close { .. } | Self::Cut | Self::Check | Self::Tunnel
+            Self::Close { .. } | Self::Cut | Self::Check | Self::Tunnel(false)
         )
     }
 }
@@ -516,7 +516,7 @@ impl App {
             }
             Purpose::Cut | Purpose::Check => {}
             Purpose::Lift => self.info(texts.lifted),
-            Purpose::Tunnel => self.info(texts.tunnel_stopped),
+            Purpose::Tunnel(_) => self.info(texts.tunnel_stopped),
             Purpose::Manage {
                 done,
                 created,

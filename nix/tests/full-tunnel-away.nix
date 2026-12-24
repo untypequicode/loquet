@@ -146,6 +146,27 @@ in
         exits_direct(DIRECT)
         pc.fail(http("10.90.0.1"))
 
+    with subtest("une carte muette n'empêche pas de reconnaître la maison sur une autre"):
+        move("eth1", "eth2")
+        link_is(True, "away")
+        pc.succeed(
+            "ip link add muette type veth peer name bout",
+            "ip link set muette up",
+            "ip link set bout up",
+            "ip route add default via ${addresses.box} dev muette onlink metric 5",
+        )
+        move("eth2", "eth1")
+        link_is(False, "home")
+        # Seule, elle ne dit rien, et n'est pas questionnée sans fin.
+        pc.succeed("ip link set eth1 down", "sleep 15")
+        count_runs = "journalctl -b -u loquet-network.service | grep -c 'Finished\\|Failed to start' || true"
+        runs = int(pc.succeed(count_runs))
+        pc.succeed("sleep 30")
+        t.assertEqual(int(pc.succeed(count_runs)), runs)
+        link_is(False, None)
+        pc.succeed("ip link delete muette", "ip link set eth1 up")
+        link_is(False, "home")
+
     with subtest("une autre passerelle n'est pas la maison"):
         pc.succeed("ip route del default", "ip route add default via 192.168.1.99 dev eth1")
         pc.wait_until_succeeds(f"systemctl is-active {UNIT}", timeout=40)
