@@ -44,6 +44,7 @@ use crate::{
     agent::Agent, describe_error, exchange, fetch_links, fetch_services, fetch_status,
     messages::Messages, notify::Changes,
 };
+pub use app::now;
 use app::{App, Event};
 use board::Known;
 

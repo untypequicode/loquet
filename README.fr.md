@@ -124,6 +124,10 @@ services.loquet = {
 
 L'autre bout peut attendre celui-ci : donne à son lien un `listenPort` et pas d'`endpoint`, et ouvre ce port UDP dans son pare-feu. Avec `autoStart = false`, Loquet ne démarre et n'arrête jamais un lien : utilise `loquet-link-<nom>.service`.
 
+### Une icône dans la barre du bureau
+
+`services.loquet.tray.enable = true;` ajoute une icône StatusNotifierItem qui montre si quelque chose est ouvert. Son menu ouvre un groupe pour 2 h, ferme, coupe tout et lance l'interface.
+
 ### Tailscale
 
 Avec `services.tailscale.enable`, les appareils de ton compte sont reconnus tout seuls. Un appareil que quelqu'un partage avec toi s'associe à un membre avec `loquet device attach`, et suit alors les mêmes règles que par WireGuard.
