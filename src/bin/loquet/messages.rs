@@ -273,6 +273,7 @@ pub struct Messages {
     pub share_with_whom: &'static str,
     pub share_unknown: &'static str,
     pub share_ambiguous: &'static str,
+    pub share_ambiguous_own: &'static str,
     pub unknown_share: &'static str,
     pub several_shares: &'static str,
     pub share_as_root: &'static str,
@@ -309,7 +310,7 @@ Utilisation :
   loquet extend <groupe> [--member <membre>] [<autorisation>] [--for <durée>]
   loquet close <groupe> [--member <membre>] [<autorisation>]
 
-  loquet share <chemin> --with <membre, groupe ou mes-pc> [--for <durée>]
+  loquet share <chemin> --with <membre, groupe, PC à toi ou mes-pc> [--for <durée>]
                                                       Sert un fichier ou un dossier en lecture seule,
                                                       2 h par défaut, et donne l'adresse à envoyer
   loquet share list [--json]                          Affiche les partages en cours et leurs adresses
@@ -367,6 +368,7 @@ Utilisation :
   loquet service unmark <service>                     Demande le mot de passe
 
   loquet export-nix <groupe>                          Écrit le code NixOS qui le rend permanent
+  loquet --version
 
 <durée> : 30min, 2h, 1h30... 2 h par défaut. Un groupe permanent fermé se rouvre sans limite.
           « extend » ajoute 30 min par défaut à une ouverture en cours.
@@ -675,9 +677,10 @@ ou ajoute « --force » en ligne de commande s'il n'existe plus.",
     share_link: "C'était un lien vers {} : c'est ce chemin-là qui est partagé.",
     share_by_name: "si ce PC est connu là-bas sous ce nom",
     share_group: "le groupe {}",
-    share_with_whom: "Dis avec qui partager : « --with », puis un membre, un groupe ou mes-pc.",
-    share_unknown: "Aucun membre ni groupe « {} ». Pour tes propres machines : « --with mes-pc ».",
+    share_with_whom: "Dis avec qui partager : « --with », puis un membre, un groupe, un de tes PC ou mes-pc.",
+    share_unknown: "Aucun membre, groupe ni PC à toi « {} ». Pour tous tes PC : « --with mes-pc ».",
     share_ambiguous: "« {} » est à la fois un membre et un groupe. Choisis avec « --member » ou « --group », à la place de « --with ».",
+    share_ambiguous_own: "« {} » est à la fois un de tes PC et un membre ou un groupe. Pour ce dernier : « --member » ou « --group », à la place de « --with ». Pour tous tes PC : « --with mes-pc ».",
     unknown_share: "Aucun partage « {} ». « loquet share list » les affiche.",
     several_shares: "Plusieurs partages correspondent. Donne le numéro d'un seul :",
     share_as_root: "Un partage ne se fait jamais en root. Lance cette commande avec ton compte.",
@@ -712,7 +715,7 @@ Usage:
   loquet extend <group> [--member <member>] [<permission>] [--for <duration>]
   loquet close <group> [--member <member>] [<permission>]
 
-  loquet share <path> --with <member, group or own-devices> [--for <duration>]
+  loquet share <path> --with <member, group, PC of yours or own-devices> [--for <duration>]
                                                       Serves a file or a folder read-only, for 2 h by
                                                       default, and gives the address to send
   loquet share list [--json]                          Shows the current shares and their addresses
@@ -1079,8 +1082,9 @@ or add \"--force\" on the command line if it no longer exists.",
     share_by_name: "if this PC is known there by this name",
     share_group: "the group {}",
     share_with_whom: "Say who to share with: \"--with\", then a member, a group or own-devices.",
-    share_unknown: "No member or group \"{}\". For your own machines: \"--with own-devices\".",
+    share_unknown: "No member, group or PC of yours \"{}\". For all your PCs: \"--with own-devices\".",
     share_ambiguous: "\"{}\" is both a member and a group. Choose with \"--member\" or \"--group\", instead of \"--with\".",
+    share_ambiguous_own: "\"{}\" is both one of your PCs and a member or a group. For the latter: \"--member\" or \"--group\", instead of \"--with\". For all your PCs: \"--with own-devices\".",
     unknown_share: "No share \"{}\". \"loquet share list\" shows them.",
     several_shares: "Several shares match. Give the number of only one:",
     share_as_root: "Sharing is never done as root. Run this command from your own account.",
