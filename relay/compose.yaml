@@ -1,7 +1,8 @@
 # Le relais de Loquet : `docker compose up -d`, et rien d'autre à installer.
 services:
   loquet-relay:
-    image: loquet-relay
+    # Construite ici si elle ne peut pas être téléchargée.
+    image: ghcr.io/untypequicode/loquet-relay:latest
     build:
       context: ..
       dockerfile: relay/Dockerfile
@@ -12,9 +13,9 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    # Le seul port à ouvrir, en UDP. Un autre va aussi : change alors celui de gauche.
+    # Le seul port à ouvrir, en UDP. Un autre va aussi : LOQUET_RELAY_PORT.
     ports:
-      - "51877:51877/udp"
+      - "${LOQUET_RELAY_PORT:-51877}:51877/udp"
     # Sa clé et la liste des PC permis. À sauvegarder : une nouvelle clé oblige à tout refaire.
     volumes:
       - relay_data:/data
