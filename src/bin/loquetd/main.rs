@@ -21,6 +21,7 @@ mod ports;
 mod published;
 mod relay_sync;
 mod relays;
+mod servers;
 mod services;
 mod shared;
 mod shares;
@@ -36,7 +37,7 @@ use std::{
     error::Error,
     fs::{self, File},
     io,
-    net::IpAddr,
+    net::{IpAddr, SocketAddr},
     os::{
         fd::{FromRawFd, OwnedFd},
         unix::net::{UnixListener, UnixStream},
@@ -323,6 +324,14 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, config_file, store_file] if command == "forget-tunnel" => {
             vpn::forget(config_file.as_ref(), store_file.as_ref())
         }
+        [command] if command == "resolve-name" => servers::answer_name(),
+        [command, config_file, store_file] if command == "follow-servers" => {
+            servers::follow(config_file.as_ref(), store_file.as_ref())
+        }
+        [command, config_file, store_file, link] if command == "server-address" => {
+            let link = link.to_str().ok_or("unknown link")?;
+            servers::print_address(config_file.as_ref(), store_file.as_ref(), link)
+        }
         [config_file, store_file] => serve(config_file.as_ref(), store_file.as_ref()),
         _ => Err(
             "usage: loquetd <config> <restricted groups> | rules <config> | refresh | sync-relays \
@@ -331,7 +340,9 @@ fn main() -> Result<(), Box<dyn Error>> {
                   | write-hosts <config> <restricted groups> \
                   | up <config> <restricted groups> <link> | boot <lockdown> \
                   | watch-tunnel <config> <restricted groups> | restore-dns <config> \
-                  | forget-tunnel <config> <restricted groups>"
+                  | forget-tunnel <config> <restricted groups> | resolve-name \
+                  | follow-servers <config> <restricted groups> \
+                  | server-address <config> <restricted groups> <link>"
                 .into(),
         ),
     }
@@ -355,12 +366,13 @@ fn network_changed(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn 
     let tunnel = Tunnel::load()?;
     let moved = away::follow(&config, tunnel.as_ref());
     let network = Network::read(&config, &store);
-    let is_applied = network.is_applied()
-        && tunnel::is_applied(&config.with_imported(&store), &network, tunnel.as_ref())?;
+    let all = config.with_imported(&store);
+    let is_applied = network.is_applied() && tunnel::is_applied(&all, &network, tunnel.as_ref())?;
     // Même si le lien n'a pas suivi : le reste ne doit pas attendre.
     if !is_applied || !matches!(moved, Ok(false)) {
         refresh()?;
     }
+    servers::follow_network(&all, &network)?;
     moved?;
     if network.is_unreadable() {
         return Err("member addresses stay disabled until the network can be read".into());
@@ -496,7 +508,10 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
         let caller = socket_peercred(client.stream())?.uid.as_raw();
         relay_sync::account().is_ok_and(|account| account == caller)
     };
+    let is_root = socket_peercred(client.stream())?.uid.is_root();
     let response = match client.receive() {
+        Ok(Request::UseServer { link, address }) if is_root => service.use_server(&link, address),
+        Ok(Request::UseServer { .. }) => Response::Refused(Refusal::NotAuthorized),
         Ok(request)
             if is_relay_sync
                 != matches!(request, Request::RelayWork | Request::RelayAnswer { .. }) =>
@@ -1289,6 +1304,37 @@ impl Service {
                 imports::forget_unused_secrets(&self.store_file, store.links());
             }
         }
+    }
+
+    /// Joint le serveur d'un lien à cette adresse de son nom. Rien n'est cherché ici :
+    /// `loquet-servers` l'a fait.
+    fn use_server(&self, name: &str, address: IpAddr) -> Response {
+        let state = self.state();
+        let config = self.config(&state.store);
+        let link = config.links.get(name);
+        let link = link.filter(|_| links::is_running(name));
+        let Some((link, (_, port))) = link.and_then(|link| Some((link, servers::name_of(link)?)))
+        else {
+            return Response::Refused(Refusal::UnknownLink(name.to_owned()));
+        };
+        let server = SocketAddr::new(address, port);
+        let change = || -> io::Result<()> {
+            if let Some(tunnel) = &state.tunnel {
+                let network = Network::read(&self.config, &state.store);
+                // Le tunnel vient de s'allumer sur ce lien : son adresse ne change plus.
+                if tunnel::marked(&config, &network, &tunnel.link).contains(name) {
+                    return Err(io::Error::other("the full tunnel needs this address"));
+                }
+                tunnel::expect(&config, &network, tunnel, name, server)?;
+            }
+            links::use_server(name, link, server)
+        };
+        if let Err(error) = change() {
+            eprintln!("{name}: {error}");
+            return Response::Refused(Refusal::FilterFailed(error.to_string()));
+        }
+        drop(state);
+        self.update(|_| Ok(Vec::new()))
     }
 
     /// Fait suivre le pare-feu, les liens et le tunnel complet.

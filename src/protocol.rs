@@ -107,6 +107,12 @@ pub enum Request {
         link: String,
     },
     VpnOff,
+    /// Joint le serveur d'un lien à une autre adresse de son nom. Pour `loquet-servers`
+    /// seulement.
+    UseServer {
+        link: String,
+        address: IpAddr,
+    },
     /// Remet le pare-feu et les liens en accord avec les ouvertures.
     Refresh,
     /// Le catalogue des services.

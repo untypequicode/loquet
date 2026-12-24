@@ -56,7 +56,7 @@ Revenir à une version sans tunnel complet, ou retirer Loquet, laisserait Intern
 - **Connexions vers Internet** : celles d'avant s'arrêtent quand le tunnel s'allume ou s'éteint. Leur adresse n'est plus la bonne.
 - **Réseau local aux adresses publiques** : comme sur certains campus, ou en IPv6. Il est bloqué pendant le tunnel.
 - **Port ouvert sur Internet** : ce que ce PC sert à Internet par sa box ne répond plus pendant le tunnel. Un lien où il attend l'autre bout (`listenPort`) continue, à côté du tunnel.
-- **Serveur qui change d'adresse** : un serveur donné par son nom garde pendant le tunnel l'adresse trouvée au début. L'éteindre et redémarrer le lien suffit.
+- **Serveur du tunnel qui change d'adresse** : donné par son nom, il garde pendant le tunnel l'adresse trouvée au début, comme ceux dont il dépend. L'éteindre suffit : Loquet cherche alors la nouvelle (ADR 11). Les serveurs des autres liens suivent leur nom à travers le tunnel.
 - **Conteneurs et machines virtuelles** : ceux qui sont derrière un pont propre à ce PC, comme ceux de Docker par défaut, passent par le tunnel. Reliés directement à la carte réseau (`macvlan`, `ipvlan`, ou un pont qui la contient), ils sont des machines du réseau local : leur trafic ne passe pas par ce PC, ni par le tunnel, ni par le blocage. Les autres, et une machine qui utiliserait ce PC comme passerelle, sont bloqués.
 - **Portail de connexion**, comme dans un hôtel : le tunnel empêche de l'atteindre. Éteins-le, connecte-toi, puis rallume-le.
 - **Réseau connu imité** : quelqu'un qui connaît l'adresse IP et l'adresse MAC de ta box peut les reprendre, et faire arrêter un lien `startAwayFrom`. Jamais un tunnel complet.
