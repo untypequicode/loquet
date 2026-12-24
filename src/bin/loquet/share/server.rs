@@ -8,6 +8,7 @@
 use std::{
     collections::HashMap,
     env,
+    ffi::c_int,
     fs::File,
     io::{self, Read, Write},
     net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream},
@@ -23,12 +24,13 @@ use std::{
 };
 
 use loquet::{
-    protocol::{Connection, Recipient, Refusal, Request, Response, Share},
+    protocol::{Connection, Reader, Recipient, Refusal, Request, Response, Share},
     url,
 };
 use rustix::{
     event::{PollFd, PollFlags, poll},
-    io::{Errno, retry_on_intr},
+    io::retry_on_intr,
+    ioctl,
     net::{
         AddressFamily, SendAncillaryBuffer, SendAncillaryMessage, SendFlags, SocketFlags,
         SocketType, bind, listen, sendmsg, socket_with, sockopt,
@@ -53,8 +55,12 @@ const PORTS: std::ops::RangeInclusive<u16> = 8000..=8999;
 
 /// Un navigateur en ouvre une demi-douzaine à la fois.
 const MAX_CLIENTS: usize = 96;
-/// Un destinataire ne doit pas prendre la place des autres.
-const MAX_CLIENTS_PER_ADDRESS: usize = 24;
+/// Un destinataire ne doit pas prendre la place des autres, combien d'adresses qu'il ait.
+const MAX_CLIENTS_EACH: usize = 24;
+/// À plusieurs, ils le pourraient encore : les dernières places sont pour ceux qui ont peu de
+/// connexions.
+const RESERVED: usize = 32;
+const FEW: usize = 4;
 
 /// Le temps d'écrire une demande en entier.
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
@@ -81,16 +87,24 @@ pub struct Job {
 struct Site {
     root: Root,
     port: u16,
+    /// Une seule liste de dossier est préparée à la fois : elle est écrite en mémoire.
+    lists: Mutex<()>,
     state: Mutex<State>,
 }
 
 #[derive(Default)]
 struct State {
-    recipients: Vec<IpAddr>,
+    readers: Vec<Reader>,
+    tailscale_name: Option<String>,
     /// Les adresses où ce serveur écoute.
     addresses: Vec<IpAddr>,
     clients: HashMap<u64, (IpAddr, TcpStream)>,
     last_client: u64,
+}
+
+/// Dans le journal, si quelqu'un l'écoute : `eprintln!` arrêterait le serveur sinon.
+fn log(text: &str) {
+    _ = writeln!(io::stderr(), "{text}");
 }
 
 /// Rend la main quand le partage est fini, ou n'a pas pu commencer.
@@ -110,15 +124,6 @@ pub fn run() -> Result<(), String> {
     };
     let number = share.number;
     let site = Arc::new(site);
-    for listener in &listeners {
-        // systemd le garde jusqu'à ce que l'accès soit fermé : si ce programme plante, aucun
-        // autre ne peut prendre sa place entre-temps.
-        if let Err(error) =
-            tell_systemd("FDSTORE=1\nFDNAME=share\nFDPOLL=0", Some(listener.as_fd()))
-        {
-            eprintln!("cannot keep the port: {error}");
-        }
-    }
     site.follow(&share);
     for listener in listeners {
         site.accept(listener).map_err(explain)?;
@@ -126,7 +131,7 @@ pub fn run() -> Result<(), String> {
     tell_systemd("READY=1", None).map_err(explain)?;
     // Personne ne saurait que ce partage existe : autant l'arrêter.
     if let Err(error) = launcher.send(&Response::Shared(share.clone())) {
-        eprintln!("the share has no owner: {error}");
+        log(&format!("the share has no owner: {error}"));
         return Ok(());
     }
     drop(launcher);
@@ -167,17 +172,28 @@ fn start(root: File, job: &Job) -> Result<(Site, Vec<TcpListener>, Share), Refus
             path: job.path.clone(),
             is_folder: root.is_folder,
             port,
+            addresses: addresses.clone(),
             seconds: job.seconds,
         };
+        for (address, listener) in addresses.iter().zip(&listeners) {
+            keep(*address, listener).map_err(failed)?;
+        }
         match ask(&request).map_err(failed)? {
             Response::Shared(share) => {
-                let state = Mutex::new(State {
-                    addresses,
-                    ..State::default()
-                });
-                return Ok((Site { root, port, state }, listeners, share));
+                let site = Site {
+                    root,
+                    port,
+                    lists: Mutex::new(()),
+                    state: Mutex::new(State {
+                        addresses,
+                        ..State::default()
+                    }),
+                };
+                return Ok((site, listeners, share));
             }
-            Response::Refused(Refusal::PortTaken(_)) => {}
+            Response::Refused(Refusal::PortTaken(_)) => {
+                addresses.iter().copied().for_each(give_back);
+            }
             other => return Err(refused(other)),
         }
     }
@@ -212,6 +228,38 @@ fn listen_at(address: IpAddr, port: u16) -> io::Result<TcpListener> {
     bind(&socket, &SocketAddr::new(address, port))?;
     listen(&socket, 64)?;
     Ok(socket.into())
+}
+
+/// Donne à systemd une copie de ce socket, jusqu'à ce que l'accès soit fermé : si ce programme
+/// plante, aucun autre ne peut prendre sa place entre-temps. À faire avant d'ouvrir l'accès.
+fn keep(address: IpAddr, listener: &TcpListener) -> io::Result<()> {
+    let message = format!("FDSTORE=1\nFDNAME={}\nFDPOLL=0", kept_name(address));
+    tell_systemd(&message, Some(listener.as_fd()))?;
+    // systemd ferme ce tube quand il a lu ce qui précède.
+    let (mut closed, theirs) = io::pipe()?;
+    tell_systemd("BARRIER=1", Some(theirs.as_fd()))?;
+    drop(theirs);
+    let within = Timespec {
+        tv_sec: LAUNCH_TIMEOUT.as_secs() as i64,
+        tv_nsec: 0,
+    };
+    let mut waited = [PollFd::new(&closed, PollFlags::IN)];
+    if retry_on_intr(|| poll(&mut waited, Some(&within)))? == 0 {
+        return Err(io::ErrorKind::TimedOut.into());
+    }
+    closed.read(&mut [0]).map(drop)
+}
+
+fn give_back(address: IpAddr) {
+    let message = format!("FDSTOREREMOVE=1\nFDNAME={}", kept_name(address));
+    if let Err(error) = tell_systemd(&message, None) {
+        log(&format!("{address}: {error}"));
+    }
+}
+
+/// systemd refuse « : » dans un tel nom.
+fn kept_name(address: IpAddr) -> String {
+    address.to_string().replace(':', "_")
 }
 
 /// Voir `sd_notify(3)`.
@@ -266,37 +314,49 @@ impl Site {
             };
             share = now;
             self.follow(&share);
-            self.listen_everywhere(&share);
+            self.listen_everywhere(number, &share);
         }
     }
 
     /// Ne garde que les connexions de ceux qui sont encore destinataires.
     fn follow(&self, share: &Share) {
         let mut state = self.state();
-        state.recipients.clone_from(&share.recipients);
-        let State {
-            recipients,
-            clients,
-            ..
-        } = &mut *state;
-        for (address, stream) in clients.values() {
-            if !recipients.contains(address) {
+        state.readers.clone_from(&share.readers);
+        state.tailscale_name.clone_from(&share.tailscale_name);
+        for (address, stream) in state.clients.values() {
+            if state.reader(address).is_none() {
                 _ = stream.shutdown(Shutdown::Both);
             }
         }
     }
 
-    /// Un lien a pu gagner une adresse, ou Tailscale revenir.
-    fn listen_everywhere(self: &Arc<Self>, share: &Share) {
-        for address in &share.addresses {
+    /// Un lien a pu gagner une adresse, ou Tailscale revenir. `loquetd` ne l'ouvre qu'une fois
+    /// que ce serveur y écoute. Un échec sera retenté au prochain changement.
+    fn listen_everywhere(self: &Arc<Self>, number: u64, share: &Share) {
+        for address in &share.to_serve {
             if self.state().addresses.contains(address) {
                 continue;
             }
-            match listen_at(*address, self.port).and_then(|listener| self.accept(listener)) {
-                Ok(()) => self.state().addresses.push(*address),
-                Err(error) => eprintln!("{address}: {error}"),
+            if let Err(error) = self.listen_too(number, *address) {
+                log(&format!("{address}: {error}"));
             }
         }
+    }
+
+    fn listen_too(self: &Arc<Self>, number: u64, address: IpAddr) -> io::Result<()> {
+        let listener = listen_at(address, self.port)?;
+        keep(address, &listener).inspect_err(|_| give_back(address))?;
+        let request = Request::ShareServe {
+            number,
+            addresses: vec![address],
+        };
+        let answer = ask(&request);
+        if !matches!(answer, Ok(Response::Changed { .. })) {
+            give_back(address);
+            return Err(io::Error::other(format!("{answer:?}")));
+        }
+        self.state().addresses.push(address);
+        self.accept(listener)
     }
 
     fn accept(self: &Arc<Self>, listener: TcpListener) -> io::Result<()> {
@@ -320,11 +380,11 @@ impl Site {
             let mut state = self.state();
             // Le propriétaire qui essaie son propre lien a droit à une explication.
             let is_here = stream.local_addr().is_ok_and(|own| own.ip() == peer);
-            let same = state.clients.values().filter(|(other, _)| *other == peer);
-            if !(is_here || state.recipients.contains(&peer))
-                || same.count() >= MAX_CLIENTS_PER_ADDRESS
-                || state.clients.len() >= MAX_CLIENTS
-            {
+            let reader = state.reader(&peer);
+            let others = state.clients.values().map(|(other, _)| other);
+            let same = others.filter(|other| **other == peer || state.reader(other) == reader);
+            let is_known = is_here || reader.is_some();
+            if !(is_known && has_place(same.count(), state.clients.len())) {
                 return;
             }
             let Ok(copy) = stream.try_clone() else {
@@ -352,7 +412,6 @@ impl Site {
 
     fn serve(&self, stream: &TcpStream, peer: IpAddr) -> io::Result<()> {
         stream.set_nodelay(true)?;
-        stream.set_write_timeout(Some(STALLED_TIMEOUT))?;
         let own = stream.local_addr()?.ip().to_canonical();
         let mut received = Vec::new();
         loop {
@@ -389,7 +448,7 @@ impl Site {
             return Answer::error(403, texts.this_pc, texts);
         }
         if let Some(host) = &head.host
-            && !http::is_for_this_pc(host, own)
+            && !http::is_for_this_pc(host, own, self.state().tailscale_name.as_deref())
         {
             let file = (!self.root.is_folder).then_some(self.root.name.as_str());
             let (title, text) = texts.wrong_host;
@@ -407,14 +466,16 @@ impl Site {
         };
         match self.root.find(&path) {
             Found::File(shown) => Answer::file(shown, head),
-            Found::Folder(folder) => match files::list(&folder) {
-                Ok((entries, has_more)) => {
-                    let (name, parts) = (&self.root.name, &path.parts);
-                    let page = page::listing(name, parts, &entries, has_more, texts);
-                    Answer::page(200, page)
+            Found::Folder(folder) => {
+                let _alone = self.lists.lock().unwrap_or_else(PoisonError::into_inner);
+                match files::list(&folder) {
+                    Ok(list) => {
+                        let (name, parts) = (&self.root.name, &path.parts);
+                        Answer::page(200, page::listing(name, parts, &list, texts))
+                    }
+                    Err(_) => missing(),
                 }
-                Err(_) => missing(),
-            },
+            }
             Found::NeedsSlash => {
                 let name = path.parts.last().map_or("", String::as_str);
                 Answer::redirect(&format!("./{}/", url::encode(name.as_bytes())))
@@ -427,6 +488,25 @@ impl Site {
             Found::Replaced => Answer::error(404, texts.replaced, texts),
         }
     }
+}
+
+impl State {
+    /// Le destinataire qui a cette adresse.
+    fn reader(&self, address: &IpAddr) -> Option<&str> {
+        let mut readers = self.readers.iter();
+        let reader = readers.find(|reader| reader.addresses.contains(address))?;
+        Some(&reader.name)
+    }
+}
+
+/// S'il reste une place à qui a déjà `same` des `all` connexions.
+fn has_place(same: usize, all: usize) -> bool {
+    let most = if same < FEW {
+        MAX_CLIENTS
+    } else {
+        MAX_CLIENTS - RESERVED
+    };
+    same < MAX_CLIENTS_EACH && all < most
 }
 
 /// Oublie une connexion finie, même si son fil panique.
@@ -615,7 +695,13 @@ impl Answer {
         answer
     }
 
-    fn send(self, mut stream: &TcpStream, is_head: bool, keeps_alive: bool) -> io::Result<()> {
+    fn send(self, stream: &TcpStream, is_head: bool, keeps_alive: bool) -> io::Result<()> {
+        stream.set_nonblocking(true)?;
+        self.send_all(&mut Sending::new(stream)?, is_head, keeps_alive)?;
+        stream.set_nonblocking(false)
+    }
+
+    fn send_all(self, to: &mut Sending, is_head: bool, keeps_alive: bool) -> io::Result<()> {
         let mut text = format!("HTTP/1.1 {} {}\r\n", self.status, reason(self.status));
         let mut set = |name: &str, value: &str| text += &format!("{name}: {value}\r\n");
         for (name, value) in &self.headers {
@@ -639,34 +725,93 @@ impl Answer {
         set("X-Frame-Options", "SAMEORIGIN");
         set("Referrer-Policy", "no-referrer");
         text += "\r\n";
-        if let Body::Text(body) = &self.body
-            && !is_head
-        {
-            text += body;
-        }
-        stream.write_all(text.as_bytes())?;
+        to.text(&text)?;
         match self.body {
-            Body::File(file, from, length) if !is_head => send_file(stream, &file, from, length),
+            Body::File(file, from, length) if !is_head => to.file(&file, from, length),
+            Body::Text(body) if !is_head => to.text(&body),
             _ => Ok(()),
         }
     }
 }
 
-/// Du disque au réseau par le noyau, sans rien garder en mémoire.
-fn send_file(stream: &TcpStream, file: &File, from: u64, length: u64) -> io::Result<()> {
-    const CHUNK: u64 = 1024 * 1024;
-    let mut at = from;
-    let end = from + length;
-    while at < end {
-        let size = (end - at).min(CHUNK) as usize;
-        match rustix::fs::sendfile(stream, file, Some(&mut at), size) {
-            // Le fichier a raccourci : fermer dit que la fin manque.
-            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
-            Ok(_) | Err(Errno::INTR) => {}
-            Err(error) => return Err(error.into()),
+/// Un envoi en cours. Seul celui dont plus rien n'avance est abandonné : un téléchargement
+/// lent reçoit toujours un peu.
+struct Sending<'a> {
+    stream: &'a TcpStream,
+    /// Ce que l'autre n'a pas encore reçu, en octets.
+    queued: c_int,
+    advanced: Instant,
+}
+
+impl<'a> Sending<'a> {
+    fn new(stream: &'a TcpStream) -> io::Result<Self> {
+        Ok(Self {
+            queued: queued(stream)?,
+            advanced: Instant::now(),
+            stream,
+        })
+    }
+
+    fn text(&mut self, text: &str) -> io::Result<()> {
+        let mut left = text.as_bytes();
+        while !left.is_empty() {
+            let sent = self.step(|mut stream| stream.write(left))?;
+            left = &left[sent..];
+        }
+        Ok(())
+    }
+
+    /// Du disque au réseau par le noyau, sans rien garder en mémoire.
+    fn file(&mut self, file: &File, from: u64, length: u64) -> io::Result<()> {
+        const CHUNK: u64 = 1024 * 1024;
+        let mut at = from;
+        let end = from + length;
+        while at < end {
+            let size = (end - at).min(CHUNK) as usize;
+            self.step(|stream| Ok(rustix::fs::sendfile(stream, file, Some(&mut at), size)?))?;
+        }
+        Ok(())
+    }
+
+    /// Attend qu'il y ait de la place, puis envoie un peu.
+    fn step(&mut self, mut send: impl FnMut(&TcpStream) -> io::Result<usize>) -> io::Result<usize> {
+        loop {
+            match send(self.stream) {
+                // Le fichier a raccourci : fermer dit que la fin manque.
+                Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+                Ok(sent) => {
+                    self.queued = queued(self.stream)?;
+                    self.advanced = Instant::now();
+                    return Ok(sent);
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                Err(error) => return Err(error),
+            }
+            // La place peut manquer longtemps alors que l'autre reçoit : on regarde souvent.
+            let often = Timespec {
+                tv_sec: 2,
+                tv_nsec: 0,
+            };
+            let mut waited = [PollFd::new(self.stream, PollFlags::OUT)];
+            retry_on_intr(|| poll(&mut waited, Some(&often)))?;
+            let queued = queued(self.stream)?;
+            if queued < self.queued {
+                self.advanced = Instant::now();
+            }
+            self.queued = queued;
+            if self.advanced.elapsed() >= STALLED_TIMEOUT {
+                return Err(io::ErrorKind::TimedOut.into());
+            }
         }
     }
-    Ok(())
+}
+
+/// Voir `SIOCOUTQ` dans `tcp(7)`.
+fn queued(stream: &TcpStream) -> io::Result<c_int> {
+    const SIOCOUTQ: ioctl::Opcode = 0x5411;
+    // SAFETY: pour un socket TCP, cette demande écrit un `int`, et rien d'autre.
+    Ok(unsafe { ioctl::ioctl(stream, ioctl::Getter::<SIOCOUTQ, c_int>::new()) }?)
 }
 
 fn http_date(seconds: i64) -> Option<String> {
@@ -704,13 +849,22 @@ pub fn ended() -> Result<(), String> {
         }
         thread::sleep(Duration::from_secs(1));
     }
-    eprintln!("cannot close the share: {last}");
+    log(&format!("cannot close the share: {last}"));
     process::exit(1)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nobody_takes_every_place() {
+        assert!(has_place(23, 63));
+        assert!(!has_place(24, 30));
+        // Trois autres ont tout ce qu'ils peuvent avoir.
+        assert!(!has_place(10, 64) && has_place(0, 72) && has_place(3, 95));
+        assert!(!has_place(0, 96));
+    }
 
     #[test]
     fn a_date_is_the_one_of_http() {

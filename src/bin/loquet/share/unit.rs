@@ -160,6 +160,9 @@ fn properties(shared: File, answers: UnixStream) -> io::Result<Vec<Property>> {
             value(OwnedFd::from(answers)),
         ),
         ("StandardError", text("journal")),
+        // Sans effet sur la sortie donnée plus haut, mais systemd y enverrait aussi les erreurs
+        // si les deux avaient la même valeur.
+        ("StandardOutput", text("null")),
         ("WorkingDirectory", text("/")),
         (
             "TemporaryFileSystem",
@@ -167,6 +170,7 @@ fn properties(shared: File, answers: UnixStream) -> io::Result<Vec<Property>> {
         ),
         ("BindReadOnlyPaths", value(visible)),
         ("MemoryMax", value(MEMORY)),
+        ("MemorySwapMax", value(0u64)),
         ("TasksMax", value(128u64)),
         ("LimitNOFILE", value(1024u64)),
         ("LimitCORE", value(0u64)),

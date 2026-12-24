@@ -19,10 +19,27 @@ let
         sys.stdout.buffer.write(data)
   '';
 
+  # Demande, puis ne lit jamais la réponse. Autant de fois que voulu.
+  deaf = ''
+    import socket, sys, time
+
+    host, port, path, count = sys.argv[1:]
+    opened = []
+    for _ in range(int(count)):
+        connection = socket.create_connection((host, int(port)), timeout=5)
+        connection.sendall(f"GET {path} HTTP/1.1\r\nHost: x\r\n\r\n".encode())
+        opened.append(connection)
+    print("prêt", flush=True)
+    time.sleep(600)
+  '';
+
   tools = { pkgs, ... }: {
     environment.systemPackages = [
       (pkgs.writeShellScriptBin "raw" ''
         exec ${lib.getExe pkgs.python3} ${pkgs.writeText "raw.py" raw} "$@"
+      '')
+      (pkgs.writeShellScriptBin "deaf" ''
+        exec ${lib.getExe pkgs.python3} ${pkgs.writeText "deaf.py" deaf} "$@"
       '')
     ];
   };
@@ -106,6 +123,7 @@ in
   testScript = ''
     import json
     import shlex
+    import time
 
     PC, PC6 = "${addresses.pc}", "${addresses6.pc}"
     LAN = "192.168.2.20"
@@ -170,6 +188,18 @@ in
         machine.wait_until_succeeds("test $(stat -c %s /tmp/part) -gt 1000000", timeout=30)
         t.assertTrue(moves(machine))
 
+    def goes_deaf(machine, port, path, count, host=PC):
+        machine.succeed(f"rm -f /tmp/deaf; deaf {host} {port} {path} {count} > /tmp/deaf 2>&1 & disown")
+        machine.wait_until_succeeds("grep prêt /tmp/deaf", timeout=60)
+
+    def connections(port):
+        return int(pc.succeed(f"ss -Hnt state established sport = :{port} | wc -l"))
+
+    def unit_of(port):
+        """Le service du partage sur ce port, et son programme."""
+        pid = pc.succeed(f"ss -Hlntp sport = :{port}").split("pid=")[1].split(",")[0]
+        return pc.succeed(f"cat /proc/{pid}/cgroup").strip().rsplit("/", 1)[1], pid
+
     def moves(machine):
         size = "stat -c %s /tmp/part"
         before = machine.succeed(size)
@@ -211,6 +241,7 @@ in
         t.assertIn(f"  {base(port, f'[{PC6}]')}/{name}\n", output)
         t.assertIn(f"  {base(port, 'mon-pc')}/{name}  (si", output)
         t.assertTrue(7100 < current["seconds_left"] <= 7200)
+        t.assertIn("sans ses images ni ses styles", output)
         for url in current["urls"]:
             t.assertEqual(bob.succeed(curl(url)), "<h1>Maquette</h1>é\n")
         # « / » y mène, et rien d'autre n'est là.
@@ -267,7 +298,8 @@ in
         t.assertIn("Shares\n", run("status", lang="en_US"))
 
     with subtest("un autre partage prend un autre port, sans toucher au premier"):
-        folder, _ = share("photos --with web --for 1h")
+        folder, output = share("photos --with web --for 1h")
+        t.assertNotIn("sans ses images", output)
         # 8001 est un accès sensible.
         t.assertEqual(folder["port"], 8002)
         for machine in [alice, bob]:
@@ -315,9 +347,11 @@ in
         t.assertEqual(status_of(bob, 8002, "/", "Host: x"), 400)
 
     with subtest("des clients lents ou nombreux ne bloquent pas les autres"):
-        bob.succeed(f"for i in $(seq 60); do (sleep 30 | raw {PC} 8002 'GET / HT' >/dev/null 2>&1 &) ; done")
+        # Les adresses d'un même membre comptent ensemble.
+        for host in [PC, PC6]:
+            bob.succeed(f"for i in $(seq 60); do (sleep 30 | raw {host} 8002 'GET / HT' >/dev/null 2>&1 &) ; done")
         bob.sleep(2)
-        t.assertLessEqual(int(pc.succeed("ss -Hnt state established sport = :8002 | wc -l")), 24)
+        t.assertTrue(20 <= connections(8002) <= 24)
         alice.succeed(curl(base(8002)))
         bob.sleep(12)
         bob.wait_until_succeeds(curl(base(8002)), timeout=30)
@@ -326,10 +360,43 @@ in
         film = base(8002) + "/film.mkv"
         bob.succeed(f"curl -sf -o /tmp/film {film}", timeout=300)
         t.assertEqual(bob.succeed("sha256sum < /tmp/film"), CHECKSUM)
-        unit = servers()[-1]
-        pid = pc.succeed(f"systemctl --user --machine=owner@ show -P MainPID {unit}").strip()
+        _, pid = unit_of(8002)
         memory = int(pc.succeed(f"awk '/VmHWM/{{print $2}}' /proc/{pid}/status"))
         t.assertLess(memory, 32_000)
+
+    with subtest("qui ne lit plus rien est coupé après une minute, mais pas un client lent"):
+        start_download(alice, film, "60K")
+        start = time.monotonic()
+        goes_deaf(bob, 8002, "/film.mkv", 1)
+        t.assertEqual(connections(8002), 2)
+        pc.wait_until_succeeds("test $(ss -Hnt state established sport = :8002 | wc -l) = 1", timeout=100)
+        t.assertTrue(55 < time.monotonic() - start < 80)
+        bob.execute("pkill python3")
+        alice.sleep(20)
+        t.assertTrue(moves(alice))
+        alice.execute("pkill curl")
+
+    with subtest("un dossier fait pour remplir la mémoire n'arrête pas le serveur"):
+        pc.succeed(
+            "mkdir /home/owner/photos/longs",
+            "cd /home/owner/photos/longs; python3 -c 'for i in range(10500): open(str(i).zfill(5) + chr(34) * 245, \"w\")'",
+        )
+        unit, pid = unit_of(8002)
+        for machine in [alice, bob]:
+            goes_deaf(machine, 8002, "/longs/", 24)
+        pc.sleep(20)
+        t.assertEqual(connections(8002), 48)
+        show = f"systemctl --user --machine=owner@ show -P {{}} {unit}"
+        print("MESURE mémoire : " + pc.succeed(show.format("MemoryPeak")))
+        t.assertGreater(int(pc.succeed(show.format("MemoryPeak"))), 10_000_000)
+        t.assertEqual(pc.succeed(show.format("MemorySwapMax")).strip(), "0")
+        for machine in [alice, bob]:
+            machine.execute("pkill python3")
+        page = alice.succeed(curl(base(8002) + "/longs/", "-H", "Accept-Language: fr", "-m", "30"))
+        t.assertLess(len(page), 1_100_000)
+        t.assertRegex(page, r"les \d+ premiers éléments sur 10500")
+        t.assertEqual(unit_of(8002), (unit, pid))
+        pc.succeed("rm -r /home/owner/photos/longs")
 
     with subtest("un téléchargement interrompu reprend où il en était"):
         bob.succeed("head -c 200000000 /tmp/film > /tmp/half")
@@ -470,6 +537,13 @@ in
     with subtest("ce qui ne doit pas être partagé est refusé, avec une explication"):
         for path in ["/", "/home", "/home/owner", "../owner", "~"]:
             refused(f"share {path} --with bob", "ni un dossier personnel entier")
+        refused("share /home/stranger --with bob", "ni un dossier personnel entier")
+        # Le même dossier par un autre chemin.
+        pc.succeed("mkdir -p /persist/home/owner; mount --bind /home/owner /persist/home/owner")
+        for path in ["/persist/home/owner", "/persist/home", "/persist"]:
+            refused(f"share {path} --with bob", "ni un dossier personnel entier")
+        pc.succeed("umount /persist/home/owner; install -d -o owner /persist/copie/.gnupg")
+        refused("share /persist/copie --with bob", "contient « .gnupg »")
         pc.succeed("install -d -o owner /home/owner/.ssh; ln -s .ssh /home/owner/clés")
         for path in [".env", ".ssh", "clés", "photos/.git"]:
             refused(f"share {path} --with bob", "rien de caché")
@@ -505,7 +579,7 @@ in
         current, _ = share("site --with bob")
         t.assertEqual(current["port"], 8002)
         run("share stop")
-        ask = {"share": {"with": {"member": "bob"}, "path": "/x", "is_folder": False, "port": 8000, "seconds": 60}}
+        ask = {"share": {"with": {"member": "bob"}, "path": "/x", "is_folder": False, "port": 8000, "addresses": [PC], "seconds": 60}}
         for port, expected in [(8000, "port_taken"), (22, "port_taken"), (8001, "port_taken"), (8500, "port_taken")]:
             ask["share"]["port"] = port
             line = shlex.quote(json.dumps(ask))

@@ -3,7 +3,7 @@
 
 use std::{
     env, fs, io,
-    os::unix::ffi::OsStrExt,
+    os::unix::{ffi::OsStrExt, fs::MetadataExt},
     path::{Component, Path, PathBuf},
 };
 
@@ -155,6 +155,17 @@ pub fn choose(path: &str, messages: &Messages) -> Result<Chosen, String> {
         };
         return Err(say(template, shown));
     }
+    if real.is_dir() {
+        // Le même dossier peut avoir un autre chemin, comme `/persist/home/alice`.
+        match Homes::of_this_pc(home.as_deref()).problem(&real) {
+            Some(HomeProblem::IsHome) => return Err(say(messages.share_too_wide, shown)),
+            Some(HomeProblem::LooksLike(found)) => {
+                let template = messages.share_like_home.replacen("{found}", found, 1);
+                return Err(say(&template, shown));
+            }
+            None => {}
+        }
+    }
     let file = files::open(shown).map_err(explain)?;
     Ok(Chosen {
         was_link: real != absolute(&asked),
@@ -188,7 +199,13 @@ enum Problem {
 /// `path` et `home` : sans lien symbolique.
 fn problem(path: &Path, home: Option<&Path>) -> Option<Problem> {
     let holds = |other: &Path| other.starts_with(path);
-    if path.parent().is_none() || holds(Path::new("/home")) || home.is_some_and(holds) {
+    // Ce qui est juste sous `/home` est le dossier de quelqu'un.
+    let is_someones = path.parent() == Some(Path::new("/home"));
+    if path.parent().is_none()
+        || is_someones
+        || holds(Path::new("/home"))
+        || home.is_some_and(holds)
+    {
         return Some(Problem::TooWide);
     }
     let is_hidden = |part: Component| part.as_os_str().as_bytes().starts_with(b".");
@@ -201,6 +218,70 @@ fn problem(path: &Path, home: Option<&Path>) -> Option<Problem> {
     let mut system = SYSTEM.iter().map(Path::new);
     let is_system = system.any(|system| path.starts_with(system));
     (is_system && !is_at_home && !is_removable).then_some(Problem::System)
+}
+
+/// Ce qu'on ne trouve que dans un dossier personnel, ou dans sa copie.
+const HOME_SIGNS: [&str; 3] = [".ssh", ".gnupg", ".config"];
+
+/// Un dossier de dossiers personnels n'en a pas davantage.
+const MAX_CHILDREN: usize = 1000;
+
+#[derive(Debug, PartialEq)]
+enum HomeProblem {
+    /// Un dossier personnel, ou un dossier qui en contient un.
+    IsHome,
+    /// Il contient ce qui suit.
+    LooksLike(&'static str),
+}
+
+/// Les dossiers personnels de ce PC, reconnus à leur place sur le disque : leur chemin peut
+/// changer d'une façon de les atteindre à l'autre.
+struct Homes(Vec<(u64, u64)>);
+
+impl Homes {
+    fn of_this_pc(own: Option<&Path>) -> Self {
+        let accounts = fs::read_to_string("/etc/passwd").unwrap_or_default();
+        let homes = accounts.lines().filter_map(|line| line.split(':').nth(5));
+        let homes = homes.map(Path::new).chain(own);
+        Self(homes.filter_map(place).collect())
+    }
+
+    fn holds(&self, path: &Path) -> bool {
+        place(path).is_some_and(|place| self.0.contains(&place))
+    }
+
+    fn problem(&self, folder: &Path) -> Option<HomeProblem> {
+        if self.holds(folder) {
+            return Some(HomeProblem::IsHome);
+        }
+        let mut signs = HOME_SIGNS.into_iter();
+        if let Some(found) = signs.find(|sign| folder.join(sign).is_dir()) {
+            return Some(HomeProblem::LooksLike(found));
+        }
+        // `/persist/home`, puis `/persist`.
+        let inside = folders_in(folder);
+        let deeper = inside.iter().flat_map(|child| folders_in(child));
+        let deeper: Vec<PathBuf> = deeper.take(MAX_CHILDREN).collect();
+        let mut all = inside.iter().chain(&deeper);
+        all.any(|child| self.holds(child) || child.join(".ssh").is_dir())
+            .then_some(HomeProblem::IsHome)
+    }
+}
+
+/// Le disque et le numéro de ce dossier.
+fn place(path: &Path) -> Option<(u64, u64)> {
+    let metadata = fs::metadata(path).ok()?;
+    Some((metadata.dev(), metadata.ino()))
+}
+
+/// Sans suivre de lien symbolique : le partage n'en suit pas non plus.
+fn folders_in(folder: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let folders = entries.filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()));
+    folders
+        .take(MAX_CHILDREN)
+        .map(|entry| entry.path())
+        .collect()
 }
 
 #[cfg(test)]
@@ -261,9 +342,49 @@ mod tests {
     }
 
     #[test]
+    fn a_home_is_known_by_any_path() {
+        let folder = env::temp_dir().join(format!("loquet-homes-{}", std::process::id()));
+        let at = |path: &str| folder.join(path);
+        for path in [
+            "persist/home/moi/photos",
+            "copie/.gnupg",
+            "projet/src",
+            "vieux/disque/bob/.ssh",
+        ] {
+            fs::create_dir_all(at(path)).unwrap();
+        }
+        // Un fichier de ce nom ne fait pas un dossier personnel.
+        fs::write(at("projet/.config"), "").unwrap();
+        let homes = Homes(place(&at("persist/home/moi")).into_iter().collect());
+        for path in [
+            "persist",
+            "persist/home",
+            "persist/home/moi",
+            "vieux/disque",
+            "vieux",
+        ] {
+            assert_eq!(
+                homes.problem(&at(path)),
+                Some(HomeProblem::IsHome),
+                "{path}"
+            );
+        }
+        for (path, found) in [("copie", ".gnupg"), ("vieux/disque/bob", ".ssh")] {
+            assert_eq!(
+                homes.problem(&at(path)),
+                Some(HomeProblem::LooksLike(found))
+            );
+        }
+        for path in ["persist/home/moi/photos", "projet"] {
+            assert_eq!(homes.problem(&at(path)), None, "{path}");
+        }
+        fs::remove_dir_all(folder).unwrap();
+    }
+
+    #[test]
     fn what_holds_secrets_is_refused() {
         let is = |path: &str| problem(Path::new(path), Some(Path::new("/home/moi")));
-        for path in ["/", "/home", "/home/moi"] {
+        for path in ["/", "/home", "/home/moi", "/home/alice"] {
             assert_eq!(is(path), Some(Problem::TooWide), "{path}");
         }
         for path in [

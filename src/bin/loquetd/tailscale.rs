@@ -99,8 +99,10 @@ fn select(status: Status) -> Option<(OwnDevices, Shared)> {
             devices: shared,
         }
     };
+    let name = pc.dns_name.trim_end_matches('.').to_ascii_lowercase();
     let own = OwnDevices {
         pc: addresses,
+        pc_name: (!name.is_empty()).then_some(name),
         devices,
     };
     Some((own, shared))

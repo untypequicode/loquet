@@ -138,7 +138,7 @@ fn extend(request: Request, messages: &Messages) {
 
 /// Affiche une notification simple.
 pub fn warn(title: &str, body: &str) {
-    if let Err(error) = notify_send(title, body).status() {
+    if let Err(error) = notify_send(&[], title, body).status() {
         eprintln!("notify-send: {error}");
     }
 }
@@ -204,10 +204,10 @@ impl Notice {
         if !matches!(self.popup, Popup::Due(time) if time <= Instant::now()) {
             return;
         }
-        let child = notify_send(messages.ending_soon, text)
-            // Affichée jusqu'à ce qu'on y réponde, ou qu'on la retire.
-            .args(["--expire-time=0", "--print-id"])
-            .arg(format!("--action={EXTEND}={}", messages.extend_button))
+        // Affichée jusqu'à ce qu'on y réponde, ou qu'on la retire.
+        let action = format!("--action={EXTEND}={}", messages.extend_button);
+        let options = ["--expire-time=0", "--print-id", &action];
+        let child = notify_send(&options, messages.ending_soon, text)
             .stdout(Stdio::piped())
             .spawn();
         self.popup = match child {
@@ -261,9 +261,11 @@ impl Notice {
     }
 }
 
-fn notify_send(title: &str, body: &str) -> Command {
+fn notify_send(options: &[&str], title: &str, body: &str) -> Command {
     let mut command = Command::new("notify-send");
-    command.args(["--app-name=Loquet", title, &escape(body)]);
+    command.arg("--app-name=Loquet").args(options);
+    // Un nom de fichier peut commencer par un tiret.
+    command.args(["--", title, &escape(body)]);
     command
 }
 

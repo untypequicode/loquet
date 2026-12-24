@@ -12,7 +12,10 @@ use std::{
     path::Path,
 };
 
-use loquet::protocol::{Change, Device, Group, LinkKind, Name, NameOwner, NameProblem, Refusal};
+use loquet::{
+    protocol::{Change, Device, Group, LinkKind, Name, NameOwner, NameProblem, Refusal},
+    text::without_accent,
+};
 
 use crate::{Config, links::run, network::Network, own_devices, store::Store, tunnel::Tunnel};
 
@@ -385,33 +388,4 @@ fn host_name(name: &str) -> Option<String> {
         .chars()
         .all(|c| c.is_ascii_digit() || (hexadecimal && c.is_ascii_hexdigit()));
     (!is_number && host.len() <= MAX_LENGTH).then_some(host)
-}
-
-fn without_accent(letter: char) -> Option<&'static str> {
-    Some(match letter {
-        'à'..='å' | 'ā' | 'ă' | 'ą' => "a",
-        'æ' => "ae",
-        'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => "c",
-        'ď' | 'đ' | 'ð' => "d",
-        'è'..='ë' | 'ē' | 'ĕ' | 'ė' | 'ę' | 'ě' => "e",
-        'ĝ' | 'ğ' | 'ġ' | 'ģ' => "g",
-        'ĥ' | 'ħ' => "h",
-        'ì'..='ï' | 'ĩ' | 'ī' | 'ĭ' | 'į' | 'ı' => "i",
-        'ĵ' => "j",
-        'ķ' => "k",
-        'ĺ' | 'ļ' | 'ľ' | 'ŀ' | 'ł' => "l",
-        'ñ' | 'ń' | 'ņ' | 'ň' => "n",
-        'ò'..='ö' | 'ø' | 'ō' | 'ŏ' | 'ő' => "o",
-        'œ' => "oe",
-        'ŕ' | 'ŗ' | 'ř' => "r",
-        'ś' | 'ŝ' | 'ş' | 'š' | 'ș' => "s",
-        'ß' => "ss",
-        'ţ' | 'ť' | 'ŧ' | 'ț' => "t",
-        'þ' => "th",
-        'ù'..='ü' | 'ũ' | 'ū' | 'ŭ' | 'ů' | 'ű' | 'ų' => "u",
-        'ŵ' => "w",
-        'ý' | 'ÿ' | 'ŷ' => "y",
-        'ź' | 'ż' | 'ž' => "z",
-        _ => return None,
-    })
 }

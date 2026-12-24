@@ -55,6 +55,7 @@ pub fn start(path: &str, with: With, seconds: u64, messages: &Messages) -> Resul
                 ));
             }
             lines.extend(addresses(&share, messages).map(|line| format!("  {line}")));
+            lines.extend(warning(&share, messages).map(str::to_owned));
             Ok(lines.join("\n"))
         }
         Response::Refused(refusal) => Err(messages.refusal(&refusal)),
@@ -90,6 +91,15 @@ pub fn addresses(share: &Share, messages: &Messages) -> impl Iterator<Item = Str
     let by_name = share.by_name.iter();
     let by_name = by_name.map(|url| format!("{url}  ({})", messages.share_by_name));
     share.urls.iter().cloned().chain(by_name)
+}
+
+/// Une page partagée seule n'a ni ses images, ni ses styles : ils sont dans d'autres fichiers.
+pub fn warning<'a>(share: &Share, messages: &'a Messages) -> Option<&'a str> {
+    let name = name(share).to_lowercase();
+    let is_page = [".html", ".htm", ".xhtml"]
+        .iter()
+        .any(|end| name.ends_with(end));
+    (is_page && !share.is_folder).then_some(messages.share_page_alone)
 }
 
 pub fn list(json: bool, messages: &Messages) -> Result<String, String> {
