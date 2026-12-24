@@ -39,7 +39,12 @@ in
     inherit (relayNetwork.nodes) boxa boxb relay;
     pc = { pkgs, ... }: {
       imports = [ (computer 1 "192.168.1.20") ];
-      environment.systemPackages = [ pkgs.wireguard-tools ];
+      environment.systemPackages = with pkgs; [
+        python3
+        tmux
+        wireguard-tools
+        zbar
+      ];
     };
     alice = computer 2 "192.168.2.30";
     bob = { pkgs, ... }: {
@@ -47,6 +52,17 @@ in
       environment.systemPackages = [ pkgs.wireguard-tools ];
     };
     carl = computer 1 "192.168.1.50";
+    # Sans Loquet, seulement WireGuard.
+    phone = { pkgs, ... }: {
+      imports = [ (static "eth1" "192.168.2.60") ];
+      virtualisation.vlans = [ 2 ];
+      networking = {
+        primaryIPAddress = lib.mkForce "192.168.2.60";
+        defaultGateway = "192.168.2.1";
+        wireguard.enable = true;
+      };
+      environment.systemPackages = [ pkgs.wireguard-tools ];
+    };
   };
 
   testScript = ''
@@ -106,7 +122,7 @@ in
         return sum(line.startswith("  sees") for line in admin("show").splitlines()) // 2
 
     start_all()
-    for machine in [boxa, boxb, relay, *pcs]:
+    for machine in [boxa, boxb, relay, phone, *pcs]:
         machine.wait_for_unit("multi-user.target")
     relay.wait_for_unit("docker.service")
     relay.succeed("docker load < /etc/loquet-relay.tar.gz", compose("up -d --no-build --wait"))
@@ -311,6 +327,76 @@ in
         run(pc, "open amis")
         run(carl, "open relais")
         carl.wait_until_succeeds(http(PC), timeout=60)
+
+    with subtest("un téléphone n'a que l'application WireGuard : la config suffit"):
+        refused(alice, "relay phone dan", "un PC déjà sur ce relais")
+        alice.fail("loquet status | grep dan")
+        refused(pc, "relay phone dan", "Mot de passe non donné", user="owner")
+        pc.succeed("LANG=fr_FR.UTF-8 loquet relay phone dan --group amis > /root/dan.conf 2> /root/notes")
+        t.assertIn("« dan-telephone » est ajouté", pc.succeed("cat /root/notes"))
+        config = pc.succeed("cat /root/dan.conf")
+        t.assertEqual(config.count("[Peer]"), 2)
+        DAN = address_of(pc, "dan")
+        t.assertIn(f"Address = {DAN}/32", config)
+        phone.succeed(f"install -d -m700 /etc/wireguard; cat > /etc/wireguard/loquet.conf << 'FIN'\n{config}\nFIN")
+        phone.succeed("wg-quick up loquet")
+        phone.wait_until_succeeds(http(PC), timeout=60)
+        phone.fail(http(PC, 3500))
+        phone.fail(f"ping -c1 -W2 {ALICE}")
+        # Sa clé privée n'est restée nulle part.
+        pc.succeed("grep PrivateKey /root/dan.conf | cut -d' ' -f3 | tr -d '\\n' > /root/dan.key; rm /root/dan.conf")
+        pc.fail("grep -raFf /root/dan.key /var /run/loquetd /run/loquet /tmp")
+        sync_stops(pc)
+
+    with subtest("dans un terminal, un QR code qui se lit vraiment, et ne reste pas affiché"):
+        def pane():
+            return pc.succeed("tmux capture-pane -p -t qr")
+
+        pc.succeed("tmux new-session -d -s qr -x 60 -y 20 env LANG=fr_FR.UTF-8 bash --norc")
+        pc.succeed("tmux send-keys -t qr 'loquet relay phone eve --group amis' Enter")
+        pc.wait_until_succeeds("tmux capture-pane -p -t qr | grep 'Agrandis cette fenêtre'", timeout=60)
+        pc.succeed("tmux resize-window -t qr -x 120 -y 60")
+        pc.wait_until_succeeds("tmux capture-pane -p -t qr | grep 'Scanner un QR code'", timeout=30)
+        rows = pane().splitlines()[2:]
+        size = max(len(row) for row in rows)
+        bits = []
+        for row in rows:
+            row = row.ljust(size + 4)
+            bits.append("".join("1" if c in "█▀" else "0" for c in row))
+            bits.append("".join("1" if c in "█▄" else "0" for c in row))
+        large = ["".join(bit * 4 for bit in line) for line in bits for _ in range(4)]
+        image = f"P1\n{len(large[0])} {len(large)}\n" + "\n".join(large)
+        pc.succeed(f"cat > /root/qr.pbm << 'FIN'\n{image}\nFIN")
+        read = pc.succeed("zbarimg -q --raw /root/qr.pbm; rm /root/qr.pbm")
+        t.assertIn(f"Address = {address_of(pc, 'eve')}/32", read)
+        pc.succeed("tmux send-keys -t qr Enter")
+        pc.wait_until_succeeds("tmux capture-pane -p -t qr | grep 'est ajouté'", timeout=10)
+        history = pc.succeed("tmux capture-pane -p -S - -t qr")
+        t.assertNotIn("█", history)
+        pc.succeed("tmux kill-session -t qr")
+        # Ce téléphone prend la place de l'autre.
+        phone.succeed("wg-quick down loquet")
+        phone.succeed(f"cat > /etc/wireguard/loquet.conf << 'FIN'\n{read}\nFIN", "wg-quick up loquet")
+        phone.wait_until_succeeds(http(PC), timeout=60)
+
+    with subtest("retirer un téléphone le retire aussi du relais"):
+        for member in ["dan", "eve"]:
+            address = address_of(pc, member)
+            run(pc, f"device remove {member} {member}-telephone")
+            phone.fail(http(PC))
+            relay.wait_until_fails(
+                compose(f"exec -T loquet-relay loquet-relay show < /dev/null | grep -F {address}"), timeout=120
+            )
+
+    with subtest("pas de téléphone pendant un accès sensible, et le relais n'en garde rien"):
+        run(pc, "permission add amis in SSH", "close amis", "open amis")
+        before = admin("show")
+        refused(pc, "relay phone fred --group amis", "un accès sensible")
+        pc.fail("loquet status | grep fred")
+        relay.wait_until_succeeds("true")
+        pc.wait_until_succeeds("test ! -e /var/lib/loquet/relay-pending", timeout=60)
+        t.assertEqual(admin("show").count("  sees"), before.count("  sees"))
+        run(pc, "permission remove amis in SSH")
 
     with subtest("les règles du groupe ne s'exportent pas, la coupure d'urgence coupe tout"):
         refused(pc, "export-nix relais", "ne quitte jamais ce PC")

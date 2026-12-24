@@ -14,8 +14,8 @@ use std::{
 
 use loquet::{
     protocol::{
-        Change, ConflictKind, Progress, Refusal, RelayFailure, RelayGuest, RelayInfo, RelayTask,
-        Request, is_valid_name,
+        Change, ConflictKind, PhoneLink, Progress, Refusal, RelayFailure, RelayGuest, RelayInfo,
+        RelayTask, Request, is_valid_name,
     },
     wireguard::{self, Endpoint, LINK_PREFIX, SecretKey, WireguardConfig, link_name},
 };
@@ -33,6 +33,9 @@ use crate::{
     openings::now,
     store::Store,
 };
+
+/// Le nom d'un appareil sans Loquet, après celui de son membre.
+const PHONE: &str = "telephone";
 
 /// Le nom du lien, si la personne n'en choisit pas.
 const DEFAULT_LINK: &str = "relais";
@@ -81,6 +84,9 @@ struct Invited {
     /// En secondes depuis 1970.
     expires: u64,
     step: Step,
+    /// La clé d'un appareil sans Loquet : personne ne répondra.
+    #[serde(default)]
+    phone: Option<Key>,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -130,6 +136,7 @@ pub struct Wanted<'a> {
     pub group: Option<&'a str>,
     pub relay: Option<&'a str>,
     pub seconds: u32,
+    pub phone: Option<Key>,
 }
 
 /// Une invitation à accepter.
@@ -164,6 +171,13 @@ impl Relay {
     /// Ce lien n'a jamais servi, et ne servira plus.
     fn is_useless(&self) -> bool {
         !self.registered && self.peers.is_empty() && self.joins.is_empty()
+    }
+
+    /// Une invitation qui ne sert plus. Le relais a pu accepter un téléphone sans que sa
+    /// réponse n'arrive.
+    fn cancel(&mut self, ticket: Ticket, phone: Option<Key>) {
+        self.cancelled.insert(ticket);
+        self.separated.extend(phone);
     }
 
     fn tasks(&self, server: Key, own: Ipv4Addr, name: &str) -> Vec<Ask> {
@@ -208,7 +222,10 @@ impl Relay {
                     ticket,
                     seconds: u32::try_from(invited.expires.checked_sub(time)?).ok()?,
                 }),
-                Step::Open { .. } => None,
+                Step::Open { .. } => {
+                    let key = invited.phone?;
+                    Some(Ask::Register { ticket, key })
+                }
                 Step::Accepted { key, reply, .. } => Some(Ask::Accept {
                     ticket,
                     key: *key,
@@ -217,7 +234,8 @@ impl Relay {
             }
         });
         let mut steps = self.invitations.values();
-        let is_open = steps.any(|invited| matches!(invited.step, Step::Open { .. }));
+        let is_open = steps
+            .any(|invited| invited.phone.is_none() && matches!(invited.step, Step::Open { .. }));
         joins
             .chain(cancelled)
             .chain(separated)
@@ -243,6 +261,13 @@ impl Service {
         let created_member = self.add_to_group(state, &group, &link, wanted.member)?;
         let secret = random_secret()?;
         let ticket = secret.ticket();
+        let relay = relay_mut(&mut state.store, &link)?;
+        if wanted
+            .phone
+            .is_some_and(|key| key == relay.own_key || relay.peers.contains_key(&key))
+        {
+            return Err(Refusal::InvalidName(PHONE.to_owned()));
+        }
         let invited = Invited {
             secret,
             member: wanted.member.to_owned(),
@@ -250,6 +275,7 @@ impl Service {
             created_member,
             expires: unix_time() + u64::from(wanted.seconds),
             step: Step::Asked,
+            phone: wanted.phone,
         };
         relay_mut(&mut state.store, &link)?
             .invitations
@@ -266,8 +292,9 @@ impl Service {
             let given = invitations.extract_if(.., |_, invited| {
                 invited.member == member && !matches!(invited.step, Step::Accepted { .. })
             });
+            let given: Vec<_> = given.collect();
             for (ticket, invited) in given {
-                relay.cancelled.insert(ticket);
+                relay.cancel(ticket, invited.phone);
                 cancelled.push(invited);
             }
             let joins = relay.joins.len();
@@ -573,7 +600,11 @@ impl Service {
                 if let Some(invited) = relay.invitations.get_mut(ticket)
                     && invited.step == Step::Asked
                 {
-                    if is_safe {
+                    if invited.phone.is_some() && address.is_none() {
+                        // Ce PC n'administre pas le relais.
+                        let refusal = loquet_control::Refusal::NotAllowed;
+                        self.fail(state, link, ticket, RelayFailure::Refused(refusal))?;
+                    } else if is_safe {
                         invited.step = Step::Open { address: *address };
                     } else {
                         self.fail(state, link, ticket, RelayFailure::UnsafeAddress)?;
@@ -581,6 +612,12 @@ impl Service {
                 }
             }
             (Ask::Invite { ticket, .. }, Answer::Refused(refusal)) => {
+                self.fail(state, link, ticket, RelayFailure::Refused(*refusal))?;
+            }
+            (Ask::Register { ticket, .. }, Answer::Done) => {
+                self.phone_registered(state, link, ticket)?;
+            }
+            (Ask::Register { ticket, .. }, Answer::Refused(refusal)) => {
                 self.fail(state, link, ticket, RelayFailure::Refused(*refusal))?;
             }
             (Ask::Next, Answer::Next(Some(arrival))) => {
@@ -764,7 +801,9 @@ impl Service {
             return Ok(());
         }
         let invited = invited.filter(|invited| {
-            invited.expires > unix_time() && matches!(invited.step, Step::Open { .. })
+            invited.expires > unix_time()
+                && invited.phone.is_none()
+                && matches!(invited.step, Step::Open { .. })
         });
         // Inconnue : rien à retenir, un relais peut en inventer sans fin. Celles que ce PC a
         // annulées ou laissées expirer lui sont déjà signalées.
@@ -819,6 +858,66 @@ impl Service {
                 reply,
             };
         }
+        Ok(())
+    }
+
+    /// Le relais accepte la clé que ce PC lui a donnée : son membre reçoit l'appareil.
+    fn phone_registered(
+        &self,
+        state: &mut State,
+        link: &str,
+        ticket: &Ticket,
+    ) -> Result<(), Refusal> {
+        let imported = state.store.links().get(link);
+        let server = imported.and_then(server_key);
+        let own = imported.and_then(own_address);
+        let endpoint = imported.map(Imported::endpoint);
+        let relay = relay_mut(&mut state.store, link)?;
+        let (control, own_key) = (relay.control, relay.own_key);
+        let invited = relay.invitations.get(ticket).cloned();
+        let Some(Invited {
+            member,
+            phone: Some(key),
+            step: Step::Open {
+                address: Some(address),
+            },
+            ..
+        }) = invited
+        else {
+            return Ok(());
+        };
+        let (Some(server), Some(own), Some(endpoint)) = (server, own, endpoint) else {
+            return self.fail(state, link, ticket, RelayFailure::CannotAdd);
+        };
+        let peer = Peer {
+            key,
+            address,
+            name: PHONE.to_owned(),
+        };
+        let mut attempt = state.clone();
+        let device = match self.add_peer(&mut attempt, link, &member, &peer) {
+            Ok(Some(device)) => device,
+            // Quelqu'un attend devant son écran : il peut fermer cet accès, puis recommencer.
+            Ok(None) => return self.fail(state, link, ticket, RelayFailure::SensitiveOpen),
+            Err(refusal) => {
+                eprintln!("{link}: cannot add the phone: {refusal:?}");
+                return self.fail(state, link, ticket, RelayFailure::CannotAdd);
+            }
+        };
+        *state = attempt;
+        relay_mut(&mut state.store, link)?
+            .invitations
+            .remove(ticket);
+        let phone = PhoneLink {
+            device,
+            address,
+            relay: server,
+            endpoint,
+            control,
+            pc: own_key,
+            pc_address: own,
+        };
+        state.remember(*ticket, Progress::Phone(phone));
         Ok(())
     }
 
@@ -906,8 +1005,9 @@ impl Service {
         failure: RelayFailure,
     ) -> Result<(), Refusal> {
         let relay = relay_mut(&mut state.store, link)?;
-        relay.cancelled.insert(*ticket);
-        if let Some(invited) = relay.invitations.remove(ticket) {
+        let invited = relay.invitations.remove(ticket);
+        relay.cancel(*ticket, invited.as_ref().and_then(|invited| invited.phone));
+        if let Some(invited) = invited {
             // Le propriétaire ne regarde plus forcément.
             eprintln!("{link}: invitation of {:?}: {failure:?}", invited.member);
             state.store.forget_empty_member(&invited);
@@ -933,9 +1033,12 @@ impl Service {
             let Some(invited) = relay.invitations.get(ticket) else {
                 continue;
             };
-            let (Step::Open { address }, Some(own), Some(server)) =
-                (&invited.step, own_address(link), server_key(link))
-            else {
+            let (Step::Open { address }, None, Some(own), Some(server)) = (
+                &invited.step,
+                invited.phone,
+                own_address(link),
+                server_key(link),
+            ) else {
                 return Progress::Contacting;
             };
             let invitation = Invitation {
@@ -1064,7 +1167,10 @@ pub fn reconcile(store: &mut Store) {
         let left = relay.invitations.extract_if(.., |_, invited| {
             !members.contains(&(invited.group.clone(), invited.member.clone()))
         });
-        relay.cancelled.extend(left.map(|(ticket, _)| ticket));
+        let left: Vec<_> = left.collect();
+        for (ticket, invited) in left {
+            relay.cancel(ticket, invited.phone);
+        }
         // Un relais qui ne répond plus à cela les oubliera à leur fin.
         while relay.cancelled.len() > MAX_CANCELLED {
             relay.cancelled.pop_first();
@@ -1081,8 +1187,9 @@ fn expire(store: &mut Store, time: u64) -> bool {
             // Déjà acceptée, le relais doit encore l'apprendre.
             invited.expires <= time && !matches!(invited.step, Step::Accepted { .. })
         });
+        let invitations: Vec<_> = invitations.collect();
         for (ticket, invited) in invitations {
-            relay.cancelled.insert(ticket);
+            relay.cancel(ticket, invited.phone);
             expired.push(invited);
         }
         let joins = relay.joins.len();
@@ -1287,6 +1394,7 @@ mod tests {
             created_member: false,
             expires: unix_time() + 60,
             step,
+            phone: None,
         }
     }
 

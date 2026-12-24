@@ -73,6 +73,12 @@ pub enum Command {
         json: bool,
     },
     RelayInvite(Request),
+    /// Pour un téléphone, ou tout ce qui a WireGuard sans Loquet.
+    RelayPhone {
+        member: String,
+        group: Option<String>,
+        relay: Option<String>,
+    },
     RelayJoin {
         /// Demandé ensuite s'il manque : les autres comptes voient les arguments.
         code: Option<String>,
@@ -272,6 +278,7 @@ pub fn parse() -> Result<Command, UsageError> {
         let is_misplaced = match action.as_str() {
             "invite" => name.is_some() || member.is_some(),
             "join" => relay.is_some() || lasting.is_some(),
+            "phone" => name.is_some() || member.is_some() || lasting.is_some(),
             _ => [&name, &member, &group, &relay].iter().any(|o| o.is_some()) || lasting.is_some(),
         };
         if is_misplaced {
@@ -289,7 +296,13 @@ pub fn parse() -> Result<Command, UsageError> {
                         .ok_or_else(|| UsageError::InvalidDuration(format!("{seconds} s")))?,
                     _ => DEFAULT_LIFETIME,
                 },
+                phone: None,
             }),
+            "phone" => Command::RelayPhone {
+                member: words.next()?,
+                group,
+                relay,
+            },
             "join" => Command::RelayJoin {
                 code: words.0.next(),
                 link: name,

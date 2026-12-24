@@ -9,6 +9,7 @@ mod messages;
 mod names;
 mod notify;
 mod own_devices;
+mod phone;
 mod relay;
 mod share;
 mod tray;
@@ -85,6 +86,11 @@ fn main() -> ExitCode {
             messages,
         ),
         Ok(Command::RelayInvite(request)) => relay::invite(&request, messages),
+        Ok(Command::RelayPhone {
+            member,
+            group,
+            relay,
+        }) => phone::add(member, group, relay, messages),
         Ok(Command::RelayJoin {
             code,
             link,
