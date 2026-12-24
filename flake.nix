@@ -43,6 +43,7 @@
           full-tunnel = vmTest ./nix/tests/full-tunnel.nix;
           full-tunnel-away = vmTest ./nix/tests/full-tunnel-away.nix;
           full-tunnel-import = vmTest ./nix/tests/full-tunnel-import.nix;
+          full-tunnel-networkmanager = vmTest ./nix/tests/full-tunnel-networkmanager.nix;
           full-tunnel-tailscale = vmTest ./nix/tests/full-tunnel-tailscale.nix;
           lockdown = vmTest ./nix/tests/lockdown.nix;
           module = import ./nix/tests/module.nix {

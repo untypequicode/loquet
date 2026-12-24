@@ -170,6 +170,43 @@ struct Dns {
     servers: Vec<IpAddr>,
     /// L'interface à laquelle il est réglé : systemd-resolved l'oublie avec elle.
     set_on: Option<u32>,
+    /// L'interface de Tailscale, qui répond elle-même pour ses domaines.
+    tailscale: Option<String>,
+    /// Les domaines réglés pour le tunnel.
+    domains: Vec<String>,
+}
+
+/// Bien plus qu'un réseau n'en annonce.
+const MAX_DOMAINS: usize = 32;
+
+/// Ce que dit `resolvectl domain` : les domaines réglés pour `link`, et ceux qu'il devrait
+/// avoir. systemd-resolved préfère le domaine le plus précis : sans ceux des autres réseaux,
+/// une question pour eux n'irait qu'à leur serveur, qui est bloqué.
+fn domains(shown: &str, link: &str, tailscale: Option<&str>) -> (Vec<String>, Vec<String>) {
+    let mut current = Vec::new();
+    // Toutes les questions, même celles qu'un autre réseau voudrait.
+    let mut wanted = vec!["~.".to_owned()];
+    for line in shown.lines() {
+        // `Link 3 (eth1): corp.example ~lan`
+        let Some((interface, list)) = line
+            .strip_prefix("Link ")
+            .and_then(|line| line.split_once(" ("))
+            .and_then(|(_, line)| line.split_once("):"))
+        else {
+            continue;
+        };
+        if interface == link {
+            current = list.split_whitespace().map(str::to_owned).collect();
+        } else if Some(interface) != tailscale {
+            for domain in list.split_whitespace() {
+                let domain = format!("~{}", domain.trim_start_matches('~'));
+                if wanted.len() < MAX_DOMAINS && !wanted.contains(&domain) {
+                    wanted.push(domain);
+                }
+            }
+        }
+    }
+    (current, wanted)
 }
 
 impl Dns {
@@ -178,8 +215,14 @@ impl Dns {
         let Some(manager) = self.manager.filter(|_| !self.servers.is_empty()) else {
             return Ok(());
         };
-        if index.is_none() || index == self.set_on {
+        if index.is_none() {
             return Ok(());
+        }
+        if index == self.set_on {
+            return match manager {
+                DnsManager::Resolved => self.follow_domains(),
+                DnsManager::Resolvconf => Ok(()),
+            };
         }
         // Avant : il faut pouvoir le défaire même après une panne au milieu.
         replace_file(&dns_file(), self.link.as_bytes())?;
@@ -191,9 +234,11 @@ impl Dns {
                 run("resolvectl", &arguments)?;
                 // Le tunnel le chiffre déjà, et le serveur d'une box ne sait pas le faire.
                 run("resolvectl", &["dnsovertls", &self.link, "no"])?;
-                // Toutes les questions, même celles qu'un autre réseau voudrait.
+                // Avant ceux des autres réseaux, que systemd-resolved pourrait refuser.
                 run("resolvectl", &["domain", &self.link, "~."])?;
                 run("resolvectl", &["flush-caches"])?;
+                self.domains = vec!["~.".to_owned()];
+                log(self.follow_domains());
             }
             DnsManager::Resolvconf => {
                 let lines = servers
@@ -208,8 +253,30 @@ impl Dns {
         Ok(())
     }
 
+    /// Un autre réseau est arrivé, ou systemd-resolved a tout oublié.
+    fn follow_domains(&mut self) -> io::Result<()> {
+        let shown = run("resolvectl", &["domain"])?;
+        let shown = String::from_utf8_lossy(&shown.stdout);
+        let (current, wanted) = domains(&shown, &self.link, self.tailscale.as_deref());
+        if !current.iter().any(|domain| domain == "~.") {
+            self.set_on = None;
+            self.domains.clear();
+            return Ok(());
+        }
+        if wanted != self.domains {
+            // Une fois : un domaine refusé ne sera pas mieux accepté plus tard.
+            self.domains.clone_from(&wanted);
+            let arguments = ["domain", &self.link].into_iter();
+            let wanted = wanted.iter().map(String::as_str);
+            let arguments: Vec<&str> = arguments.chain(wanted).collect();
+            run("resolvectl", &arguments)?;
+        }
+        Ok(())
+    }
+
     fn unset(&mut self) -> io::Result<()> {
         self.set_on = None;
+        self.domains.clear();
         match self.manager {
             Some(manager) => restore(manager),
             None => Ok(()),
@@ -289,6 +356,7 @@ pub fn watch(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>
     };
     let config = read_config(config_file)?;
     let dns_manager = config.dns_manager;
+    let tailscale = config.tailscale.clone();
     let config = config.with_imported(&Store::load(store_file)?);
     // Sans le lien, loquetd bloque tout : il n'y a rien à suivre.
     let link = config.links.get(&tunnel.link);
@@ -301,6 +369,8 @@ pub fn watch(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>
             .map(|options| options.dns.clone())
             .unwrap_or_default(),
         set_on: None,
+        tailscale,
+        domains: Vec::new(),
     };
     let falls_back = options.is_some_and(|options| options.on_failure == OnFailure::Direct);
     let mut health = Health::new(&tunnel.link, server_key);
@@ -341,4 +411,22 @@ fn tell_ready() -> io::Result<()> {
     };
     UnixDatagram::unbound()?.send_to(b"READY=1", socket)?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn domains_of_other_networks() {
+        let shown = "Global: maison.example\n\
+                     Link 2 (eth0): corp.example ~lan\n\
+                     Link 3 (tailscale0): tailnet.example ~100.in-addr.arpa\n\
+                     Link 4 (docker0):\n\
+                     Link 5 (wg-maison): ~.\n\
+                     Link 6 (wlan0): ~. corp.example\n";
+        let (current, wanted) = domains(shown, "wg-maison", Some("tailscale0"));
+        assert_eq!(current, ["~."]);
+        assert_eq!(wanted, ["~.", "~corp.example", "~lan"]);
+    }
 }

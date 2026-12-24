@@ -97,6 +97,38 @@ in
             exits_by(MAISON, MAISON6, timeout=40)
         t.assertEqual([device["name"] for device in status()["own_devices"]], ["bureau"])
 
+    with subtest("le DNS de Tailscale répond encore"):
+        for address in ["100.100.100.100", "fd7a:115c:a1e0::53"]:
+            pc.succeed(f"dig +tries=1 +time=3 +short @{address} bureau.tailnet | grep -w {peer}")
+
+    with subtest("une box ne peut pas se faire passer pour un appareil de Mes PC"):
+        peer6 = bureau.succeed("tailscale ip -6").strip()
+        box.succeed(f"ip address add {peer6}/128 dev eth1 nodad", f"ip address add {peer}/32 dev eth1")
+        pc.succeed(
+            "ip -6 route add fd7a:115c:a1e0::/48 dev eth1 proto ra metric 1024",
+            "ip route add 100.64.0.0/10 dev eth1",
+            "sleep 8",
+        )
+        box.succeed(
+            "systemd-run -u pieges -E PATH=/run/current-system/sw/bin sh -c"
+            f" 'exec tcpdump -lnni eth1 \"tcp and (host {peer6} or host {peer})\" > /tmp/pieges'"
+        )
+        box.wait_until_succeeds("journalctl -u pieges | grep 'listening on eth1'", timeout=20)
+        for host in [peer, f"[{peer6}]"]:
+            pc.succeed(http(host) + f" | grep -vx {BOX}")
+        # Sans Tailscale non plus.
+        pc.succeed("systemctl stop tailscaled.service")
+        for host in [peer, f"[{peer6}]"]:
+            pc.fail(http(host))
+        t.assertEqual(box.succeed("sleep 2; cat /tmp/pieges"), "")
+        pc.succeed(
+            "ip -6 route del fd7a:115c:a1e0::/48 dev eth1",
+            "ip route del 100.64.0.0/10 dev eth1",
+            "systemctl start tailscaled.service",
+        )
+        box.succeed(f"ip address del {peer6}/128 dev eth1", f"ip address del {peer}/32 dev eth1")
+        pc.wait_until_succeeds(http(peer), timeout=60)
+
     with subtest("et après"):
         start_drip(pc, peer, "tailscale")
         start_drip(bureau, own, "tailscale")
