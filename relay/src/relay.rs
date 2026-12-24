@@ -57,6 +57,15 @@ const GUEST_TIME: Duration = Duration::from_secs(60);
 
 /// Avant ce temps, un inconnu ne peut pas prendre la place d'un autre.
 const GUEST_MIN_TIME: Duration = Duration::from_secs(5);
+/// De même quand rien ne prouve que le paquet vient de ce PC. À part : un ami bavard ne doit pas
+/// épuiser les demandes que le PC déclenche lui-même.
+const GUESSES: Rate = Rate {
+    burst: 1,
+    every: Duration::from_secs(5),
+};
+
+/// `boringtun` ne garde que 24 bits du numéro d'un PC.
+const LAST_ID: Id = (1 << 24) - 1;
 
 /// Après la première, à 5 s d'écart.
 const PROBE_RETRIES: u8 = 3;
@@ -115,6 +124,7 @@ struct Peer {
     offered: VecDeque<(u32, SocketAddr)>,
     probes: Bucket,
     questions: Bucket,
+    guesses: Bucket,
     /// Où réessayer, et combien de fois.
     probed: Option<(SocketAddr, u8)>,
 }
@@ -228,6 +238,14 @@ impl Relay {
     }
 
     fn add(&mut self, key: Key, guest_until: Option<Instant>, now: Instant) -> Id {
+        // Il y a bien moins de PC que de numéros.
+        while self.next_id > LAST_ID || self.peers.contains_key(&self.next_id) {
+            self.next_id = if self.next_id < LAST_ID {
+                self.next_id + 1
+            } else {
+                1
+            };
+        }
         let id = self.next_id;
         self.next_id += 1;
         let tunnel = Tunn::new(
@@ -249,6 +267,7 @@ impl Relay {
             offered: VecDeque::new(),
             probes: Bucket::new(now),
             questions: Bucket::new(now),
+            guesses: Bucket::new(now),
             probed: None,
         };
         self.peers.insert(id, peer);
@@ -352,6 +371,11 @@ impl Relay {
                 })
                 .collect(),
         }
+    }
+
+    #[cfg(test)]
+    pub fn skip_to(&mut self, id: Id) {
+        self.next_id = id;
     }
 
     pub fn take_changed(&mut self) -> bool {
@@ -590,14 +614,21 @@ impl Relay {
         }
     }
 
-    /// Demande au PC de prouver qu'il est à cette adresse.
+    /// Un message de ce PC, ou sa dernière adresse connue, permet de croire qu'il est là.
     fn probe(&mut self, id: Id, address: SocketAddr, now: Instant, send: &mut impl Send) {
+        if let Some(peer) = self.peers.get_mut(&id)
+            && peer.probes.take(PROBES, now)
+        {
+            peer.probed = Some((address, PROBE_RETRIES));
+            self.ask_proof(id, address, now, send);
+        }
+    }
+
+    /// Demande au PC de prouver qu'il est à cette adresse.
+    fn ask_proof(&mut self, id: Id, address: SocketAddr, now: Instant, send: &mut impl Send) {
         let Some(peer) = self.peers.get_mut(&id) else {
             return;
         };
-        if !peer.probes.take(PROBES, now) {
-            return;
-        }
         let initiation = peer
             .tunnel
             .format_handshake_initiation(&mut self.buffer, true);
@@ -605,7 +636,6 @@ impl Relay {
             && let Some(Packet::Initiation { sender }) = Packet::parse(initiation)
         {
             let length = initiation.len();
-            peer.probed = Some((address, PROBE_RETRIES));
             self.offer(id, sender, address, now);
             send(address, &self.buffer[..length]);
         }
@@ -652,7 +682,12 @@ impl Relay {
         waiting.received += length;
         if waiting.received >= INITIATION_BYTES {
             waiting.received = 0;
-            self.probe(id, from, now, send);
+            // Une seule fois, et sans changer où le relais réessaie.
+            if let Some(peer) = self.peers.get_mut(&id)
+                && peer.guesses.take(GUESSES, now)
+            {
+                self.ask_proof(id, from, now, send);
+            }
         }
     }
 
