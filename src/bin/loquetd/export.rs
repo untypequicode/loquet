@@ -32,6 +32,13 @@ pub fn export(
         return Err(Refusal::OnlyTailscale(name.to_owned()));
     }
     let links = config.clone().with_imported(store).links;
+    if store
+        .links()
+        .get(link)
+        .is_some_and(|link| link.relay().is_some())
+    {
+        return Err(Refusal::OnlyRelay(name.to_owned()));
+    }
     let known = links.get(link);
     let known = known.ok_or_else(|| Refusal::UnknownLink(link.to_owned()))?;
     let (link, imported) = name_in_nixos(link, config, store);

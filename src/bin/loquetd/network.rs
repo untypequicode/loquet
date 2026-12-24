@@ -130,6 +130,8 @@ impl Network {
         // Un lien arrêté n'est pas dans les réponses de `ip` ni de `wg`.
         for (name, link) in links {
             network.own.extend(link.addresses.iter().map(Prefix::host));
+            // Celle du relais n'est à personne d'autre.
+            network.own.extend(link.control.iter().map(Prefix::host));
             let server = link.endpoint.as_deref().and_then(endpoint_address);
             let server = server.map(|server| (name.clone(), server.ip()));
             network.servers.extend(server);
@@ -257,6 +259,12 @@ impl Network {
     pub fn forbids_own_device(&self, link: &str, address: &IpAddr) -> Option<ConflictKind> {
         self.conflict_on_network(Some(link), address)
             .filter(is_blocking)
+    }
+
+    /// Pourquoi ce PC ne peut pas prendre cette adresse sur un nouveau lien. Une adresse du
+    /// réseau local y est aussi celle d'une autre machine.
+    pub fn forbids_own(&self, address: &IpAddr) -> Option<ConflictKind> {
+        self.conflict(None, address)
     }
 
     pub fn keep_usable(&self, groups: &mut [Group]) {

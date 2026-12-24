@@ -20,9 +20,10 @@ use loquet::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Config, Link,
+    Config, Link, Peer,
     links::{self, run},
     openings::now,
+    relays::Relay,
     store::{Store, replace_durably},
 };
 
@@ -39,9 +40,41 @@ pub struct Imported {
     mtu: Option<Mtu>,
     #[serde(default)]
     has_preshared_key: bool,
+    /// Le serveur est un relais, rejoint par une invitation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay: Option<Box<Relay>>,
 }
 
 impl Imported {
+    pub fn with_relay(mut self, relay: Relay) -> Self {
+        self.relay = Some(Box::new(relay));
+        self
+    }
+
+    pub fn relay(&self) -> Option<&Relay> {
+        self.relay.as_deref()
+    }
+
+    pub fn relay_mut(&mut self) -> Option<&mut Relay> {
+        self.relay.as_deref_mut()
+    }
+
+    pub fn addresses(&self) -> &[IpAddr] {
+        &self.addresses
+    }
+
+    pub fn set_address(&mut self, address: IpAddr) {
+        self.addresses = vec![address];
+    }
+
+    pub fn server_key(&self) -> &Key {
+        &self.server_key
+    }
+
+    pub fn endpoint(&self) -> String {
+        self.endpoint.to_string()
+    }
+
     pub fn export(&self, name: &str) -> ImportedLink {
         ImportedLink {
             name: name.to_owned(),
@@ -64,6 +97,7 @@ impl From<&WireguardConfig> for Imported {
             endpoint: config.endpoint.clone(),
             mtu: config.mtu,
             has_preshared_key: config.preshared_key.is_some(),
+            relay: None,
         }
     }
 }
@@ -76,7 +110,17 @@ impl From<&Imported> for Link {
             endpoint: Some(link.endpoint.to_string()),
             listen_port: None,
             auto_start: true,
-            peers: None,
+            peers: link.relay().map(|relay| {
+                let peers = relay.peers();
+                peers
+                    .map(|(key, address)| Peer {
+                        public_key: key.to_string(),
+                        addresses: vec![(*address).into()],
+                    })
+                    .collect()
+            }),
+            control: link.relay().map(|relay| relay.control().into()),
+            is_pending: link.relay().is_some_and(Relay::is_pending),
         }
     }
 }
@@ -213,6 +257,14 @@ pub fn follow(used: &[&str], unused: &[&str], until: Option<Duration>) -> io::Re
 
 pub fn stop(link: &str) -> io::Result<()> {
     systemctl("stop", &[link])
+}
+
+pub fn start(links: &[&str]) -> io::Result<()> {
+    systemctl("start", links)
+}
+
+pub fn restart(link: &str) -> io::Result<()> {
+    systemctl("restart", &[link])
 }
 
 /// Sans attendre : le serveur d'un lien peut être injoignable.

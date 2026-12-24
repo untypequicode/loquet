@@ -18,6 +18,8 @@ mod own_devices;
 mod polkit;
 mod ports;
 mod published;
+mod relay_sync;
+mod relays;
 mod services;
 mod shared;
 mod store;
@@ -48,14 +50,16 @@ use loquet::{
     check::Question,
     protocol::{
         Change, ConflictKind, Connection, Direction, Group, Lasting, LinkInfo,
-        OPENINGS_CHANGED_PATH, Refusal, RemovedMember, Request, Response, SOCKET_PATH, Scope,
-        SensitivePermission, Status,
+        OPENINGS_CHANGED_PATH, Progress, Refusal, RemovedMember, Request, Response, SOCKET_PATH,
+        Scope, SensitivePermission, Status,
     },
     wireguard::{WireguardConfig, link_name},
 };
+use loquet_control::{Answer, MAX_LIFETIME, Request as Ask, Ticket};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     io::retry_on_intr,
+    net::sockopt::socket_peercred,
 };
 
 use access::{Via, incoming_ports};
@@ -64,7 +68,8 @@ use declared::Declared;
 use network::Network;
 use openings::{Openings, find, is_declared_twice, now};
 use own_devices::DeclaredDevice;
-use polkit::Answer;
+use polkit::Answer as PasswordAnswer;
+use relays::{Received, Wanted};
 use serde::Deserialize;
 use services::Catalog;
 use shared::Shared;
@@ -135,6 +140,12 @@ struct Link {
     listen_port: Option<u16>,
     /// Faux si c'est au propriétaire de le démarrer et de l'arrêter.
     auto_start: bool,
+    /// L'adresse du relais dans la session, si ce PC l'a rejoint par une invitation.
+    #[serde(default)]
+    control: Option<IpAddr>,
+    /// Il reste quelque chose à demander au relais : le lien reste actif, même fermé.
+    #[serde(default)]
+    is_pending: bool,
     /// Les appareils joints par un relais, chacun avec sa clé. Absent si le serveur n'en est
     /// pas un : tout ce qui passe par le lien a alors la sienne.
     peers: Option<Vec<Peer>>,
@@ -226,6 +237,8 @@ struct State {
     openings: Openings,
     /// La coupure d'urgence est en cours : il n'y a alors aucune ouverture.
     locked: bool,
+    /// Comment ont fini les dernières invitations.
+    outcomes: Vec<(Ticket, Progress)>,
 }
 
 /// Ce que donne une demande, avant qu'elle ne prenne effet.
@@ -235,12 +248,15 @@ struct Attempt {
     needed: Approval,
     /// Les services sensibles que contient ce qui est ajouté.
     added: Vec<String>,
+    /// Le numéro de l'invitation donnée ou reçue.
+    ticket: Option<Ticket>,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
     let arguments: Vec<_> = env::args_os().skip(1).collect();
     match arguments.as_slice() {
         [command] if command == "refresh" => refresh(),
+        [command] if command == "sync-relays" => relay_sync::run(),
         [command] if command == "restore-own-devices" => own_devices::restore(),
         [command] if command == "follow-own-devices" => own_devices::follow(),
         [command] if command == "withdraw-shared-devices" => shared::withdraw(),
@@ -270,7 +286,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         [config_file, store_file] => serve(config_file.as_ref(), store_file.as_ref()),
         _ => Err(
-            "usage: loquetd <config> <restricted groups> | rules <config> | refresh \
+            "usage: loquetd <config> <restricted groups> | rules <config> | refresh | sync-relays \
                    | restore-own-devices | follow-own-devices | withdraw-shared-devices \
                    | usable <config> <restricted groups> <link> | network-changed <config> <restricted groups> \
                   | write-hosts <config> <restricted groups> \
@@ -351,6 +367,7 @@ fn serve(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
             store,
             openings,
             locked,
+            outcomes: Vec::new(),
         }),
         store_file: store_file.into(),
         openings_file,
@@ -423,6 +440,9 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
             | Request::Extend { .. }
             | Request::Import { .. }
             | Request::LinkRemove { .. }
+            | Request::RelayInvite { .. }
+            | Request::RelayJoin { .. }
+            | Request::RelayCancel { .. }
             | Request::LiftLockdown),
         ) => {
             service.name_opening(&mut request);
@@ -436,6 +456,23 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
                 Err(needed) => return ask_password(service, client, request, needed),
             }
         }
+        Ok(Request::RelayList) => Response::Relays(service.relay_list()),
+        Ok(Request::RelayProgress(ticket)) => {
+            Response::RelayProgress(service.relay_progress(&ticket))
+        }
+        // Les comptes autorisés à utiliser Loquet ne peuvent pas parler au nom d'un relais.
+        Ok(Request::RelayWork | Request::RelayAnswer { .. })
+            if !socket_peercred(client.stream())?.uid.is_root() =>
+        {
+            Response::Refused(Refusal::NotAuthorized)
+        }
+        Ok(Request::RelayWork) => {
+            if service.has_expired_invitation() {
+                service.update(|_| Ok(Vec::new()));
+            }
+            Response::RelayWork(service.relay_work())
+        }
+        Ok(Request::RelayAnswer { link, ask, answer }) => service.take_answer(&link, &ask, &answer),
         Ok(Request::Check(question)) => service.check(&question),
         Ok(Request::Close { group, scope }) => service.close(&group, &scope),
         Ok(Request::Lockdown) => service.lockdown(),
@@ -475,9 +512,9 @@ fn ask_password(
             client.restart_timeout(READY_TIMEOUT);
             let response = match client.receive()? {
                 Request::ReadyForPassword => match caller.may(needed.action(), client.stream()) {
-                    Ok(Answer::Approved) => service.request_approved(&request, &needed),
-                    Ok(Answer::Refused) => Response::Refused(Refusal::NotAuthorized),
-                    Ok(Answer::NoAgent) => Response::Refused(Refusal::NoAgent),
+                    Ok(PasswordAnswer::Approved) => service.request_approved(&request, &needed),
+                    Ok(PasswordAnswer::Refused) => Response::Refused(Refusal::NotAuthorized),
+                    Ok(PasswordAnswer::NoAgent) => Response::Refused(Refusal::NoAgent),
                     Err(error) => {
                         eprintln!("pkcheck: {error}");
                         Response::Refused(Refusal::NotAuthorized)
@@ -561,6 +598,7 @@ impl Service {
             store,
             mut openings,
             locked,
+            ..
         } = self.state().clone();
         let groups = self.groups(&store);
         openings.prune(&groups, now());
@@ -587,11 +625,13 @@ impl Service {
     fn request(&self, request: &Request, approved: &Approval) -> Result<Response, Box<Approval>> {
         let mut missing = None;
         let mut sensitive = Vec::new();
+        let mut started = None;
         let response = self.update(|state| {
             let Attempt {
                 removed,
                 needed,
                 added,
+                ticket,
             } = self.attempt(state, request)?;
             if !approved.covers(&needed) {
                 missing = Some(Box::new(needed));
@@ -603,10 +643,15 @@ impl Service {
                     Refusal::SaveFailed(format!("{}: {error}", self.lockdown_file.display()))
                 })?;
             }
+            started = ticket;
             sensitive = added;
             Ok(removed)
         });
-        if let Request::Import { .. } | Request::LinkRemove { .. } = request {
+        if let Request::Import { .. }
+        | Request::LinkRemove { .. }
+        | Request::RelayJoin { .. }
+        | Request::RelayCancel { .. } = request
+        {
             // Le lien retiré, ou la clé d'un import qui n'a pas abouti.
             imports::forget_unused_secrets(&self.store_file, self.state().store.links());
         }
@@ -618,6 +663,9 @@ impl Service {
         }
         match (missing, response) {
             (Some(needed), _) => Err(needed),
+            (None, Response::Changed { .. }) if let Some(ticket) = started => {
+                Ok(Response::RelayStarted(ticket))
+            }
             (None, Response::Changed { removed, .. }) => {
                 Ok(Response::Changed { removed, sensitive })
             }
@@ -630,6 +678,7 @@ impl Service {
         // Une ouverture expirée ne donne ni ne coûte plus rien.
         state.openings.prune(&self.groups(&state.store), now());
         let before = state.clone();
+        let (mut ticket, mut group_joined) = (None, None);
         let removed = match request {
             Request::Change(change) => self.change(state, change)?,
             Request::Open {
@@ -645,6 +694,42 @@ impl Service {
             } => self.extend(state, group, scope, *seconds, *opening)?,
             Request::Import { link, config } => self.import(state, link, config)?,
             Request::LinkRemove { link } => self.remove_link(state, link)?,
+            Request::RelayInvite {
+                member,
+                group,
+                relay,
+                seconds,
+            } => {
+                let wanted = Wanted {
+                    member,
+                    group: group.as_deref(),
+                    relay: relay.as_deref(),
+                    seconds: (*seconds).clamp(1, MAX_LIFETIME),
+                };
+                let (number, group) = self.relay_invite(state, &wanted)?;
+                (ticket, group_joined) = (Some(number), Some(group));
+                Vec::new()
+            }
+            Request::RelayJoin {
+                code,
+                link,
+                member,
+                group,
+            } => {
+                let received = Received {
+                    code,
+                    link: link.as_deref(),
+                    member: member.as_deref(),
+                    group: group.as_deref(),
+                };
+                let (number, group) = self.relay_join(state, &received)?;
+                (ticket, group_joined) = (Some(number), group);
+                Vec::new()
+            }
+            Request::RelayCancel { member } => {
+                self.relay_cancel(state, member)?;
+                Vec::new()
+            }
             Request::LiftLockdown if !state.locked => return Err(Refusal::NoLockdown),
             Request::LiftLockdown => {
                 state.locked = false;
@@ -658,6 +743,10 @@ impl Service {
         if let Request::Change(Change::MemberAdd { group, .. }) = request {
             needed.new_member_in = Some((group.clone(), state.store.group_id(group)));
         }
+        if let Some(group) = group_joined {
+            let id = state.store.group_id(&group);
+            needed.new_member_in = Some((group, id));
+        }
         let added = match request {
             Request::Change(change) => sensitive_additions(change, &after.catalog),
             _ => Vec::new(),
@@ -666,7 +755,26 @@ impl Service {
             removed,
             needed,
             added,
+            ticket,
         })
+    }
+
+    /// La réponse d'un relais. La plupart ne disent rien de nouveau : rien n'est alors refait.
+    fn take_answer(&self, link: &str, ask: &Ask, answer: &Answer) -> Response {
+        let mut attempt = self.state().clone();
+        match self.relay_answer(&mut attempt, link, ask, answer) {
+            Ok(false) => return Response::RelayAnswered { news: false },
+            Ok(true) => {}
+            Err(refusal) => return Response::Refused(refusal),
+        }
+        let response = self.update(|state| {
+            self.relay_answer(state, link, ask, answer)?;
+            Ok(Vec::new())
+        });
+        if let Response::Refused(_) = response {
+            return response;
+        }
+        Response::RelayAnswered { news: true }
     }
 
     /// Le même calcul que pour le vrai changement, sur une copie de l'état.
@@ -864,6 +972,10 @@ impl Service {
             return Err(Refusal::PermanentLink(link.to_owned()));
         }
         self.check_link(store, link)?;
+        let members = store.members_on_relay(link);
+        if !members.is_empty() {
+            return Err(Refusal::RelayInUse(members));
+        }
         // Sinon, le prochain lien les reprendrait ouverts.
         let catalog = store.catalog(&self.config.services);
         for group in self.groups(store) {
@@ -919,6 +1031,7 @@ impl Service {
             Ok(removed) => removed,
             Err(refusal) => return Response::Refused(refusal),
         };
+        relays::reconcile(&mut changed.store);
         let groups = self.groups(&changed.store);
         let sensitive = changed
             .store
@@ -955,10 +1068,34 @@ impl Service {
         if must_save || changed.openings != state.openings || changed.locked != state.locked {
             signal_change();
         }
+        let old = addresses_of_relays(&state.store);
         *state = changed;
+        self.follow_relay_links(&old, &state.store);
+        // Une fois sur le disque : le suivi en repart après un redémarrage.
+        if let Err(error) = relays::follow(&state.store, &self.store_file) {
+            eprintln!("relays: {error}");
+        }
         Response::Changed {
             removed,
             sensitive: Vec::new(),
+        }
+    }
+
+    /// Un lien par relais disparaît avec l'invitation qui l'a créé, ou change d'adresse.
+    fn follow_relay_links(&self, old: &[(String, Vec<IpAddr>)], store: &Store) {
+        let new = addresses_of_relays(store);
+        for (link, _) in old.iter().filter(|old| !new.contains(old)) {
+            let is_kept = new.iter().any(|(name, _)| name == link);
+            let result = match is_kept {
+                true => imports::restart(link),
+                false => imports::stop(link),
+            };
+            if let Err(error) = result {
+                eprintln!("{link}: {error}");
+            }
+            if !is_kept {
+                imports::forget_unused_secrets(&self.store_file, store.links());
+            }
         }
     }
 
@@ -997,6 +1134,14 @@ fn name_shared_device(request: &mut Request) {
     {
         shared.clone_from(&found.id);
     }
+}
+
+/// Les liens par relais, avec l'adresse de ce PC.
+fn addresses_of_relays(store: &Store) -> Vec<(String, Vec<IpAddr>)> {
+    let relays = store.relays();
+    relays
+        .map(|(name, link, _)| (name.clone(), link.addresses().to_vec()))
+        .collect()
 }
 
 fn sensitive_permissions(group: &Group, catalog: &Catalog) -> Vec<SensitivePermission> {
