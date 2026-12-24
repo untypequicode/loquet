@@ -13,7 +13,6 @@
 
 let
   cfg = config.services.loquet;
-  systemctl = "${config.systemd.package}/bin/systemctl";
 in
 {
   config = lib.mkIf cfg.enable {
@@ -39,15 +38,24 @@ in
         config.systemd.sockets.loquet-network.socketConfig.ListenNetlink
         cfg.configFile
       ];
+      path = [ config.systemd.package ];
+      script = ''
+        # Un autre changement en cours peut annuler celui-ci, et un socket ne démarre pas
+        # tant que son service tourne.
+        for attempt in $(seq 10); do
+          if systemctl stop loquet-network.socket loquet-network.service \
+            && systemctl start loquet-network.socket; then
+            break
+          fi
+          [ "$attempt" != 10 ] || exit 1
+          sleep 1
+        done
+        # Ce qui a changé pendant ce temps.
+        systemctl start --no-block loquet-network.service
+      '';
       serviceConfig = {
         Type = "oneshot";
         RemainAfterExit = true;
-        # Un socket ne démarre pas tant que son service tourne.
-        ExecStart = [
-          "${systemctl} stop loquet-network.socket loquet-network.service"
-          "${systemctl} start loquet-network.socket"
-          "${systemctl} start --no-block loquet-network.service"
-        ];
       };
     };
 
@@ -65,6 +73,8 @@ in
         ExecStart = "${lib.getExe' cfg.package "loquetd"} network-changed ${cfg.configFile} /var/lib/loquet/groups.json";
         Restart = "on-failure";
         RestartSec = 10;
+        # Un changement de configuration peut l'arrêter en plein travail, puis le relance.
+        SuccessExitStatus = "SIGTERM";
 
         # `wg` demande CAP_NET_ADMIN même pour lire.
         CapabilityBoundingSet = "CAP_NET_ADMIN";
