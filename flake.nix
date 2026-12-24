@@ -105,6 +105,35 @@
             rustfmt
           ];
         };
+
+        # Pour `android/`, avec le SDK de Google. S'en servir, c'est accepter sa licence.
+        android =
+          let
+            google = import nixpkgs {
+              inherit (pkgs.stdenv.hostPlatform) system;
+              config = {
+                allowUnfree = true;
+                android_sdk.accept_license = true;
+              };
+            };
+            sdk =
+              (google.androidenv.composeAndroidPackages {
+                platformVersions = [ "37.2" ];
+                buildToolsVersions = [
+                  "36.0.0"
+                  "37.0.0"
+                ];
+              }).androidsdk;
+            home = "${sdk}/libexec/android-sdk";
+          in
+          pkgs.mkShell {
+            packages = [
+              pkgs.gradle_9
+              pkgs.jdk21
+            ];
+            ANDROID_HOME = home;
+            GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${home}/build-tools/37.0.0/aapt2";
+          };
       });
 
       formatter = forAllSystems (pkgs: pkgs.nixfmt-tree);
