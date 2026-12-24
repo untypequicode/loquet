@@ -6,7 +6,7 @@
 
 use std::{
     collections::{HashMap, VecDeque},
-    net::SocketAddr,
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4},
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -16,9 +16,12 @@ use boringtun::{
     x25519::{PublicKey, StaticSecret},
 };
 
+use loquet_control::{Key, PORT};
+
 use crate::{
-    key::{Key, Mac1},
+    ip,
     limits::{Bucket, Rate, Sources},
+    mac1::Mac1,
     packet::{INITIATION_BYTES, Packet},
     routes::{Id, Known, LIFETIME, Routes},
 };
@@ -40,6 +43,20 @@ const PROBES: Rate = Rate {
     burst: 2,
     every: Duration::from_secs(1),
 };
+
+/// Les demandes de chaque PC, dans sa session avec le relais.
+const QUESTIONS: Rate = Rate {
+    burst: 20,
+    every: Duration::from_millis(200),
+};
+
+/// Les clés inconnues avec qui le relais ouvre une session : l'une d'elles a peut-être une
+/// invitation. Elle a ce temps pour le dire.
+const MAX_GUESTS: usize = 32;
+const GUEST_TIME: Duration = Duration::from_secs(60);
+
+/// Avant ce temps, un inconnu ne peut pas prendre la place d'un autre.
+const GUEST_MIN_TIME: Duration = Duration::from_secs(5);
 
 /// Après la première, à 5 s d'écart.
 const PROBE_RETRIES: u8 = 3;
@@ -67,13 +84,25 @@ pub struct Relay {
     located: HashMap<SocketAddr, Id>,
     waiting: HashMap<SocketAddr, Waiting>,
     routes: Routes,
+    /// L'adresse du relais dans ses sessions avec les PC.
+    control: SocketAddrV4,
+    questions: Vec<Question>,
     /// Une adresse ou une route a changé depuis [`Self::take_changed`].
     changed: bool,
     buffer: Box<[u8]>,
 }
 
+/// Un message d'un PC au relais, dans leur session : seul ce PC a pu l'écrire.
+pub struct Question {
+    pub from: Key,
+    address: SocketAddrV4,
+    pub message: Vec<u8>,
+}
+
 struct Peer {
     key: Key,
+    /// Jusqu'à quand garder cette clé, si le relais ne la connaît pas.
+    guest_until: Option<Instant>,
     tunnel: Tunn,
     friends: Vec<Friend>,
     /// Là où il est, s'il a parlé récemment.
@@ -85,6 +114,7 @@ struct Peer {
     /// là peut continuer la session.
     offered: VecDeque<(u32, SocketAddr)>,
     probes: Bucket,
+    questions: Bucket,
     /// Où réessayer, et combien de fois.
     probed: Option<(SocketAddr, u8)>,
 }
@@ -119,7 +149,8 @@ pub trait Send: FnMut(SocketAddr, &[u8]) {}
 impl<T: FnMut(SocketAddr, &[u8])> Send for T {}
 
 impl Relay {
-    pub fn new(private: [u8; 32], now: Instant) -> Self {
+    /// `control` : l'adresse du relais dans ses sessions avec les PC.
+    pub fn new(private: [u8; 32], control: Ipv4Addr, now: Instant) -> Self {
         let private = StaticSecret::from(private);
         let public = PublicKey::from(&private);
         Self {
@@ -137,6 +168,8 @@ impl Relay {
             located: HashMap::new(),
             waiting: HashMap::new(),
             routes: Routes::default(),
+            control: SocketAddrV4::new(control, PORT),
+            questions: Vec::new(),
             changed: false,
             buffer: vec![0; MAX_PACKET].into(),
         }
@@ -146,15 +179,21 @@ impl Relay {
         Key(self.public.to_bytes())
     }
 
-    /// Les seules clés et les seules paires permises. Le reste est oublié tout de suite.
+    /// Les seules clés et les seules paires permises. Le reste est oublié tout de suite, sauf
+    /// les inconnus qui ont encore un moment pour montrer une invitation.
     pub fn allow(&mut self, keys: &[Key], pairs: &[(Key, Key)], now: Instant) {
-        let gone: Vec<Key> = self.ids.keys().copied().collect();
+        let known = self
+            .peers
+            .values()
+            .filter(|peer| peer.guest_until.is_none());
+        let gone: Vec<Key> = known.map(|peer| peer.key).collect();
         for key in gone.into_iter().filter(|key| !keys.contains(key)) {
             self.forget(&key);
         }
         for key in keys {
-            if !self.ids.contains_key(key) {
-                self.add(*key, now);
+            match self.ids.get(key).and_then(|id| self.peers.get_mut(id)) {
+                Some(peer) => peer.guest_until = None,
+                None => _ = self.add(*key, None, now),
             }
         }
         let mut wanted: HashMap<Id, Vec<Id>> = HashMap::new();
@@ -188,7 +227,7 @@ impl Relay {
         }
     }
 
-    fn add(&mut self, key: Key, now: Instant) {
+    fn add(&mut self, key: Key, guest_until: Option<Instant>, now: Instant) -> Id {
         let id = self.next_id;
         self.next_id += 1;
         let tunnel = Tunn::new(
@@ -201,6 +240,7 @@ impl Relay {
         );
         let peer = Peer {
             key,
+            guest_until,
             tunnel,
             friends: Vec::new(),
             address: None,
@@ -208,10 +248,52 @@ impl Relay {
             heard_at: None,
             offered: VecDeque::new(),
             probes: Bucket::new(now),
+            questions: Bucket::new(now),
             probed: None,
         };
         self.peers.insert(id, peer);
         self.ids.insert(key, id);
+        id
+    }
+
+    /// Une place pour une clé inconnue. Rien s'il n'y en a plus.
+    fn welcome(&mut self, key: Key, now: Instant) -> Option<Id> {
+        let guests = self.peers.values().filter_map(|peer| {
+            let until = peer.guest_until?;
+            Some((until, peer.key))
+        });
+        let mut guests: Vec<(Instant, Key)> = guests.collect();
+        if guests.len() >= MAX_GUESTS {
+            guests.sort();
+            let (until, oldest) = guests[0];
+            if until > now + GUEST_TIME - GUEST_MIN_TIME {
+                return None;
+            }
+            self.forget(&oldest);
+        }
+        Some(self.add(key, Some(now + GUEST_TIME), now))
+    }
+
+    pub fn take_questions(&mut self) -> Vec<Question> {
+        std::mem::take(&mut self.questions)
+    }
+
+    /// Répond dans la session du PC, là où il est maintenant.
+    pub fn answer(&mut self, question: &Question, message: &[u8], send: &mut impl Send) {
+        let Some(peer) = self
+            .ids
+            .get(&question.from)
+            .and_then(|id| self.peers.get_mut(id))
+        else {
+            return;
+        };
+        if let Some(address) = peer.address
+            && let Some(packet) = ip::write(self.control, question.address, message)
+            && let TunnResult::WriteToNetwork(packet) =
+                peer.tunnel.encapsulate(&packet, &mut self.buffer)
+        {
+            send(address, packet);
+        }
     }
 
     fn forget(&mut self, key: &Key) {
@@ -252,7 +334,10 @@ impl Relay {
     }
 
     pub fn memory(&self, now: Instant) -> Memory {
-        let peers = self.peers.values();
+        let peers = self
+            .peers
+            .values()
+            .filter(|peer| peer.guest_until.is_none());
         let key = |id: &Id| self.peers.get(id).map(|peer| peer.key);
         Memory {
             addresses: peers
@@ -345,6 +430,11 @@ impl Relay {
             let Some(peer) = self.peers.get_mut(&id) else {
                 continue;
             };
+            if peer.guest_until.is_some_and(|until| until < now) {
+                let key = peer.key;
+                self.forget(&key);
+                continue;
+            }
             if peer.heard_at.is_some_and(|heard| heard + SILENCE < now) {
                 peer.heard_at = None;
                 if let Some(address) = peer.address.take() {
@@ -399,7 +489,11 @@ impl Relay {
         let Ok(half) = parse_handshake_anon(&self.private, &self.public, &initiation) else {
             return;
         };
-        let Some(id) = self.ids.get(&Key(half.peer_static_public)).copied() else {
+        let Some(key) = Key::from_bytes(half.peer_static_public) else {
+            return;
+        };
+        let known = self.ids.get(&key).copied();
+        let Some(id) = known.or_else(|| self.welcome(key, now)) else {
             return;
         };
         let Some(peer) = self.peers.get_mut(&id) else {
@@ -434,13 +528,24 @@ impl Relay {
         if !was_asked && !matches!(packet, Packet::Data { .. }) {
             return;
         }
+        let is_there = was_asked || peer.address == Some(from);
         match peer.tunnel.decapsulate(None, bytes, &mut self.buffer) {
             // Une session vient de s'ouvrir : l'autre bout attend un premier message.
             TunnResult::WriteToNetwork(message) => send(from, message),
-            // Rien n'est à lire dans la session : le relais n'a pas d'adresse.
-            TunnResult::Done
-            | TunnResult::WriteToTunnelV4(..)
-            | TunnResult::WriteToTunnelV6(..) => {}
+            // Le PC n'a le droit de parler qu'au relais, et seulement de là où il est.
+            TunnResult::WriteToTunnelV4(packet, _) => {
+                if let Some((address, message)) = ip::read(packet, self.control)
+                    && is_there
+                    && peer.questions.take(QUESTIONS, now)
+                {
+                    self.questions.push(Question {
+                        from: peer.key,
+                        address,
+                        message: message.to_vec(),
+                    });
+                }
+            }
+            TunnResult::Done | TunnResult::WriteToTunnelV6(..) => {}
             TunnResult::Err(_) => return,
         }
         // Le seul message que le PC ne signe pas avec sa clé.

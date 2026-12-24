@@ -16,6 +16,7 @@ use std::{
 };
 
 use loquet::protocol::{Access, Group, Ports, Scope};
+use loquet_control::PORT;
 
 use crate::{
     Config,
@@ -84,10 +85,11 @@ pub fn enforce(
     locked: bool,
 ) -> io::Result<()> {
     let grants = openings.grants(groups);
-    let opened: String = CHAINS
+    let mut opened: String = CHAINS
         .iter()
         .map(|(suffix, rules)| block(&format!("openings_{suffix}"), &rules(config, &grants)))
         .collect();
+    opened += &relay_rules(config);
 
     let runtime = Path::new(RUNTIME_DIR);
     fs::create_dir_all(runtime.join("closed"))?;
@@ -212,6 +214,28 @@ fn rules(config: &Config, grants: &[Grant], side: Side) -> String {
         }
     }
     text
+}
+
+/// Les demandes de `loquetd` aux relais, et leurs réponses. Un relais ne peut rien demander à
+/// ce PC, et aucun autre programme ne peut lui parler au nom de ce PC.
+fn relay_rules(config: &Config) -> String {
+    let (mut requests, mut replies) = (String::new(), String::new());
+    for (name, link) in &config.links {
+        let (Some(control), [own, ..]) = (link.control, link.addresses.as_slice()) else {
+            continue;
+        };
+        _ = writeln!(
+            requests,
+            "oifname \"{name}\" ip saddr {own} ip daddr {control} udp dport {PORT} \
+             meta skuid 0 ct direction original {ACCEPT}"
+        );
+        _ = writeln!(
+            replies,
+            "iifname \"{name}\" ip saddr {control} ip daddr {own} udp sport {PORT} \
+             ct direction reply {ACCEPT}"
+        );
+    }
+    block("openings_out", &requests) + &block("openings_in", &replies)
 }
 
 /// Le noyau compare l'heure à chaque paquet : l'accès expire sans loquetd, et le

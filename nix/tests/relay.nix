@@ -18,47 +18,15 @@ let
   network = import ./network.nix { inherit lib loquetModule; };
   inherit (network.wireguard) addresses keys;
 
-  relayAddress = "203.0.113.10";
-  relayAddress6 = "2001:db8::10";
+  relayNetwork = import ./relay-network.nix { inherit lib relayImage; };
+  inherit (relayNetwork) relayAddress relayAddress6 static;
   port = 51877;
+
+  # Un secret de test : un vrai n'irait pas dans le Nix store.
+  relayKey = builtins.toFile "relay.key" keys.server.private;
 
   # Sans valeur, réservée à ce test.
   presharedKey = "FpCyhws9cxwWoV4xELtfJvjJN+zQVRPISllRWgeopVE=";
-
-  static = interface: address: {
-    networking = {
-      useDHCP = false;
-      extraHosts = lib.mkForce "";
-      interfaces.${interface}.ipv4.addresses = lib.mkForce [
-        {
-          inherit address;
-          prefixLength = 24;
-        }
-      ];
-    };
-  };
-
-  box = vlan: lan: internet: {
-    imports = [
-      (static "eth1" lan)
-      (static "eth2" internet)
-    ];
-    virtualisation.vlans = [
-      vlan
-      3
-    ];
-    networking = {
-      primaryIPAddress = lib.mkForce internet;
-      nftables.enable = true;
-      # Rien n'entre qui ne réponde à une demande de la maison.
-      firewall.filterForward = true;
-      nat = {
-        enable = true;
-        externalInterface = "eth2";
-        internalInterfaces = [ "eth1" ];
-      };
-    };
-  };
 
   # Un PC avec Loquet. Des clés de test : un vrai secret n'irait pas dans le Nix store.
   computer =
@@ -106,38 +74,7 @@ in
   name = "loquet-relay";
 
   nodes = {
-    boxa = box 1 "192.168.1.1" "203.0.113.1";
-    boxb = box 2 "192.168.2.1" "203.0.113.2";
-
-    relay = { pkgs, ... }: {
-      imports = [ (static "eth1" relayAddress) ];
-      virtualisation = {
-        # De quoi garder la capture.
-        diskSize = 4096;
-        vlans = [ 3 ];
-        docker.enable = true;
-      };
-      networking = {
-        primaryIPAddress = lib.mkForce relayAddress;
-        interfaces.eth1.ipv6.addresses = [
-          {
-            address = relayAddress6;
-            prefixLength = 64;
-          }
-        ];
-      };
-      environment = {
-        etc = {
-          "loquet-relay.tar.gz".source = relayImage;
-          "relay/compose.yaml".source = ../../relay/compose.yaml;
-          "relay.key" = {
-            text = keys.server.private;
-            mode = "0400";
-          };
-        };
-        systemPackages = [ pkgs.tcpdump ];
-      };
-    };
+    inherit (relayNetwork.nodes) boxa boxb relay;
 
     pc = {
       imports = [
@@ -287,6 +224,8 @@ in
     for machine in [boxa, boxb, relay, pc, alice, bob]:
         machine.wait_for_unit("multi-user.target")
     relay.wait_for_unit("docker.service")
+    # La clé que connaissent les configurations des PC.
+    relay.succeed("install -m 400 ${relayKey} /root/relay.key")
 
     with subtest("le relais démarre avec Docker Compose, et crée sa clé une seule fois"):
         relay.succeed("docker load < /etc/loquet-relay.tar.gz")
@@ -298,7 +237,7 @@ in
         # Celle que connaît la config des PC.
         relay.succeed(
             compose("stop"),
-            f"cat /etc/relay.key > {VOLUME}/private.key",
+            f"cat /root/relay.key > {VOLUME}/private.key",
             compose("up -d --no-build --wait"),
         )
         t.assertIn(KEYS["relay"], admin("show"))
@@ -323,7 +262,9 @@ in
     with subtest("une clé inconnue n'obtient rien, même en connaissant le relais"):
         pc.fail(f"ping -c1 -W2 {ALICE}")
         t.assertEqual(online(), set())
-        t.assertEqual(bob.succeed("wg show wg0 latest-handshakes | cut -f2 | sort -u").strip(), "0")
+        # Au plus une session avec le relais, le temps de montrer une invitation.
+        t.assertIn(f"{KEYS['pc']}\t0", bob.succeed("wg show wg0 latest-handshakes"))
+        bob.fail(f"ping -c1 -W2 {PC}")
 
     with subtest("deux PC permis se joignent, sans rien redémarrer"):
         allow("pc", "alice")
@@ -344,16 +285,17 @@ in
     with subtest("une grande copie arrive entière, et le relais n'en voit rien"):
         alice.succeed("(yes LOQUET-TEMOIN || true) | head -c 200M > /tmp/copie")
         alice.succeed("systemd-run -u copie socat -U TCP-LISTEN:4000,fork,reuseaddr OPEN:/tmp/copie")
-        relay.succeed("systemd-run -u capture tcpdump -i any -s 0 -w /tmp/capture 'udp or tcp or icmp'")
+        relay.succeed("systemd-run -u capture tcpdump -U -i any -s 0 -w /tmp/capture 'udp or tcp or icmp'")
         relay.wait_until_succeeds("test -s /tmp/capture", timeout=20)
         pc.succeed(f"socat -u TCP:{ALICE}:4000 CREATE:/tmp/copie", timeout=300)
         # Preuve que la capture verrait un contenu en clair.
-        bob.succeed("ping -c3 -p 4c4f51554554 ${relayAddress}")
-        relay.succeed("sleep 2; systemctl stop capture")
+        bob.execute("ping -p 4c4f51554554 ${relayAddress} >/dev/null 2>&1 &")
+        relay.wait_until_succeeds("grep -qa LOQUETLOQUET /tmp/capture", timeout=120)
+        relay.succeed("systemctl stop capture")
+        bob.succeed("pkill ping")
         t.assertEqual(alice.succeed("sha256sum /tmp/copie"), pc.succeed("sha256sum /tmp/copie"))
         packets = int(relay.succeed("tcpdump -r /tmp/capture -n udp port ${toString port} 2>/dev/null | wc -l"))
         t.assertGreater(packets, 100000)
-        relay.succeed("grep -qa LOQUETLOQUET /tmp/capture")
         relay.fail("grep -qa LOQUET-TEMOIN /tmp/capture")
         relay.fail("grep -qa TEMOIN /tmp/capture")
         relay.succeed("rm /tmp/capture")
@@ -460,6 +402,6 @@ in
         for secret in ["${keys.pc.private}", "${presharedKey}"]:
             for machine in [pc, alice]:
                 machine.fail(f"journalctl --no-pager -o cat | grep -F -- '{secret}'")
-        relay.fail("docker logs relay-loquet-relay-1 2>&1 | grep -Ff /etc/relay.key")
+        relay.fail("docker logs relay-loquet-relay-1 2>&1 | grep -Ff /root/relay.key")
   '';
 }

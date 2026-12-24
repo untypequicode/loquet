@@ -5,11 +5,12 @@ use std::{
     collections::BTreeMap,
     fmt,
     io::{self, BufRead, BufReader, Read, Write},
-    net::IpAddr,
+    net::{IpAddr, Ipv4Addr, SocketAddrV4},
     os::unix::net::UnixStream,
     time::{Duration, Instant},
 };
 
+use loquet_control::{Answer, Refusal as RelayRefusal, Request as Ask, Ticket};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
@@ -66,6 +67,38 @@ pub enum Request {
     LinkRemove {
         link: String,
     },
+    /// Invite quelqu'un par un relais, et en fait un membre, encore sans appareil.
+    RelayInvite {
+        member: String,
+        /// Sans choix, celui qui porte le nom du lien, créé au besoin.
+        group: Option<String>,
+        /// Inutile s'il n'y a qu'un relais.
+        relay: Option<String>,
+        seconds: u32,
+    },
+    /// Accepte une invitation. L'invitant devient un membre quand il a répondu.
+    RelayJoin {
+        code: String,
+        /// Le nom du nouveau lien, si ce PC n'est pas déjà sur ce relais.
+        link: Option<String>,
+        member: Option<String>,
+        group: Option<String>,
+    },
+    /// Annule ce qui est en attente avec ce membre.
+    RelayCancel {
+        member: String,
+    },
+    RelayList,
+    /// Où en est une invitation, d'après son numéro.
+    RelayProgress(Ticket),
+    /// Ce qu'il y a à demander aux relais. Pour `loquet-relay-sync` seulement, comme la
+    /// suivante.
+    RelayWork,
+    RelayAnswer {
+        link: String,
+        ask: Ask,
+        answer: Answer,
+    },
     /// Remet le pare-feu et les liens en accord avec les ouvertures.
     Refresh,
     /// Le catalogue des services.
@@ -115,12 +148,91 @@ pub enum Response {
         password: bool,
     },
     Check(Check),
+    /// L'invitation est en route, sous ce numéro.
+    RelayStarted(Ticket),
+    RelayProgress(Progress),
+    Relays(Vec<RelayInfo>),
+    RelayWork(Vec<RelayTask>),
+    RelayAnswered {
+        /// Faux si rien n'a changé.
+        news: bool,
+    },
     Export(Box<Export>),
     /// Rien n'a changé.
     Refused(Refusal),
     /// Demande illisible, par exemple après une mise à jour d'un seul des deux
     /// programmes.
     BadRequest,
+}
+
+/// Une demande à porter à un relais, dans la session de ce lien.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RelayTask {
+    pub link: String,
+    pub from: Ipv4Addr,
+    pub to: SocketAddrV4,
+    pub ask: Ask,
+}
+
+/// Où en est une invitation, donnée ou reçue.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Progress {
+    /// Le relais n'a pas encore répondu.
+    Contacting,
+    /// Le code à donner.
+    Ready {
+        code: String,
+        /// Ce PC n'administre pas le relais : l'invité doit déjà y être.
+        only_known: bool,
+    },
+    /// Le relais a transmis, et l'autre PC n'a pas encore répondu.
+    Waiting,
+    Joined {
+        link: String,
+        /// L'invitant. Absent si l'invitation vient du relais lui-même.
+        member: Option<String>,
+        /// Ce PC peut maintenant inviter quelqu'un.
+        admin: bool,
+    },
+    Failed(RelayFailure),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelayFailure {
+    /// Par le relais.
+    Refused(RelayRefusal),
+    /// Ce qui est arrivé n'a pas été écrit par celui qui a le code, pour cette clé.
+    Tampered,
+    /// L'adresse de l'autre PC sert déjà ici, ou ne peut pas servir.
+    UnsafeAddress,
+    /// Le groupe ou le lien a changé entre-temps.
+    CannotAdd,
+}
+
+/// Un relais, sans aucun secret.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RelayInfo {
+    pub link: String,
+    /// Celle de ce PC.
+    pub address: Option<IpAddr>,
+    pub endpoint: String,
+    pub admin: bool,
+    /// Ceux que ce lien joint, avec le nom de leur appareil.
+    pub members: Vec<(String, String)>,
+    /// Ceux dont on attend la réponse.
+    pub invited: Vec<RelayGuest>,
+    /// Ceux qui ont invité ce PC, et n'ont pas encore répondu.
+    pub joining: Vec<RelayGuest>,
+    /// Les PC retirés que le relais n'a pas encore séparés de celui-ci.
+    pub to_separate: usize,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct RelayGuest {
+    pub member: String,
+    pub seconds_left: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -639,6 +751,9 @@ pub struct RemovedMember {
     /// Les liens par lesquels on joignait ses appareils.
     #[serde(default)]
     pub links: Vec<LinkKind>,
+    /// Un de ses appareils était joint par un relais, qui l'oubliera aussi.
+    #[serde(default)]
+    pub relay: bool,
 }
 
 /// Pourquoi un changement n'a pas été fait.
@@ -720,6 +835,25 @@ pub enum Refusal {
     /// L'appareil du membre est déjà associé à un autre appareil Tailscale.
     OtherAttachment(String),
     LinkNotOnDevice(String, LinkKind),
+    /// Le lien du groupe vient d'une invitation : sa clé ne quitte jamais ce PC.
+    OnlyRelay(String),
+    /// Ce n'est pas un code d'invitation, ou il en manque un morceau.
+    UnreadableInvitation,
+    ExpiredInvitation,
+    /// Elle vient de ce PC.
+    OwnInvitation,
+    /// L'invitant n'administre pas le relais, et ce PC n'y est pas encore.
+    OnlyKnownPcs,
+    /// Rien n'est en attente avec ce membre.
+    NoInvitation(String),
+    NoRelay,
+    SeveralRelays,
+    NotRelay(String),
+    InvalidLinkName(String),
+    /// Le groupe est joint par un autre lien.
+    OtherLink(String),
+    /// Ces membres sont encore joints par ce relais, qui doit l'apprendre avant.
+    RelayInUse(Vec<String>),
     /// Le groupe n'est joignable que par Tailscale, et ne peut pas aller dans NixOS.
     OnlyTailscale(String),
 }

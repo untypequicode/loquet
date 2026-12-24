@@ -17,6 +17,7 @@ rustPlatform.buildRustPackage {
       ../icons
       ../polkit
       ../relay/Cargo.toml
+      ../relay/control
       ../src
     ];
   };

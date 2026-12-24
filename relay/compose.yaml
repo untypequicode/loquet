@@ -6,6 +6,9 @@ services:
       context: ..
       dockerfile: relay/Dockerfile
     restart: unless-stopped
+    # Où les PC joignent ce serveur : un nom ou une adresse, qui va dans les invitations.
+    environment:
+      LOQUET_RELAY_ENDPOINT: "${LOQUET_RELAY_ENDPOINT:-}"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
