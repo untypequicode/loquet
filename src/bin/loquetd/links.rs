@@ -5,7 +5,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs::{self, File},
     io,
-    net::IpAddr,
+    net::{IpAddr, SocketAddr},
     path::{Path, PathBuf},
     process::{Command, Output},
     thread,
@@ -169,7 +169,7 @@ fn route(
         run("wg", &["set", name, "peer", key, "allowed-ips", &allowed])?;
     }
     if link.peers.is_some() {
-        call_relay(name, &link.public_key)?;
+        call_server(name, &link.public_key)?;
     }
     for prefix in &prefixes {
         run("ip", &["route", "replace", prefix, "dev", name])?;
@@ -272,20 +272,36 @@ fn follow_peers(name: &str, relay: &str, wanted: BTreeSet<&str>) -> io::Result<(
     Ok(())
 }
 
+/// Joint le serveur d'un lien, et tout ce qui passe par lui, à cette adresse. Le serveur
+/// l'apprend aussitôt : les échanges en cours continuent avec les mêmes clés.
+pub fn use_server(name: &str, link: &Link, server: SocketAddr) -> io::Result<()> {
+    let lock = File::create(lock_file())?;
+    lock.lock()?;
+    let server = server.to_string();
+    let peers = link.peers.iter().flatten();
+    let keys = peers.map(|peer| peer.public_key.as_str());
+    let mut arguments = vec!["set", name];
+    for key in keys.chain([link.public_key.as_str()]) {
+        arguments.extend(["peer", key, "endpoint", &server]);
+    }
+    run("wg", &arguments)?;
+    call_server(name, &link.public_key)
+}
+
 /// Leur trafic chiffré vient de changer de chemin : chaque relais doit l'apprendre.
 pub fn call_relays(config: &Config) {
     let links = config.links.iter();
     for (name, link) in links.filter(|(name, link)| link.peers.is_some() && is_running(name)) {
-        if let Err(error) = call_relay(name, &link.public_key) {
+        if let Err(error) = call_server(name, &link.public_key) {
             eprintln!("{name}: {error}");
         }
     }
 }
 
-/// Fait signe au relais sans attendre le prochain maintien de connexion : ce PC a peut-être
+/// Fait signe au serveur ou au relais sans attendre le prochain maintien de connexion : ce PC a peut-être
 /// changé de réseau, et personne ne peut le joindre avant. Le noyau envoie ce message quand
 /// le maintien devient actif.
-fn call_relay(name: &str, key: &str) -> io::Result<()> {
+pub fn call_server(name: &str, key: &str) -> io::Result<()> {
     for seconds in ["0", "25"] {
         let keepalive = ["set", name, "peer", key, "persistent-keepalive", seconds];
         run("wg", &keepalive)?;
