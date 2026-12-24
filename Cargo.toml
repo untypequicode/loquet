@@ -11,6 +11,7 @@ publish = false
 dbus = { version = "0.9.12", default-features = false }
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-system"] }
 lexopt = "0.3.2"
+loquet-control = { path = "relay/control" }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 rustix = { version = "1.1.7", features = ["event", "fs", "net", "process", "termios", "time"] }
 serde = { version = "1.0.230", features = ["derive"] }
@@ -19,8 +20,8 @@ signal-hook = { version = "0.3", default-features = false }
 
 # Le relais est un programme à part, sans rien de l'interface : voir l'ADR 8.
 [workspace]
-members = ["relay"]
-default-members = [".", "relay"]
+members = ["relay", "relay/control"]
+default-members = [".", "relay", "relay/control"]
 
 [profile.release]
 lto = true

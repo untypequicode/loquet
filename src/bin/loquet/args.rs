@@ -7,9 +7,10 @@ use loquet::{
     check::Question,
     protocol::{
         Change, Direction, Exclusion, Lasting, LinkKind, MAX_SECONDS, Permission, PortRange,
-        Protocol, Reach, Scope, Target,
+        Protocol, Reach, Request, Scope, Target,
     },
 };
+use loquet_control::{DEFAULT_LIFETIME, MAX_LIFETIME};
 
 /// Ce qu'ajoute une prolongation sans durée, dont celle de la notification.
 pub const DEFAULT_EXTENSION: u64 = 30 * 60;
@@ -59,7 +60,20 @@ pub enum Command {
     Links,
     LinkRemove {
         link: String,
+        force: bool,
     },
+    RelayInvite(Request),
+    RelayJoin {
+        /// Demandé ensuite s'il manque : les autres comptes voient les arguments.
+        code: Option<String>,
+        link: Option<String>,
+        member: Option<String>,
+        group: Option<String>,
+    },
+    RelayCancel {
+        member: String,
+    },
+    Relays,
 }
 
 pub enum UsageError {
@@ -93,6 +107,8 @@ pub fn parse() -> Result<Command, UsageError> {
     let mut member = None;
     let mut lasting = None;
     let mut name = None;
+    let (mut group, mut relay) = (None, None);
+    let mut force = false;
     let mut except = Vec::new();
 
     let mut parser = lexopt::Parser::from_env();
@@ -101,19 +117,29 @@ pub fn parse() -> Result<Command, UsageError> {
         match argument {
             Short('h') | Long("help") => return Ok(Command::Help),
             Long("json") if matches!(command, Some("status" | "check")) => json = true,
+            Long("force") if command == Some("link") => force = true,
             Long("lift") if command == Some("lockdown") => lift = true,
-            Long("for") if matches!(command, Some("open" | "extend")) && lasting.is_none() => {
+            Long("for")
+                if matches!(command, Some("open" | "extend" | "relay")) && lasting.is_none() =>
+            {
                 lasting = Some(Lasting::Seconds(duration(text(parser.value()?)?)?));
             }
             Long("until-reboot") if command == Some("open") && lasting.is_none() => {
                 lasting = Some(Lasting::UntilReboot);
             }
             Long("member")
-                if matches!(command, Some("permission" | "open" | "extend" | "close")) =>
+                if matches!(
+                    command,
+                    Some("permission" | "open" | "extend" | "close" | "relay")
+                ) =>
             {
                 member = Some(text(parser.value()?)?);
             }
-            Long("name") if command == Some("import") => name = Some(text(parser.value()?)?),
+            Long("group") if command == Some("relay") => group = Some(text(parser.value()?)?),
+            Long("relay") if command == Some("relay") => relay = Some(text(parser.value()?)?),
+            Long("name") if matches!(command, Some("import" | "relay")) => {
+                name = Some(text(parser.value()?)?)
+            }
             Long("except") if matches!(command, Some("permission" | "service")) => {
                 except.push(exclusion(text(parser.value()?)?));
             }
@@ -157,6 +183,44 @@ pub fn parse() -> Result<Command, UsageError> {
         let file = words.next()?;
         words.end()?;
         return Ok(Command::Import { file, name });
+    }
+    if command == "relay" {
+        let action = words.next()?;
+        let is_misplaced = match action.as_str() {
+            "invite" => name.is_some() || member.is_some(),
+            "join" => relay.is_some() || lasting.is_some(),
+            _ => [&name, &member, &group, &relay].iter().any(|o| o.is_some()) || lasting.is_some(),
+        };
+        if is_misplaced {
+            return Err(UsageError::UnexpectedArgument(action));
+        }
+        let parsed = match action.as_str() {
+            "invite" => Command::RelayInvite(Request::RelayInvite {
+                member: words.next()?,
+                group,
+                relay,
+                seconds: match lasting {
+                    Some(Lasting::Seconds(seconds)) => u32::try_from(seconds)
+                        .ok()
+                        .filter(|seconds| *seconds <= MAX_LIFETIME)
+                        .ok_or_else(|| UsageError::InvalidDuration(format!("{seconds} s")))?,
+                    _ => DEFAULT_LIFETIME,
+                },
+            }),
+            "join" => Command::RelayJoin {
+                code: words.0.next(),
+                link: name,
+                member,
+                group,
+            },
+            "cancel" => Command::RelayCancel {
+                member: words.next()?,
+            },
+            "list" => Command::Relays,
+            _ => return Err(UsageError::UnknownCommand(format!("relay {action}"))),
+        };
+        words.end()?;
+        return Ok(parsed);
     }
     if ["open", "extend", "close"].contains(&command.as_str()) {
         let group = words.next()?;
@@ -207,7 +271,7 @@ pub fn parse() -> Result<Command, UsageError> {
     if (command.as_str(), action.as_str()) == ("link", "remove") {
         let link = words.next()?;
         words.end()?;
-        return Ok(Command::LinkRemove { link });
+        return Ok(Command::LinkRemove { link, force });
     }
     let change = match (command.as_str(), action.as_str()) {
         ("group", "add") => Change::GroupAdd {

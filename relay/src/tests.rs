@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    net::SocketAddr,
+    net::{Ipv4Addr, SocketAddr, SocketAddrV4},
     time::{Duration, Instant},
 };
 
@@ -11,13 +11,16 @@ use boringtun::{
     x25519::{PublicKey, StaticSecret},
 };
 
+use loquet_control::Key;
+
 use crate::{
-    key::Key,
+    ip,
     packet::Packet,
     relay::{MAX_PACKET, Relay},
 };
 
 const RELAY_KEY: [u8; 32] = [7; 32];
+const CONTROL: Ipv4Addr = Ipv4Addr::new(10, 91, 0, 1);
 
 /// Un PC : une session avec le relais, et une avec chaque ami.
 struct Pc {
@@ -133,7 +136,7 @@ impl World {
     fn new(count: u8, pairs: &[(usize, usize)]) -> Self {
         let keys: Vec<Key> = (1..=count).map(|number| public([number; 32])).collect();
         let now = Instant::now();
-        let mut relay = Relay::new(RELAY_KEY, now);
+        let mut relay = Relay::new(RELAY_KEY, CONTROL, now);
         let allowed: Vec<_> = pairs.iter().map(|(a, b)| (keys[*a], keys[*b])).collect();
         relay.allow(&keys, &allowed, now);
         let pcs = (1..=count).map(|number| {
@@ -233,10 +236,30 @@ fn an_unallowed_pair_gets_nothing() {
 fn an_unknown_key_gets_nothing() {
     let mut world = World::new(2, &[(0, 1)]);
     let mut stranger = Pc::new(9, &[world.key(0)]);
+    let to_friend = stranger.encrypt(world.key(0), b"hello");
+    assert!(world.arrive(stranger.address, &to_friend).is_empty());
+
+    // Seulement une session avec le relais, le temps de montrer une invitation.
     let hello = stranger.keepalive();
-    assert!(world.arrive(stranger.address, &hello).is_empty());
-    let hello = stranger.encrypt(world.key(0), b"hello");
-    assert!(world.arrive(stranger.address, &hello).is_empty());
+    let out = world.arrive(stranger.address, &hello);
+    assert_eq!(out.len(), 1);
+    assert!(out[0].1.len() < hello.len());
+    for answer in stranger.receive(&out[0].1) {
+        world.arrive(stranger.address, &answer);
+    }
+    let keepalive = stranger.keepalive();
+    world.arrive(stranger.address, &keepalive);
+    assert_eq!(
+        world
+            .relay
+            .presence(&stranger.key(), world.now)
+            .map(|p| p.address),
+        Some(stranger.address)
+    );
+    assert!(world.arrive(stranger.address, &to_friend).is_empty());
+    world.now += Duration::from_secs(61);
+    world.relay.tick(world.now, &mut |_, _: &[u8]| {});
+    assert!(world.relay.presence(&stranger.key(), world.now).is_none());
 }
 
 #[test]
@@ -461,7 +484,7 @@ fn after_a_restart_everything_goes_on() {
     assert_eq!(memory.addresses.len(), 2);
 
     let keys = [world.key(0), world.key(1)];
-    let mut relay = Relay::new(RELAY_KEY, world.now);
+    let mut relay = Relay::new(RELAY_KEY, CONTROL, world.now);
     relay.allow(&keys, &[(keys[0], keys[1])], world.now);
     let mut out = Vec::new();
     relay.restore(&memory, world.now, &mut |to, bytes: &[u8]| {
@@ -511,6 +534,293 @@ fn a_silent_pc_is_forgotten() {
     assert_eq!(world.is_at(0), None);
     // Mais pas là où il était, pour le prochain démarrage.
     assert_eq!(world.relay.memory(world.now).addresses.len(), 2);
+}
+
+#[test]
+fn strangers_only_share_a_few_places() {
+    let mut world = World::new(2, &[(0, 1)]);
+    let mut answered = 0;
+    for number in 10..100 {
+        let mut stranger = Pc::new(number, &[]);
+        let hello = stranger.keepalive();
+        answered += world.arrive(stranger.address, &hello).len();
+    }
+    assert_eq!(answered, 32);
+    world.say(0, 1, b"unmoved");
+    assert!(world.hears(1, b"unmoved"));
+    // Les places se libèrent, sans attendre que chacun parte de lui-même.
+    world.now += Duration::from_secs(6);
+    let hello = Pc::new(100, &[]).keepalive();
+    assert_eq!(world.arrive(address("192.0.2.100:5000"), &hello).len(), 1);
+}
+
+#[test]
+fn a_pc_asks_and_the_relay_answers_in_their_session() {
+    let mut world = World::new(1, &[]);
+    let from = SocketAddrV4::new(Ipv4Addr::new(10, 91, 0, 9), 4000);
+    let relay = SocketAddrV4::new(CONTROL, loquet_control::PORT);
+    let ask = |world: &mut World, to, address| {
+        let packet = ip::write(from, to, b"question").unwrap();
+        let packet = encapsulate(&mut world.pcs[0].relay, &packet);
+        world.arrive(address, &packet);
+        world.relay.take_questions()
+    };
+    let home = world.pcs[0].address;
+    // Le relais ne transmet rien d'autre, et ne répond qu'à une adresse prouvée.
+    let elsewhere = SocketAddrV4::new(Ipv4Addr::new(10, 91, 0, 2), loquet_control::PORT);
+    assert!(ask(&mut world, elsewhere, home).is_empty());
+    assert!(ask(&mut world, relay, address("198.51.100.9:9")).is_empty());
+
+    let questions = ask(&mut world, relay, home);
+    assert_eq!(questions.len(), 1);
+    assert_eq!(questions[0].from, world.key(0));
+    assert_eq!(questions[0].message, b"question");
+    let mut out = Vec::new();
+    world
+        .relay
+        .answer(&questions[0], b"answer", &mut |to, bytes: &[u8]| {
+            out.push((to, bytes.to_vec()));
+        });
+    assert_eq!(out[0].0, home);
+    world.pcs[0].receive(&out[0].1);
+    // Après l'en-tête UDP.
+    assert_eq!(world.pcs[0].received[0][8..], *b"answer");
+
+    // Un PC trop bavard n'est plus écouté.
+    let heard: usize = (0..100).map(|_| ask(&mut world, relay, home).len()).sum();
+    assert!(heard < 25, "{heard}");
+}
+
+#[test]
+fn malformed_inner_packets_are_ignored() {
+    let (from, to) = (
+        SocketAddrV4::new(Ipv4Addr::new(10, 91, 0, 9), 4000),
+        SocketAddrV4::new(CONTROL, loquet_control::PORT),
+    );
+    let packet = ip::write(from, to, b"hello").unwrap();
+    assert_eq!(ip::read(&packet, to), Some((from, &b"hello"[..])));
+    for length in 0..packet.len() {
+        assert_eq!(ip::read(&packet[..length], to), None);
+    }
+    for index in 0..packet.len() {
+        for value in [0, 1, 0x4f, 0x60, 255] {
+            let mut forged = packet.clone();
+            forged[index] = value;
+            _ = ip::read(&forged, to);
+        }
+    }
+}
+
+mod invitations {
+    use loquet_control::{
+        Acceptance, Answer, Context, Joining, Key, Refusal, Registered, Request, Sealed, Secret,
+    };
+
+    use crate::state::State;
+
+    const NOW: u64 = 1_000_000;
+    const ADMIN: Key = Key([1; 32]);
+    const FRIEND: Key = Key([2; 32]);
+    const OTHER: Key = Key([3; 32]);
+
+    /// Un relais avec un premier PC, qui peut inviter.
+    fn relay() -> State {
+        let mut state = State::default();
+        state.choose_network(None).unwrap();
+        let ticket = Secret::random().unwrap().ticket();
+        let address = state.invite(ticket, None, 3600, NOW).unwrap();
+        let join = Request::Join {
+            ticket,
+            request: None,
+        };
+        let registered = Registered {
+            address,
+            admin: true,
+        };
+        let joined = Answer::Joined {
+            registered,
+            reply: None,
+        };
+        assert_eq!(state.answer(ADMIN, join.clone(), NOW), joined);
+        // Le même PC peut répéter sa demande, un autre arrive trop tard.
+        assert_eq!(state.answer(ADMIN, join.clone(), NOW), joined);
+        let unknown = Answer::Refused(Refusal::UnknownInvitation);
+        assert_eq!(state.answer(OTHER, join, NOW), unknown);
+        state
+    }
+
+    fn sealed(secret: &Secret) -> (Sealed, Sealed) {
+        let key = Key([9; 32]);
+        let context = Context {
+            relay: key,
+            inviter: key,
+            guest: key,
+        };
+        let address = [10, 1, 0, 2].into();
+        let joining = Joining {
+            address,
+            name: String::new(),
+        };
+        (
+            secret.seal_joining(&joining, &context).unwrap(),
+            secret
+                .seal_acceptance(&Acceptance { address }, &context)
+                .unwrap(),
+        )
+    }
+
+    /// `inviter` invite, et `guest` répond.
+    fn invite(state: &mut State, inviter: Key, guest: Key) -> (Request, Request, Answer) {
+        let secret = Secret::random().unwrap();
+        let ticket = secret.ticket();
+        let (request, reply) = sealed(&secret);
+        let invite = Request::Invite {
+            ticket,
+            seconds: 3600,
+        };
+        let invited = state.answer(inviter, invite.clone(), NOW);
+        assert!(matches!(invited, Answer::Invited { .. }), "{invited:?}");
+        assert_eq!(state.answer(inviter, invite, NOW), invited);
+        let join = Request::Join {
+            ticket,
+            request: Some(request),
+        };
+        let accept = Request::Accept {
+            ticket,
+            key: guest,
+            reply,
+        };
+        let answer = state.answer(guest, join.clone(), NOW);
+        (join, accept, answer)
+    }
+
+    #[test]
+    fn a_friend_joins_once_the_inviter_accepts() {
+        let mut state = relay();
+        let (join, accept, answer) = invite(&mut state, ADMIN, FRIEND);
+        assert_eq!(answer, Answer::Waiting);
+        assert!(state.pairs().is_empty());
+        assert!(state.heard_keys().contains(&FRIEND));
+        let Answer::Next(Some(arrival)) = state.answer(ADMIN, Request::Next, NOW) else {
+            panic!("nobody");
+        };
+        assert_eq!(arrival.key, FRIEND);
+        assert_eq!(state.answer(OTHER, Request::Next, NOW), Answer::Next(None));
+
+        // Seul l'invitant accepte, et seulement celui qui a répondu.
+        let unknown = Answer::Refused(Refusal::UnknownInvitation);
+        for from in [FRIEND, OTHER] {
+            assert_eq!(state.answer(from, accept.clone(), NOW), unknown);
+        }
+        assert_eq!(state.answer(OTHER, join.clone(), NOW), unknown);
+        assert_eq!(state.answer(ADMIN, accept.clone(), NOW), Answer::Done);
+        assert_eq!(state.answer(ADMIN, accept, NOW), Answer::Done);
+        assert_eq!(state.pairs(), [(ADMIN, FRIEND)]);
+        assert_eq!(state.answer(ADMIN, Request::Next, NOW), Answer::Next(None));
+        // La réponse attend un PC éteint plusieurs jours.
+        let joined = state.answer(FRIEND, join.clone(), NOW + 5 * 24 * 3600);
+        assert!(matches!(joined, Answer::Joined { reply: Some(_), .. }));
+
+        // Séparés, l'ami est oublié, et l'ancienne invitation ne le ramène pas.
+        let separate = Request::Separate { key: FRIEND };
+        for _ in 0..2 {
+            assert_eq!(state.answer(ADMIN, separate.clone(), NOW), Answer::Done);
+        }
+        assert_eq!(state.heard_keys(), [ADMIN]);
+        assert_eq!(state.answer(FRIEND, join, NOW), unknown);
+    }
+
+    #[test]
+    fn only_an_admin_brings_a_new_key() {
+        let mut state = relay();
+        let (_, accept, _) = invite(&mut state, ADMIN, FRIEND);
+        state.answer(ADMIN, accept, NOW);
+        let (_, accept, answer) = invite(&mut state, FRIEND, OTHER);
+        assert_eq!(answer, Answer::Refused(Refusal::NotAllowed));
+        let unknown = Answer::Refused(Refusal::UnknownInvitation);
+        assert_eq!(state.answer(FRIEND, accept, NOW), unknown);
+
+        // Mais n'importe qui se relie à une clé déjà là.
+        let (_, accept, _) = invite(&mut state, ADMIN, OTHER);
+        state.answer(ADMIN, accept, NOW);
+        let (_, accept, answer) = invite(&mut state, FRIEND, OTHER);
+        assert_eq!(answer, Answer::Waiting);
+        assert_eq!(state.answer(FRIEND, accept, NOW), Answer::Done);
+        assert_eq!(state.pairs().len(), 3);
+        // Un inconnu n'invite personne.
+        let invite = Request::Invite {
+            ticket: Secret::random().unwrap().ticket(),
+            seconds: 1,
+        };
+        let refused = state.answer(Key([8; 32]), invite, NOW);
+        assert_eq!(refused, Answer::Refused(Refusal::NotRegistered));
+    }
+
+    #[test]
+    fn an_invitation_ends() {
+        let mut state = relay();
+        let secret = Secret::random().unwrap();
+        let ticket = secret.ticket();
+        let (request, reply) = sealed(&secret);
+        let join = Request::Join {
+            ticket,
+            request: Some(request),
+        };
+        let invite = Request::Invite {
+            ticket,
+            seconds: 60,
+        };
+        let unknown = Answer::Refused(Refusal::UnknownInvitation);
+        state.answer(ADMIN, invite.clone(), NOW);
+        assert_eq!(state.answer(FRIEND, join.clone(), NOW + 60), unknown);
+
+        // Expirée entre la réponse de l'ami et l'accord de l'invitant.
+        state.answer(ADMIN, invite.clone(), NOW);
+        assert_eq!(state.answer(FRIEND, join.clone(), NOW), Answer::Waiting);
+        let accept = Request::Accept {
+            ticket,
+            key: FRIEND,
+            reply,
+        };
+        assert_eq!(state.answer(ADMIN, accept, NOW + 60), unknown);
+        assert_eq!(state.heard_keys(), [ADMIN]);
+
+        // Annulée, mais pas par un autre.
+        state.answer(ADMIN, invite, NOW);
+        state.answer(OTHER, Request::Cancel { ticket }, NOW);
+        assert_eq!(state.answer(FRIEND, join.clone(), NOW), Answer::Waiting);
+        state.answer(ADMIN, Request::Cancel { ticket }, NOW);
+        assert_eq!(state.answer(FRIEND, join, NOW), unknown);
+    }
+
+    #[test]
+    fn invitations_are_bounded() {
+        let mut state = relay();
+        let invite = || Request::Invite {
+            ticket: Secret::random().unwrap().ticket(),
+            seconds: u32::MAX,
+        };
+        let mut answers = (0..30).map(|_| state.answer(ADMIN, invite(), NOW));
+        assert!(
+            answers
+                .by_ref()
+                .take(20)
+                .all(|a| matches!(a, Answer::Invited { .. }))
+        );
+        assert!(answers.all(|answer| answer == Answer::Refused(Refusal::Full)));
+        state.expire(NOW + u64::from(loquet_control::MAX_LIFETIME));
+        assert_eq!(state.open_invitations(), 0);
+    }
+
+    #[test]
+    fn the_network_stays_once_chosen() {
+        let mut state = relay();
+        assert!(state.choose_network(Some([10, 91, 0, 0].into())).is_err());
+        let control = state.control();
+        state.choose_network(None).unwrap();
+        assert_eq!(state.control(), control);
+        assert!(control.is_private());
+    }
 }
 
 #[test]
