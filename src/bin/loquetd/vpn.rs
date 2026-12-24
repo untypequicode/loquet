@@ -22,7 +22,7 @@ use loquet::{
 
 use crate::{
     CLIENT_TIMEOUT, Config, Service, imports::is_imported, links, network::Network, polkit::Action,
-    read_config, signal_change, store::Store, tunnel, tunnel::Tunnel,
+    read_config, servers, signal_change, store::Store, tunnel, tunnel::Tunnel,
 };
 
 /// Le temps qu'un lien arrêté trouve son serveur et démarre.
@@ -173,6 +173,7 @@ impl Service {
         let result = self.put_on(&link, stop_after);
         // Aussi après un échec : le tunnel d'avant est alors remis.
         if self.state().tunnel.is_some() {
+            servers::look_again(&config);
             self.start_watching();
         }
         if result.is_err() {
@@ -247,6 +248,7 @@ impl Service {
             self.start_watching();
             return Err(Refusal::TunnelFailed(error.to_string()));
         }
+        servers::look_again(&self.config(&state.store));
         drop(state);
         signal_change();
         self.leave(&before.link, before.stop_after);

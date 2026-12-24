@@ -118,6 +118,7 @@ let
       bindsTo = [ "nftables.service" ];
       after = [
         "nftables.service"
+        "loquet-resolver.socket"
         # Une passerelle déclarée sans interface serait cherchée dans le lien s'il
         # avait déjà la route d'un membre à la même adresse.
         "network.target"
@@ -127,9 +128,14 @@ let
         "nftables.service"
       ];
 
+      # Le DNS, et la suite s'il change (`servers.nix`).
+      wants = [
+        "loquet-resolver.socket"
+        "loquet-servers.timer"
+      ];
+
       # Le fichier de la clé ou le DNS du serveur peuvent manquer au démarrage.
       startLimitIntervalSec = 0;
-      environment.WG_ENDPOINT_RESOLUTION_RETRIES = "1";
 
       path = [
         pkgs.iproute2
@@ -152,6 +158,11 @@ let
           fi
         done
 
+        ${lib.optionalString (link.server.endpoint != null) ''
+          # Une adresse que ce PC peut joindre, si le serveur est donné par son nom.
+          server=$(${lib.getExe' cfg.package "loquetd"} server-address \
+            /etc/${cfg.configPath} /var/lib/loquet/groups.json ${name})
+        ''}
         ip link add dev ${name} type wireguard
         trap 'ip link delete dev ${name}' EXIT
 
@@ -162,14 +173,12 @@ let
           ${lib.optionalString hasPresharedKey ''preshared-key "$CREDENTIALS_DIRECTORY/preshared-key"''} \
           ${lib.optionalString (
             link.server.endpoint != null
-          ) "endpoint ${lib.escapeShellArg link.server.endpoint} persistent-keepalive 25"}
+          ) ''endpoint "$server" persistent-keepalive 25''}
         ${lib.optionalString (peers != [ ]) ''
-          # Chaque appareil est joint à l'adresse du relais. Celle que le noyau a trouvée, et
-          # non son nom : il pourrait en donner une autre.
-          relay=$(wg show ${name} endpoints | cut -f 2)
+          # Chaque appareil est joint à l'adresse du relais.
         ''}
         ${lib.concatMapStrings (peer: ''
-          wg set ${name} peer ${peer.publicKey} endpoint "$relay" ${
+          wg set ${name} peer ${peer.publicKey} endpoint "$server" ${
             lib.optionalString (
               peer.presharedKeyFiles != [ ]
             ) ''preshared-key "$CREDENTIALS_DIRECTORY/${peer.credential}"''
