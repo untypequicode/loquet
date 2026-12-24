@@ -4,7 +4,9 @@ mod manage;
 
 use std::{net::Shutdown, os::unix::net::UnixStream, path::PathBuf, sync::Arc, time::Duration};
 
-use loquet::protocol::{Lasting, Refusal, RemovedMember, Request, Response, Scope};
+use loquet::protocol::{
+    FullTunnel, Lasting, Refusal, RemovedMember, Request, Response, Scope, TunnelState,
+};
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use rustix::time::{ClockId, clock_gettime};
 
@@ -13,7 +15,7 @@ use super::{
     form::Form,
     text::{Texts, fill},
 };
-use crate::{Messages, args};
+use crate::{Messages, args, vpn};
 
 pub use manage::{Confirm, Menu};
 
@@ -139,6 +141,8 @@ pub enum Purpose {
     Cut,
     Lift,
     Check,
+    /// Mettre le tunnel complet, ou l'arrêter si c'est faux.
+    Tunnel(bool),
     Manage {
         /// Ce qui a été rempli, à rendre en cas de refus.
         form: Option<Box<Form>>,
@@ -150,9 +154,12 @@ pub enum Purpose {
 }
 
 impl Purpose {
-    /// Fermer, couper et tester ne demandent jamais de mot de passe.
+    /// Fermer, couper, tester et arrêter le tunnel ne demandent jamais de mot de passe.
     fn may_ask_password(&self) -> bool {
-        !matches!(self, Self::Close { .. } | Self::Cut | Self::Check)
+        !matches!(
+            self,
+            Self::Close { .. } | Self::Cut | Self::Check | Self::Tunnel(false)
+        )
     }
 }
 
@@ -443,6 +450,7 @@ impl App {
         match result {
             Ok(Response::Changed { removed, .. }) => self.succeed(job.purpose, &removed),
             Ok(Response::Check(check)) => self.show_check(&check),
+            Ok(Response::FullTunnel(tunnel)) => self.show_tunnel(&tunnel),
             Ok(Response::LockedDown { not_saved }) => {
                 self.board.cut();
                 if let Some(error) = not_saved {
@@ -508,6 +516,7 @@ impl App {
             }
             Purpose::Cut | Purpose::Check => {}
             Purpose::Lift => self.info(texts.lifted),
+            Purpose::Tunnel(_) => self.info(texts.tunnel_stopped),
             Purpose::Manage {
                 done,
                 created,
@@ -521,6 +530,19 @@ impl App {
                 }
                 self.remind(removed);
             }
+        }
+    }
+
+    fn show_tunnel(&mut self, tunnel: &FullTunnel) {
+        let state = vpn::state(tunnel.state, self.messages);
+        let mut text = fill(self.texts().tunnel_state, &[&tunnel.link, state]);
+        if tunnel.dns.is_empty() {
+            text += &format!(". {}", self.messages.tunnel_system_dns);
+        }
+        if tunnel.state == TunnelState::Active {
+            self.info(text);
+        } else {
+            self.error(text);
         }
     }
 
@@ -686,6 +708,7 @@ impl App {
             KeyCode::Char('m') => self.modify(),
             KeyCode::Char('s') | KeyCode::Delete => self.remove(),
             KeyCode::Char('t') => self.test(),
+            KeyCode::Char('v') => self.choose_tunnel(),
             _ => {}
         }
     }

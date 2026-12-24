@@ -75,6 +75,7 @@ struct Tray {
     /// L'instant auquel correspondent les temps restants de `status`.
     counted: Duration,
     icon: Icon,
+    overlay: &'static str,
     tool_tip: ToolTip,
     menu: Entry,
     revision: u32,
@@ -120,6 +121,7 @@ impl Tray {
             messages,
             counted: now(),
             icon: Icon::of(&status),
+            overlay: icon::overlay(&status),
             tool_tip: ToolTip::new(&status, messages),
             menu: Entry::menu(&status, messages),
             status,
@@ -193,6 +195,11 @@ impl Tray {
         if icon != self.icon {
             self.icon = icon;
             self.send(self.signal(ITEM_PATH, ITEM, "NewIcon"));
+        }
+        let overlay = icon::overlay(&self.status);
+        if overlay != self.overlay {
+            self.overlay = overlay;
+            self.send(self.signal(ITEM_PATH, ITEM, "NewOverlayIcon"));
         }
         let tool_tip = ToolTip::new(&self.status, self.messages);
         if tool_tip != self.tool_tip {
@@ -352,6 +359,7 @@ impl Tray {
                 ("IconName", value(self.icon.name().to_owned())),
                 ("IconThemePath", value(icon_theme_path())),
                 ("IconPixmap", value(self.icon.pixmaps())),
+                ("OverlayIconName", value(self.overlay.to_owned())),
                 (
                     "ToolTip",
                     value((
@@ -432,6 +440,8 @@ impl Tray {
             Action::Close { group, scope } => Request::Close { group, scope },
             Action::Cut => Request::Lockdown,
             Action::Lift => Request::LiftLockdown,
+            Action::Tunnel { link: Some(link) } => Request::VpnOn { link },
+            Action::Tunnel { link: None } => Request::VpnOff,
             Action::Interface => {
                 let terminal = self.terminal.clone();
                 thread::spawn(move || open_interface(&terminal, messages));
@@ -469,7 +479,9 @@ impl ToolTip {
                     let scope = describe_scope(&opening.scope, messages);
                     format!("{}: {scope}, {end}", group.name)
                 });
-                openings.chain(menu::permanent(status, messages)).collect()
+                let permanent = menu::permanent(status, messages);
+                let tunnel = menu::tunnel(status, messages);
+                openings.chain(permanent).chain(tunnel).collect()
             }
         };
         Self {

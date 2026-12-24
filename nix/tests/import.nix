@@ -170,9 +170,9 @@ in
         pc.succeed("touch /tmp/seen; grep -qa freebox.conf /tmp/cmdlines")
         t.assertIn("lq-freebox", output)
         kept, removed = output.split("Retiré")
-        for detail in [f"{PC}, ${addresses6.pc}", "1360", "${wireguard.endpoint}", "PresharedKey", "25 s"]:
+        for detail in [f"{PC}, ${addresses6.pc}", "1360", "192.0.2.53", "${wireguard.endpoint}", "PresharedKey", "25 s"]:
             t.assertIn(detail, kept)
-        for detail in ["DNS", "PreUp", "PostUp", "PreDown", "PostDown", "jamais exécuté"]:
+        for detail in ["PreUp", "PostUp", "PreDown", "PostDown", "jamais exécuté"]:
             t.assertIn(detail, removed)
         # Sans terminal, le fichier d'origine reste là, et c'est dit.
         t.assertIn("/home/owner/freebox.conf", output)
