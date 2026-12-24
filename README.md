@@ -16,6 +16,7 @@ You want to show a friend the site you are building, host a game for the evening
 - **Sensitive access is flagged.** SSH, databases, remote desktop and the like ask for your password every time, and last 8 hours at most, whatever name or port range you use.
 - **An answer when it does not work.** `loquet check bob 3000` says whether Bob can reach that port and, if not, why.
 - **Names instead of addresses.** `http://bob-desktop:3000` just works, on this PC only.
+- **All your traffic through one server, when you want it.** `loquet vpn on` sends the whole Internet through a WireGuard link, DNS included. If the tunnel goes down, nothing goes around it.
 - **Your own machines stay connected.** The devices of your Tailscale account reach each other freely, even during an emergency cut.
 
 It also filters the ports published by Docker, warns you with a notification 5 minutes before an opening ends, imports existing WireGuard configs, and exports a group as Nix code.
@@ -59,7 +60,7 @@ Run `loquet` to open the interface. Everything is also available from the comman
 
 ```sh
 # A link: import the WireGuard config you were given. Its key is encrypted for this
-# machine, its DNS and commands are ignored.
+# machine, its commands are ignored, and its DNS only serves the full tunnel.
 loquet import ~/friends.conf
 
 # A group, its members and what they may reach here
@@ -74,7 +75,7 @@ loquet extend games --for 1h
 loquet close games
 ```
 
-`loquet status` shows everything and `loquet --help` lists every command. For scripts, `status` and `check` take `--json`.
+`loquet status` shows everything and `loquet --help` lists every command. For scripts, `status`, `check` and `vpn` take `--json`.
 
 ### Groups declared in NixOS
 
@@ -122,11 +123,48 @@ services.loquet = {
 };
 ```
 
-The other end can wait for this one: give its link a `listenPort` and no `endpoint`, and open that UDP port in its firewall. With `autoStart = false`, Loquet never starts or stops a link: use `loquet-link-<name>.service`.
+The other end can wait for this one: give its link a `listenPort` and no `endpoint`, and open that UDP port in its firewall. With `autoStart = false`, Loquet never starts or stops a link, except as a full tunnel: use `loquet-link-<name>.service`.
+
+### All Internet traffic through a link
+
+An imported WireGuard config is enough, with no group:
+
+```sh
+loquet import ~/home.conf
+loquet vpn on home
+loquet vpn off
+loquet vpn                                     # the links that can do it, and their state
+```
+
+The members and your own machines keep their connections. The tunnel lets nobody in, lasts until `vpn off` or a reboot, and blocks the Internet if it goes down. IPv6 is blocked too if the link has none. A lockdown does not touch it.
+
+In NixOS, a link can also start by itself away from a network you know, recognised by the IP and MAC addresses of its router:
+
+```nix
+services.loquet.links.wg-home = {
+  addresses = [ "10.90.0.2" ];
+  privateKeyFile = config.age.secrets.wg-home.path;
+  server = {
+    publicKey = "…";
+    endpoint = "vpn.example.org:51820";
+  };
+  fullTunnel = {
+    allow = true;
+    dns = [ "10.90.0.1" ];
+    # allowLan = false;       cut the local network too
+    # onFailure = "direct";   go direct when the tunnel is down
+  };
+  # Starts this link everywhere except on this network.
+  startAwayFrom = {
+    gateway = "192.168.1.254";
+    mac = "00:00:5e:00:53:01";
+  };
+};
+```
 
 ### An icon in the desktop bar
 
-`services.loquet.tray.enable = true;` adds a StatusNotifierItem that shows whether something is open. Its menu opens a group for 2 h, closes, cuts everything and starts the interface.
+`services.loquet.tray.enable = true;` adds a StatusNotifierItem that shows whether something is open. Its menu opens a group for 2 h, closes, cuts everything, chooses the full tunnel and starts the interface. The padlock only speaks of access: the tunnel is in the menu and the tooltip, and as a small sign in bars that support it.
 
 | <img src="icons/loquet-closed.svg" width="32" alt="Closed padlock"> | <img src="icons/loquet-open.svg" width="32" alt="Open yellow padlock"> | <img src="icons/loquet-lockdown.svg" width="32" alt="Red no-entry sign"> | <img src="icons/loquet-unreachable.svg" width="32" alt="Warning triangle"> |
 |:---:|:---:|:---:|:---:|

@@ -2,6 +2,7 @@
 
 mod access;
 mod approval;
+mod away;
 mod check;
 mod declared;
 mod devices;
@@ -22,6 +23,9 @@ mod services;
 mod shared;
 mod store;
 mod tailscale;
+mod tunnel;
+mod vpn;
+mod watch;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -38,7 +42,7 @@ use std::{
     process,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     thread,
     time::Duration,
@@ -49,7 +53,7 @@ use loquet::{
     protocol::{
         Change, ConflictKind, Connection, Direction, Group, Lasting, LinkInfo,
         OPENINGS_CHANGED_PATH, Refusal, RemovedMember, Request, Response, SOCKET_PATH, Scope,
-        SensitivePermission, Status,
+        SensitivePermission, Status, TunnelState,
     },
     wireguard::{WireguardConfig, link_name},
 };
@@ -69,6 +73,8 @@ use serde::Deserialize;
 use services::Catalog;
 use shared::Shared;
 use store::Store;
+use tunnel::Tunnel;
+use watch::DnsManager;
 
 /// Un client muet ou trop lent ne doit pas bloquer les suivants.
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -98,6 +104,7 @@ struct ConfigFile {
     tailscale: Option<String>,
     hosts: PathBuf,
     primaries: BTreeMap<String, String>,
+    dns_manager: Option<DnsManager>,
     #[serde(flatten)]
     declared: Declared,
 }
@@ -120,6 +127,8 @@ struct Config {
     hosts: PathBuf,
     /// Les appareils principaux choisis dans NixOS, par membre.
     primaries: BTreeMap<String, String>,
+    /// Le programme qui tient le DNS de ce PC, s'il y en a un que Loquet connaît.
+    dns_manager: Option<DnsManager>,
     /// Les services de Loquet et de NixOS.
     services: Catalog,
 }
@@ -135,6 +144,9 @@ struct Link {
     listen_port: Option<u16>,
     /// Faux si c'est au propriétaire de le démarrer et de l'arrêter.
     auto_start: bool,
+    full_tunnel: tunnel::Options,
+    /// Le réseau loin duquel Loquet le démarre.
+    start_away_from: Option<away::Home>,
 }
 
 impl Config {
@@ -197,6 +209,10 @@ struct Service {
     openings_file: PathBuf,
     lockdown_file: PathBuf,
     pending_passwords: AtomicUsize,
+    /// Les demandes traitées dans leur propre fil, en plus des mots de passe.
+    in_background: AtomicUsize,
+    /// Un seul changement du tunnel complet à la fois.
+    changes_tunnel: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -205,6 +221,8 @@ struct State {
     openings: Openings,
     /// La coupure d'urgence est en cours : il n'y a alors aucune ouverture.
     locked: bool,
+    /// Le tunnel complet demandé. La coupure d'urgence n'y touche pas.
+    tunnel: Option<Tunnel>,
 }
 
 /// Ce que donne une demande, avant qu'elle ne prenne effet.
@@ -247,13 +265,20 @@ fn main() -> Result<(), Box<dyn Error>> {
             let link = link.to_str().ok_or("unknown link")?;
             imports::up(&read_config(config_file.as_ref())?, store_file.as_ref(), link)
         }
+        [command, config_file, store_file] if command == "watch-tunnel" => {
+            watch::watch(config_file.as_ref(), store_file.as_ref())
+        }
+        [command, config_file] if command == "restore-dns" => {
+            watch::restore_dns(config_file.as_ref())
+        }
         [config_file, store_file] => serve(config_file.as_ref(), store_file.as_ref()),
         _ => Err(
             "usage: loquetd <config> <restricted groups> | rules <config> | refresh \
                    | restore-own-devices | follow-own-devices | withdraw-shared-devices \
                    | usable <config> <restricted groups> <link> | network-changed <config> <restricted groups> \
                   | write-hosts <config> <restricted groups> \
-                  | up <config> <restricted groups> <link> | boot <lockdown>"
+                  | up <config> <restricted groups> <link> | boot <lockdown> \
+                  | watch-tunnel <config> <restricted groups> | restore-dns <config>"
                 .into(),
         ),
     }
@@ -273,10 +298,17 @@ fn refresh() -> Result<(), Box<dyn Error>> {
 /// Règle les liens si le réseau a changé. Un échec fait réessayer systemd.
 fn network_changed(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
     network::wait_until_quiet(systemd_socket()?)?;
-    let network = Network::read(&read_config(config_file)?, &Store::load(store_file)?);
-    if !network.is_applied() {
+    let (config, store) = (read_config(config_file)?, Store::load(store_file)?);
+    let tunnel = Tunnel::load()?;
+    let moved = away::follow(&config, tunnel.as_ref());
+    let network = Network::read(&config, &store);
+    let is_applied = network.is_applied()
+        && tunnel::is_applied(&config.with_imported(&store), &network, tunnel.as_ref())?;
+    // Même si le lien n'a pas suivi : le reste ne doit pas attendre.
+    if !is_applied || !matches!(moved, Ok(false)) {
         refresh()?;
     }
+    moved?;
     if network.is_unreadable() {
         return Err("member addresses stay disabled until the network can be read".into());
     }
@@ -327,11 +359,14 @@ fn serve(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
             store,
             openings,
             locked,
+            tunnel: Tunnel::load()?,
         }),
         store_file: store_file.into(),
         openings_file,
         lockdown_file,
         pending_passwords: AtomicUsize::new(0),
+        in_background: AtomicUsize::new(0),
+        changes_tunnel: AtomicBool::new(false),
     });
     // Un arrêt brutal ou une nouvelle configuration ont pu laisser un écart.
     if let Response::Refused(refusal) = service.update(|_| Ok(Vec::new())) {
@@ -343,7 +378,9 @@ fn serve(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
         if has_client(&listener)? {
             let (stream, _) = listener.accept()?;
             report(answer(&service, Connection::new(stream, CLIENT_TIMEOUT)));
-        } else if service.pending_passwords.load(Ordering::SeqCst) == 0 {
+        } else if service.pending_passwords.load(Ordering::SeqCst) == 0
+            && service.in_background.load(Ordering::SeqCst) == 0
+        {
             return Ok(());
         }
     }
@@ -373,6 +410,7 @@ fn read_config(path: &Path) -> Result<Config, Box<dyn Error>> {
         tailscale_addresses: Vec::new(),
         hosts: config.hosts,
         primaries: config.primaries,
+        dns_manager: config.dns_manager,
         services,
     })
 }
@@ -404,13 +442,12 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
             service.name_opening(&mut request);
             name_shared_device(&mut request);
             match service.request(&request, &Approval::default()) {
-                Ok(response) => {
-                    // Chiffrer la clé d'un lien a pu prendre du temps.
-                    client.restart_timeout(CLIENT_TIMEOUT);
-                    response
-                }
+                Ok(response) => response,
                 Err(needed) => return ask_password(service, client, request, needed),
             }
+        }
+        Ok(request @ (Request::VpnOn { .. } | Request::VpnOff)) => {
+            return vpn::answer(service, client, request);
         }
         Ok(Request::Check(question)) => service.check(&question),
         Ok(Request::Close { group, scope }) => service.close(&group, &scope),
@@ -426,6 +463,8 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
         Err(error) => return Err(error),
     };
+    // Chiffrer la clé d'un lien, ou régler un tunnel complet, a pu prendre du temps.
+    client.restart_timeout(CLIENT_TIMEOUT);
     client.send(&response)
 }
 
@@ -485,6 +524,7 @@ impl Service {
     }
 
     fn status(&self) -> Response {
+        let full_tunnel = self.full_tunnel();
         let state = self.state();
         let (store, openings, locked) = (&state.store, &state.openings, state.locked);
         let mut groups = self.groups(store);
@@ -505,7 +545,15 @@ impl Service {
             eprintln!("cannot list the names: {error}");
             Vec::new()
         });
+        let links = &self.config(store).links;
         Response::Status(Status {
+            full_tunnel,
+            full_tunnel_links: links
+                .iter()
+                .filter(|(_, link)| link.full_tunnel.allow)
+                .map(|(name, _)| name.clone())
+                .collect(),
+            away_links: away::status(&self.config),
             shared_devices: Shared::load().unattached(&mut groups),
             own_devices,
             lockdown: locked,
@@ -516,11 +564,17 @@ impl Service {
     }
 
     fn links(&self) -> Response {
+        let current = self.full_tunnel();
         let config = self.config(&self.state().store);
-        let links = config.links.into_iter();
+        let links = config.links.clone().into_iter();
         Response::Links(
             links
                 .map(|(name, link)| LinkInfo {
+                    full_tunnel: link.full_tunnel.allow.then(|| {
+                        let current = current.as_ref().filter(|current| current.link == name);
+                        let state = current.map_or(TunnelState::Off, |current| current.state);
+                        tunnel::describe(&config, &name, &link, state)
+                    }),
                     in_nixos: self.config.links.contains_key(&name),
                     addresses: link.addresses,
                     endpoint: link.endpoint,
@@ -536,6 +590,7 @@ impl Service {
             store,
             mut openings,
             locked,
+            ..
         } = self.state().clone();
         let groups = self.groups(&store);
         openings.prune(&groups, now());
@@ -587,7 +642,7 @@ impl Service {
         }
         if let (Request::LinkRemove { link }, Response::Changed { .. }) = (request, &response) {
             // Le filtrage ne connaît déjà plus ce lien : tout y est bloqué.
-            if let Err(error) = imports::stop(link) {
+            if let Err(error) = links::stop(link) {
                 eprintln!("{link}: {error}");
             }
         }
@@ -831,7 +886,10 @@ impl Service {
     fn remove_link(
         &self,
         State {
-            store, openings, ..
+            store,
+            openings,
+            tunnel,
+            ..
         }: &mut State,
         link: &str,
     ) -> Result<Vec<RemovedMember>, Refusal> {
@@ -839,6 +897,10 @@ impl Service {
             return Err(Refusal::PermanentLink(link.to_owned()));
         }
         self.check_link(store, link)?;
+        // Internet resterait bloqué, sans lien pour le rendre.
+        if tunnel.as_ref().is_some_and(|tunnel| tunnel.link == link) {
+            return Err(Refusal::LinkIsTunnel(link.to_owned()));
+        }
         // Sinon, le prochain lien les reprendrait ouverts.
         let catalog = store.catalog(&self.config.services);
         for group in self.groups(store) {
@@ -937,8 +999,18 @@ impl Service {
         }
     }
 
-    /// Fait suivre le pare-feu et les liens.
+    /// Fait suivre le pare-feu, les liens et le tunnel complet.
     fn enforce(&self, state: &State) -> io::Result<()> {
+        // Un tunnel en panne ne doit pas empêcher de fermer.
+        if let Err(error) = self.enforce_all(state, false)? {
+            eprintln!("full tunnel: {error}");
+        }
+        Ok(())
+    }
+
+    /// Le second résultat est celui du tunnel complet. `is_new_tunnel` : on vient de le
+    /// demander.
+    fn enforce_all(&self, state: &State, is_new_tunnel: bool) -> io::Result<io::Result<()>> {
         let (store, openings) = (&state.store, &state.openings);
         filter::replace_file(&self.openings_file, &serde_json::to_vec(openings)?)?;
         let mut config = self.config(store);
@@ -953,14 +1025,15 @@ impl Service {
         }
         filter::enforce(&config, &groups, openings, state.locked)?;
         // Le filtrage est en place : un lien en panne ne doit pas empêcher de fermer.
-        let updated = links::update(&config, &groups, openings);
+        let tunnel = state.tunnel.as_ref();
+        let updated = links::update(&config, &groups, openings, tunnel);
         if let Err(error) = updated.and_then(|()| network.remember()) {
             eprintln!("links: {error}");
         }
-        if let Err(error) = names::write(&self.config, store, &network) {
+        if let Err(error) = names::write(&self.config, store, &network, tunnel) {
             eprintln!("names: {error}");
         }
-        Ok(())
+        Ok(tunnel::apply(&config, &network, tunnel, is_new_tunnel))
     }
 }
 

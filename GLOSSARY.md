@@ -44,6 +44,18 @@ _À éviter_ : alias, nom de domaine
 Le réseau privé par lequel on joint un **Appareil** : WireGuard ou Tailscale. Un **Lien** WireGuard mène à un serveur, ou directement à une autre machine, et peut passer dans un autre.
 _À éviter_ : connexion, tunnel, invitation
 
+**Tunnel complet** (`Full tunnel`):
+L'usage d'un **Lien** par lequel passe tout Internet, en plus de ses **Membres**. Un seul à la fois, à la demande, jusqu'à ce qu'on l'arrête ou au redémarrage. C'est une sortie : il ne donne aucun accès à ce PC.
+_À éviter_ : VPN (sauf dans la commande `loquet vpn`), nœud de sortie
+
+**Blocage** (`Barrier`):
+Ce qui empêche Internet de passer à côté du **Tunnel complet**, même quand il tombe. À ne pas confondre avec la **Coupure d'urgence**, qui coupe les accès.
+_À éviter_ : kill switch
+
+**Réseau connu** (`Home`):
+Le réseau loin duquel un **Lien** démarre seul. Il est reconnu à l'adresse IP et à l'adresse MAC de sa passerelle.
+_À éviter_ : domicile, maison
+
 **Lien préféré** (`Preferred link`):
 Le **Lien** auquel mène le nom d'un **Appareil** qui en a plusieurs. Il ne change pas ses **Autorisations**, et Loquet n'en change jamais seul.
 

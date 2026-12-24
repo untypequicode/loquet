@@ -1,5 +1,5 @@
 //! Les liens importés : leur clé, que systemd déchiffre pour le seul tunnel, et ce
-//! tunnel, qui ne tourne que si un groupe ouvert l'utilise.
+//! tunnel, qui ne tourne que si un groupe ouvert l'utilise, ou s'il porte tout Internet.
 
 use std::{
     collections::BTreeMap,
@@ -15,7 +15,7 @@ use std::{
 
 use loquet::{
     protocol::ImportedLink,
-    wireguard::{Endpoint, Key, LINK_PREFIX, Mtu, WireguardConfig},
+    wireguard::{Carries, Endpoint, Key, LINK_PREFIX, Mtu, WireguardConfig},
 };
 use serde::{Deserialize, Serialize};
 
@@ -24,6 +24,7 @@ use crate::{
     links::{self, run},
     openings::now,
     store::{Store, replace_durably},
+    tunnel::Options,
 };
 
 /// Le même nom que dans `nix/imports.nix`.
@@ -39,6 +40,11 @@ pub struct Imported {
     mtu: Option<Mtu>,
     #[serde(default)]
     has_preshared_key: bool,
+    #[serde(default)]
+    dns: Vec<IpAddr>,
+    /// Absent pour un lien importé avant que Loquet ne le retienne.
+    #[serde(default)]
+    carries: Carries,
 }
 
 impl Imported {
@@ -50,6 +56,8 @@ impl Imported {
             endpoint: self.endpoint.clone(),
             mtu: self.mtu,
             has_preshared_key: self.has_preshared_key,
+            full_tunnel: self.carries.ipv4,
+            dns: self.dns.clone(),
         }
     }
 }
@@ -64,6 +72,8 @@ impl From<&WireguardConfig> for Imported {
             endpoint: config.endpoint.clone(),
             mtu: config.mtu,
             has_preshared_key: config.preshared_key.is_some(),
+            dns: config.dns.clone(),
+            carries: config.carries,
         }
     }
 }
@@ -76,6 +86,13 @@ impl From<&Imported> for Link {
             endpoint: Some(link.endpoint.to_string()),
             listen_port: None,
             auto_start: true,
+            full_tunnel: Options {
+                allow: link.carries.ipv4,
+                dns: link.dns.clone(),
+                without_ipv6: !link.carries.ipv6,
+                ..Options::default()
+            },
+            start_away_from: None,
         }
     }
 }
@@ -182,7 +199,7 @@ pub fn follow(used: &[&str], unused: &[&str], until: Option<Duration>) -> io::Re
         systemctl("stop", unused)?;
     }
     // Démarrer un tunnel déjà là ne fait rien, mais annule un arrêt en cours.
-    if !used.is_empty() {
+    if !used.is_empty() && !links::is_firewall_stopping()? {
         systemctl("start", used)?;
     }
 
@@ -210,15 +227,9 @@ pub fn follow(used: &[&str], unused: &[&str], until: Option<Duration>) -> io::Re
     Ok(())
 }
 
-pub fn stop(link: &str) -> io::Result<()> {
-    systemctl("stop", &[link])
-}
-
 /// Sans attendre : le serveur d'un lien peut être injoignable.
 fn systemctl(verb: &str, links: &[&str]) -> io::Result<()> {
-    let units = links
-        .iter()
-        .map(|link| format!("loquet-imported-link@{link}.service"));
+    let units = links.iter().map(|link| links::unit(link));
     let arguments: Vec<String> = [verb.to_owned(), "--no-block".to_owned()]
         .into_iter()
         .chain(units)

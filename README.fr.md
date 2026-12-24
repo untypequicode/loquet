@@ -16,6 +16,7 @@ Tu veux montrer à un ami le site que tu développes, héberger une partie pour 
 - **Les accès sensibles sont signalés.** SSH, bases de données, bureau à distance et autres demandent ton mot de passe à chaque fois, pour 8 heures au maximum, quels que soient le nom ou la plage de ports.
 - **Une réponse quand ça ne marche pas.** `loquet check bob 3000` dit si Bob peut joindre ce port et, sinon, pourquoi.
 - **Des noms plutôt que des adresses.** `http://bob-desktop:3000` fonctionne, sur ce PC seulement.
+- **Tout ton trafic par un serveur, quand tu veux.** `loquet vpn on` fait passer tout Internet par un lien WireGuard, DNS compris. Si le tunnel tombe, rien ne passe à côté.
 - **Tes propres machines restent reliées.** Les appareils de ton compte Tailscale se joignent librement, même pendant une coupure d'urgence.
 
 Il filtre aussi les ports publiés par Docker, te prévient par une notification 5 minutes avant la fin d'une ouverture, importe une config WireGuard existante et exporte un groupe en code Nix.
@@ -59,7 +60,7 @@ Lance `loquet` pour ouvrir l'interface. Tout se fait aussi en ligne de commande 
 
 ```sh
 # Un lien : importe la config WireGuard qu'on t'a donnée. Sa clé est chiffrée pour
-# cette machine, son DNS et ses commandes sont ignorés.
+# cette machine, ses commandes sont ignorées, et son DNS ne sert qu'au tunnel complet.
 loquet import ~/amis.conf
 
 # Un groupe, ses membres et ce qu'ils peuvent joindre ici
@@ -74,7 +75,7 @@ loquet extend jeux --for 1h
 loquet close jeux
 ```
 
-`loquet status` montre tout et `loquet --help` liste les commandes. Pour les scripts, `status` et `check` acceptent `--json`.
+`loquet status` montre tout et `loquet --help` liste les commandes. Pour les scripts, `status`, `check` et `vpn` acceptent `--json`.
 
 ### Des groupes déclarés dans NixOS
 
@@ -122,11 +123,48 @@ services.loquet = {
 };
 ```
 
-L'autre bout peut attendre celui-ci : donne à son lien un `listenPort` et pas d'`endpoint`, et ouvre ce port UDP dans son pare-feu. Avec `autoStart = false`, Loquet ne démarre et n'arrête jamais un lien : utilise `loquet-link-<nom>.service`.
+L'autre bout peut attendre celui-ci : donne à son lien un `listenPort` et pas d'`endpoint`, et ouvre ce port UDP dans son pare-feu. Avec `autoStart = false`, Loquet ne démarre et n'arrête jamais un lien, sauf pour un tunnel complet : utilise `loquet-link-<nom>.service`.
+
+### Tout Internet par un lien
+
+Une config WireGuard importée suffit, sans aucun groupe :
+
+```sh
+loquet import ~/maison.conf
+loquet vpn on maison
+loquet vpn off
+loquet vpn                                     # les liens qui peuvent le faire, et leur état
+```
+
+Les membres et tes propres machines gardent leurs connexions. Le tunnel ne laisse entrer personne, dure jusqu'à `vpn off` ou au redémarrage, et bloque Internet s'il tombe. L'IPv6 est bloquée aussi si le lien n'en a pas. La coupure d'urgence n'y touche pas.
+
+Dans NixOS, un lien peut aussi démarrer seul loin d'un réseau connu, reconnu à l'adresse IP et à l'adresse MAC de sa box :
+
+```nix
+services.loquet.links.wg-home = {
+  addresses = [ "10.90.0.2" ];
+  privateKeyFile = config.age.secrets.wg-home.path;
+  server = {
+    publicKey = "…";
+    endpoint = "vpn.example.org:51820";
+  };
+  fullTunnel = {
+    allow = true;
+    dns = [ "10.90.0.1" ];
+    # allowLan = false;       coupe aussi le réseau local
+    # onFailure = "direct";   passe en direct si le tunnel tombe
+  };
+  # Démarre ce lien partout, sauf sur ce réseau.
+  startAwayFrom = {
+    gateway = "192.168.1.254";
+    mac = "00:00:5e:00:53:01";
+  };
+};
+```
 
 ### Une icône dans la barre du bureau
 
-`services.loquet.tray.enable = true;` ajoute une icône StatusNotifierItem qui montre si quelque chose est ouvert. Son menu ouvre un groupe pour 2 h, ferme, coupe tout et lance l'interface.
+`services.loquet.tray.enable = true;` ajoute une icône StatusNotifierItem qui montre si quelque chose est ouvert. Son menu ouvre un groupe pour 2 h, ferme, coupe tout, choisit le tunnel complet et lance l'interface. Le cadenas ne parle que des accès : le tunnel est dans le menu et l'infobulle, et en petit signe dans les barres qui savent le montrer.
 
 | <img src="icons/loquet-closed.svg" width="32" alt="Cadenas fermé"> | <img src="icons/loquet-open.svg" width="32" alt="Cadenas jaune ouvert"> | <img src="icons/loquet-lockdown.svg" width="32" alt="Sens interdit rouge"> | <img src="icons/loquet-unreachable.svg" width="32" alt="Triangle d'avertissement"> |
 |:---:|:---:|:---:|:---:|
