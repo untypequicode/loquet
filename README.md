@@ -124,6 +124,43 @@ services.loquet = {
 
 The other end can wait for this one: give its link a `listenPort` and no `endpoint`, and open that UDP port in its firewall. With `autoStart = false`, Loquet never starts or stops a link: use `loquet-link-<name>.service`.
 
+### Without any reachable machine: the relay
+
+If nobody can be reached from the Internet, a small relay on any server with a public address passes the packets from one PC to the other. WireGuard still encrypts from PC to PC: the relay cannot read anything, and each PC alone decides what it opens. It needs Docker, one UDP port and about 1 MB of memory:
+
+```sh
+git clone https://github.com/untypequicode/loquet
+cd loquet/relay
+docker compose up -d                                    # UDP port 51877
+docker compose exec loquet-relay loquet-relay show      # its public key
+docker compose exec loquet-relay loquet-relay allow <key of one PC> <key of the other>
+```
+
+On each PC, the server of the link is a relay, and each device has its own public key:
+
+```nix
+services.loquet = {
+  links.wg-relay = {
+    addresses = [ "10.91.0.2" ];
+    privateKeyFile = config.age.secrets.wg-relay.path;
+    server = {
+      publicKey = "…"; # the relay's
+      endpoint = "relay.example.org:51877";
+      relay = true;
+    };
+  };
+  groups.web = {
+    link = "wg-relay";
+    members.bob.devices.bob-desktop = {
+      addresses = [ "10.91.0.3" ];
+      publicKey = "…"; # Bob's
+    };
+  };
+};
+```
+
+PCs only see each other in pairs, so one relay can serve several circles of friends. Back up its volume: with a new key, every link has to be made again.
+
 ### An icon in the desktop bar
 
 `services.loquet.tray.enable = true;` adds a StatusNotifierItem that shows whether something is open. Its menu opens a group for 2 h, closes, cuts everything and starts the interface.

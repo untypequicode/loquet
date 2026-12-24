@@ -179,7 +179,7 @@ fn describe_catalog(services: &[CatalogEntry], messages: &Messages) -> String {
     lines.join("\n")
 }
 
-/// `lq-freebox (10.90.0.2, box.example:51820)`
+/// `lq-freebox (10.90.0.2, box.example:51820)`, puis « relais » et « NixOS » s'il y a lieu.
 fn describe_links(links: &[LinkInfo], messages: &Messages) -> String {
     if links.is_empty() {
         return messages.no_links.to_owned();
@@ -188,6 +188,9 @@ fn describe_links(links: &[LinkInfo], messages: &Messages) -> String {
         .iter()
         .map(|link| {
             let mut line = format!("{} ({}, {})", link.name, join(&link.addresses), link.end());
+            if link.relay {
+                line += &format!(", {}", messages.relay);
+            }
             if link.in_nixos {
                 line += ", NixOS";
             }

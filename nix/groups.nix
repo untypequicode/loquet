@@ -5,6 +5,7 @@
 let
   cfg = config.services.loquet;
   address = import ./address.nix { inherit lib; };
+  relayKeys = import ./relay-keys.nix { inherit lib; };
 
   bounds = lib.genAttrs [ "from" "to" ] (
     _:
@@ -69,10 +70,12 @@ let
     };
   };
 
-  device.options.addresses = lib.mkOption {
-    type = lib.types.nonEmptyListOf address.type;
-    example = [ "10.90.0.3" ];
-    description = "Les adresses de l'appareil sur le lien du groupe.";
+  device.options = relayKeys // {
+    addresses = lib.mkOption {
+      type = lib.types.nonEmptyListOf address.type;
+      example = [ "10.90.0.3" ];
+      description = "Les adresses de l'appareil sur le lien du groupe.";
+    };
   };
 
   member.options = {
