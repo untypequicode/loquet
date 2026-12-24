@@ -568,6 +568,7 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
             path,
             is_folder,
             port,
+            addresses,
             seconds,
         }) => service.share(
             &client,
@@ -576,9 +577,13 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
                 path,
                 is_folder,
                 port,
+                addresses,
                 seconds,
             },
         ),
+        Ok(Request::ShareServe { number, addresses }) => {
+            service.share_serve(&client, number, &addresses)
+        }
         Ok(Request::ShareExtend {
             number,
             seconds,

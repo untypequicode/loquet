@@ -398,7 +398,13 @@ in
         run(f'group remove "{name}"')
 
     with subtest("la fin d'un partage s'annonce et se prolonge de même"):
-        pc.succeed("echo x > /home/owner/a.txt")
+        # Un nom qui commence par un tiret n'est pas une option.
+        pc.succeed("echo x > /home/owner/a.txt; echo x > /home/owner/--help")
+        run("share /home/owner/--help --with bob --for 303s")
+        id, popup = wait_for_popup(20)
+        t.assertEqual(popup["body"], "--help: bob, encore 5 min")
+        run("share stop")
+        wait_for_no_popup()
         run("share /home/owner/a.txt --with bob --for 304s")
         id, popup = wait_for_popup(20)
         t.assertEqual(popup["body"], "a.txt: bob, encore 5 min")

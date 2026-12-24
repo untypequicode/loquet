@@ -5,7 +5,7 @@
 
 let
   network = import ./network.nix { inherit lib loquetModule; };
-  inherit (network) serverAddress;
+  inherit (network) serverAddress wireguard;
 
   tailscale = import ./headscale.nix { inherit serverAddress; };
   inherit (tailscale) open;
@@ -22,11 +22,25 @@ in
     laptop = open network.nodes.alice;
     friend = open network.nodes.bob;
 
-    pc = {
+    pc = { pkgs, ... }: {
       imports = [
         network.nodes.pc
         tailscale.onTailscale
       ];
+      environment.systemPackages = [ pkgs.python3 ];
+      services.loquet.links.wg-friends = {
+        addresses = [ wireguard.addresses.pc ];
+        # Une clé de test : un vrai secret n'irait pas dans le Nix store.
+        privateKeyFile = "/etc/wg-friends.key";
+        server = {
+          publicKey = wireguard.keys.server.public;
+          inherit (wireguard) endpoint;
+        };
+      };
+      environment.etc."wg-friends.key" = {
+        text = wireguard.keys.pc.private;
+        mode = "0400";
+      };
       users.users.owner.linger = true;
     };
   };
@@ -87,8 +101,45 @@ in
         run("share stop")
         is_closed(share["urls"][0])
 
+    with subtest("une adresse arrivée pendant le partage n'est ouverte qu'une fois servie"):
+        run("group add amis", "member add amis bob", "device add bob portable ${wireguard.addresses.bob}", user="root")
+        run("share page.html --with bob")
+        BY_WIREGUARD = "${wireguard.addresses.pc}"
+        t.assertEqual(shares()[0]["addresses"], [BY_WIREGUARD])
+        friend.wait_until_succeeds(get(shares()[0]["urls"][0]), timeout=60)
+        # Le programme d'un autre compte y est déjà.
+        pc.succeed(
+            f"su stranger -c 'cd /srv; python3 -m http.server 8000 --bind {PC[0]} >/dev/null 2>&1 & disown'"
+        )
+        pc.wait_until_succeeds("test $(ss -Hlnt sport = :8000 | wc -l) = 2", timeout=20)
+        run("device attach bob portable friend", user="root")
+        friend.wait_until_succeeds(get(f"http://{PC[1]}:8000/page.html"), timeout=30)
+        [share] = shares()
+        t.assertEqual(share["addresses"], [BY_WIREGUARD, bare(PC[1])])
+        t.assertEqual(share["to_serve"], [PC[0]])
+        t.assertNotIn(PC[0], run("share list"))
+        friend.fail(get(f"http://{PC[0]}:8000/"))
+        pc.succeed(f"journalctl --no-pager | grep 'loquet.*{PC[0]}: Address already in use'")
+        # Il part : le serveur prend la place au prochain changement.
+        pc.succeed("pkill -u stranger python3", "systemctl start loquet-refresh.service")
+        friend.wait_until_succeeds(get(f"http://{PC[0]}:8000/page.html"), timeout=30)
+        t.assertNotIn("to_serve", shares()[0])
+        # systemd garde aussi les ports pris en route.
+        unit = pc.succeed(
+            "systemctl --user --machine=owner@ list-units --plain --no-legend 'loquet-share-*'"
+        ).split()[0]
+        kept = pc.succeed(f"systemctl --user --machine=owner@ show -P NFileDescriptorStore {unit}")
+        t.assertEqual(kept.strip(), "3")
+        # Personne d'autre ne peut se faire passer pour ce serveur.
+        ask = json.dumps({"share_serve": {"number": share["number"], "addresses": [PC[0]]}})
+        pc.succeed(f"cat > /tmp/ask << 'FIN'\n{ask}\nFIN")
+        answer = pc.succeed("su owner -c 'socat -t5 - UNIX:/run/loquet/loquetd.sock < /tmp/ask'")
+        t.assertIn("unknown_share", answer)
+        run("share stop")
+        is_closed(share["urls"][0])
+        run("device remove bob portable ${wireguard.addresses.bob}", user="root")
+
     with subtest("avec un membre joint par Tailscale, et avec lui seul"):
-        run("group add amis", "member add amis bob", "device attach bob portable friend", user="root")
         run("share page.html --with bob")
         [share] = shares()
         for url in share["urls"]:
@@ -97,10 +148,17 @@ in
             laptop.fail(get(url))
             laptop.succeed(f"nc -z -w 3 {bare(PC[0])} 8000")
 
+    with subtest("parmi les noms de Tailscale, seul celui de ce PC est accepté"):
+        name = json.loads(pc.succeed("tailscale status --json"))["Self"]["DNSName"].rstrip(".")
+        url = share["urls"][0]
+        friend.succeed(get(url) + f" -H 'Host: {name}:8000'")
+        for other in ["piege." + name.split(".", 1)[1], "piege.tail1.ts.net"]:
+            friend.fail(get(url) + f" -H 'Host: {other}:8000'")
+
     with subtest("sans nouvelles de Tailscale, le partage est bloqué, puis revient"):
         pc.succeed("systemctl stop loquet-own-devices.service")
         friend.fail(get(share["urls"][0]))
-        t.assertEqual(shares()[0]["recipients"], [])
+        t.assertEqual(shares()[0]["readers"], [])
         pc.succeed("systemctl start loquet-own-devices.service")
         friend.wait_until_succeeds(get(share["urls"][0]), timeout=30)
         run("share stop")

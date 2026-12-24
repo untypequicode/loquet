@@ -4,7 +4,7 @@ pub struct Texts {
     pub language: &'static str,
     pub parent: &'static str,
     pub empty: &'static str,
-    /// `{}` : le nombre de lignes montrées.
+    /// `{}` : le nombre de lignes montrées, puis en tout.
     pub more: &'static str,
     pub folder: &'static str,
     /// Des octets aux gigaoctets.
@@ -26,7 +26,8 @@ pub const FRENCH: Texts = Texts {
     language: "fr",
     parent: "Dossier parent",
     empty: "Ce dossier est vide.",
-    more: "Seuls les {} premiers sont affichés.",
+    more: "Ce dossier est trop grand pour être montré en entier : voici les {} premiers éléments sur {}. \
+Les autres s'ouvrent par leur adresse exacte.",
     folder: "dossier",
     units: ["o", "ko", "Mo", "Go", "To"],
     decimal: ",",
@@ -57,7 +58,8 @@ pub const ENGLISH: Texts = Texts {
     language: "en",
     parent: "Parent folder",
     empty: "This folder is empty.",
-    more: "Only the first {} are shown.",
+    more: "This folder is too large to be shown whole: here are the first {} of its {} items. The others \
+open by their exact address.",
     folder: "folder",
     units: ["B", "kB", "MB", "GB", "TB"],
     decimal: ".",
