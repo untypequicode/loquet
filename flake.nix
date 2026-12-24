@@ -52,6 +52,11 @@
         in
         {
           docker = vmTest ./nix/tests/docker.nix;
+          full-tunnel = vmTest ./nix/tests/full-tunnel.nix;
+          full-tunnel-away = vmTest ./nix/tests/full-tunnel-away.nix;
+          full-tunnel-import = vmTest ./nix/tests/full-tunnel-import.nix;
+          full-tunnel-networkmanager = vmTest ./nix/tests/full-tunnel-networkmanager.nix;
+          full-tunnel-tailscale = vmTest ./nix/tests/full-tunnel-tailscale.nix;
           lockdown = vmTest ./nix/tests/lockdown.nix;
           module = import ./nix/tests/module.nix {
             inherit lib pkgs;
@@ -69,6 +74,7 @@
           import = vmTest ./nix/tests/import.nix;
           openings = vmTest ./nix/tests/openings.nix;
           permanent-group = vmTest ./nix/tests/permanent-group.nix;
+          full-tunnel-relay = relayTest ./nix/tests/full-tunnel-relay.nix;
           relay = relayTest ./nix/tests/relay.nix;
           relay-hostile = relayTest ./nix/tests/relay-hostile.nix;
           relay-invitations = relayTest ./nix/tests/relay-invitations.nix;

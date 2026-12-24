@@ -418,6 +418,8 @@ impl Service {
             preshared_key: None,
             endpoint: Endpoint::try_from(invitation.endpoint.clone())
                 .map_err(|_| Refusal::UnreadableInvitation)?,
+            dns: Vec::new(),
+            carries: Default::default(),
         };
         imports::save_secrets(&self.store_file, &link, &config).map_err(failed)?;
         let relay = Relay {
@@ -1268,6 +1270,8 @@ mod tests {
             server_key: wireguard::Key::try_from(key(8).to_string()).unwrap(),
             preshared_key: None,
             endpoint: Endpoint::try_from("192.0.2.1:51877".to_owned()).unwrap(),
+            dns: Vec::new(),
+            carries: Default::default(),
         };
         let mut store = Store::default();
         let link = Imported::from(&config).with_relay(relay);

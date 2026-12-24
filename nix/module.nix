@@ -17,6 +17,12 @@ let
         inherit (link.server) endpoint;
         listen_port = link.listenPort;
         auto_start = link.autoStart;
+        full_tunnel = {
+          inherit (link.fullTunnel) allow dns;
+          allow_lan = link.fullTunnel.allowLan;
+          on_failure = link.fullTunnel.onFailure;
+        };
+        start_away_from = link.startAwayFrom;
         # Absent si tout ce qui passe par le lien a la clé du serveur.
         peers =
           if link.server.relay then
@@ -51,12 +57,14 @@ let
       hosts = pkgs.concatText "hosts" config.networking.hostFiles;
       primaries = cfg.primaryDevices;
       inherit (cfg) services;
+      dns_manager = cfg.dnsManager;
     }
   );
 in
 {
   imports = [
     ./filter.nix
+    ./full-tunnel.nix
     ./groups.nix
     ./imports.nix
     ./links.nix

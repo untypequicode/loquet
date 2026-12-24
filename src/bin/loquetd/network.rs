@@ -5,7 +5,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs, io,
+    fmt, fs, io,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     os::fd::AsFd,
     path::Path,
@@ -26,6 +26,7 @@ use crate::{
     links::{is_running, run},
     own_devices::DeclaredDevice,
     store::Store,
+    tunnel::{TABLE, Tunnel},
 };
 
 /// Le réseau pour lequel les liens sont réglés.
@@ -69,6 +70,11 @@ pub struct Network {
     links: BTreeSet<String>,
     /// Les plages joignables sans passerelle, avec leur interface.
     local: BTreeSet<(Prefix, String)>,
+    /// Les réseaux des adresses de ce PC, avec leur interface. Une route qu'annonce la box
+    /// n'y est pas.
+    connected: BTreeSet<(Prefix, String)>,
+    /// Les interfaces qui mènent à une passerelle.
+    uplinks: BTreeSet<String>,
     /// Sans état du réseau, toutes les adresses sont désactivées.
     unreadable: bool,
 }
@@ -91,6 +97,20 @@ struct Route {
     hop: Hop,
     #[serde(default)]
     nexthops: Vec<Hop>,
+}
+
+/// Une interface, telle que l'affiche `ip -json address`.
+#[derive(Deserialize)]
+struct Interface {
+    ifname: Option<String>,
+    #[serde(default)]
+    addr_info: Vec<OwnAddress>,
+}
+
+#[derive(Deserialize)]
+struct OwnAddress {
+    local: Option<IpAddr>,
+    prefixlen: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -155,6 +175,19 @@ impl Network {
             network.add(route, links);
         }
 
+        let shown = run("ip", &["-json", "address", "show"])?;
+        for interface in serde_json::from_slice::<Vec<Interface>>(&shown.stdout)? {
+            let Some(name) = interface.ifname.filter(|name| !links.contains_key(name)) else {
+                continue;
+            };
+            for own in interface.addr_info {
+                if let (Some(address), Some(length)) = (own.local, own.prefixlen) {
+                    let range = Prefix { address, length }.network();
+                    network.connected.insert((range, name.clone()));
+                }
+            }
+        }
+
         let endpoints = run("wg", &["show", "all", "endpoints"])?;
         let endpoints = String::from_utf8_lossy(&endpoints.stdout);
         network.servers.extend(endpoints.lines().filter_map(|line| {
@@ -171,11 +204,17 @@ impl Network {
                 Err(error) => return Err(error),
             }
         }
+        // Celui du tunnel complet passe par lui, même s'il a une adresse du réseau local.
+        if let Some(link) = Tunnel::load()?.and_then(|tunnel| links.get(&tunnel.link)) {
+            network
+                .dns
+                .retain(|dns| !link.full_tunnel.dns.contains(dns));
+        }
         Ok(network)
     }
 
     fn add(&mut self, route: Route, links: &BTreeMap<String, Link>) {
-        if route.table.as_deref() == Some(TAILSCALE_TABLE) {
+        if matches!(route.table.as_deref(), Some(TAILSCALE_TABLE | TABLE)) {
             return;
         }
         let mut has_gateway = false;
@@ -183,6 +222,9 @@ impl Network {
             let gateway = hop.gateway.or(hop.via.map(|via| via.host));
             has_gateway |= gateway.is_some();
             self.gateways.extend(gateway);
+        }
+        if has_gateway && let Some(interface) = &route.dev {
+            self.uplinks.insert(interface.clone());
         }
         // Les adresses de lien local changent avec chaque conteneur, et sont toutes
         // refusées par `conflict`.
@@ -259,14 +301,21 @@ impl Network {
     /// Vrai si le lien a besoin de ce serveur : c'est le sien, ou celui d'un lien dans lequel
     /// il passe. Dans une boucle, chaque lien a besoin de tous les serveurs.
     fn is_server_for(&self, link: &str, address: &IpAddr) -> bool {
+        let needed = self.needed_by(link);
+        let mut servers = self.servers.iter();
+        // D'un tunnel que Loquet ne gère pas, on ne sait pas où il passe.
+        servers.any(|(name, server)| {
+            server == address && (needed.contains(&name.as_str()) || !self.links.contains(name))
+        })
+    }
+
+    /// Ce lien, et ceux dans lesquels passe son trafic chiffré, directement ou non.
+    pub fn needed_by<'a>(&'a self, link: &'a str) -> Vec<&'a str> {
         let mut needed = vec![link];
         let mut index = 0;
         while let Some(link) = needed.get(index).copied() {
             index += 1;
             for (_, server) in self.servers.iter().filter(|(name, _)| name == link) {
-                if server == address {
-                    return true;
-                }
                 for (carrier, behind) in &self.behind {
                     if behind.contains(server) && !needed.contains(&carrier.as_str()) {
                         needed.push(carrier);
@@ -274,9 +323,35 @@ impl Network {
                 }
             }
         }
-        // D'un tunnel que Loquet ne gère pas, on ne sait pas où il passe.
-        let mut servers = self.servers.iter();
-        servers.any(|(name, server)| server == address && !self.links.contains(name))
+        needed
+    }
+
+    /// Les adresses que seuls les groupes décident de laisser joindre, même quand tout
+    /// Internet passe par `link`. Un lien laissé arrêté laisse les siennes au réseau.
+    pub fn members_during(&self, link: &str) -> BTreeSet<IpAddr> {
+        let behind = self.behind.iter();
+        behind
+            .filter(|(name, _)| *name == link || !self.left_stopped.contains(*name))
+            .flat_map(|(_, addresses)| addresses)
+            .copied()
+            .collect()
+    }
+
+    /// Les réseaux des adresses de ce PC, avec leur interface.
+    pub fn connected(&self) -> impl Iterator<Item = (&Prefix, &str)> {
+        let connected = self.connected.iter();
+        connected.map(|(range, name)| (range, name.as_str()))
+    }
+
+    pub fn is_uplink(&self, interface: &str) -> bool {
+        self.uplinks.contains(interface)
+    }
+
+    /// Les plages joignables sans passerelle, avec leur interface.
+    pub fn local(&self) -> impl Iterator<Item = (&Prefix, &str)> {
+        self.local
+            .iter()
+            .map(|(range, name)| (range, name.as_str()))
     }
 
     /// Pourquoi un lien ne doit pas prendre l'adresse d'un membre. Rien s'il le peut.
@@ -398,7 +473,41 @@ pub fn wait_until_quiet(messages: impl AsFd) -> io::Result<()> {
     Ok(())
 }
 
+impl fmt::Display for Prefix {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        write!(formatter, "{}/{}", self.address, self.length)
+    }
+}
+
 impl Prefix {
+    /// La plage entière à laquelle appartient cette adresse.
+    fn network(self) -> Self {
+        let address = match self.address {
+            IpAddr::V4(address) => {
+                let rest = u32::MAX.checked_shr(self.length.into()).unwrap_or(0);
+                IpAddr::V4((address.to_bits() & !rest).into())
+            }
+            IpAddr::V6(address) => {
+                let rest = u128::MAX.checked_shr(self.length.into()).unwrap_or(0);
+                IpAddr::V6((address.to_bits() & !rest).into())
+            }
+        };
+        Self { address, ..self }
+    }
+
+    pub fn length(&self) -> u8 {
+        self.length
+    }
+
+    pub fn is_ipv6(&self) -> bool {
+        self.address.is_ipv6()
+    }
+
+    /// Vrai si toute la plage est dans l'autre.
+    pub fn is_in(&self, other: &Self) -> bool {
+        other.length <= self.length && other.contains(&self.address)
+    }
+
     fn host(address: &IpAddr) -> Self {
         Self {
             address: *address,
@@ -471,6 +580,20 @@ fn name_servers(file: &[u8]) -> Vec<IpAddr> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn networks() {
+        for (own, network) in [
+            ("192.168.1.20/24", "192.168.1.0/24"),
+            ("10.233.1.1", "10.233.1.1/32"),
+            ("10.1.2.3/0", "0.0.0.0/0"),
+            ("fd91::20/64", "fd91::/64"),
+            ("fd90::2", "fd90::2/128"),
+        ] {
+            let own = Prefix::parse(own).unwrap();
+            assert_eq!(own.network().to_string(), network);
+        }
+    }
 
     fn address(text: &str) -> IpAddr {
         text.parse().unwrap()

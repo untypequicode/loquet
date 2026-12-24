@@ -37,6 +37,11 @@ let
     endpoint = "192.0.2.1:51820";
   };
 
+  startAwayFrom = {
+    gateway = "192.168.1.254";
+    mac = "00:00:5e:00:53:01";
+  };
+
   # Un lien direct entre deux PC du même propriétaire.
   pairWith = link: {
     links.wg-pair = lib.recursiveUpdate {
@@ -224,6 +229,40 @@ let
         "wg-pair"
       ];
 
+    "un lien qui démarre loin d'un réseau connu ne démarre pas avec le système" =
+      let
+        module.services.loquet.links.wg-friends = { inherit startAwayFrom; };
+        inherit ((evaluate module).services.loquet.links) wg-friends;
+      in
+      failures module == [ ] && acceptsValues module && !wg-friends.autoStart;
+
+    "un réseau connu et autoStart ensemble sont refusés" =
+      mentions [ "wg-friends" "startAwayFrom" "autoStart" ]
+        (failures {
+          services.loquet.links.wg-friends = {
+            inherit startAwayFrom;
+            autoStart = true;
+          };
+        });
+
+    "un réseau connu sans adresse MAC valable est refusé" =
+      !acceptsValues {
+        services.loquet.links.wg-friends.startAwayFrom = startAwayFrom // {
+          mac = "192.168.1.254";
+        };
+      };
+
+    "un tunnel complet est accepté, et n'est permis que si on le demande" =
+      let
+        tunnel = module: (evaluate module).services.loquet.links.wg-friends.fullTunnel;
+        module.services.loquet.links.wg-friends.fullTunnel = {
+          allow = true;
+          dns = [ "192.0.2.53" ];
+          onFailure = "direct";
+        };
+      in
+      acceptsValues module && (tunnel module).allow && (tunnel module).allowLan && !(tunnel { }).allow;
+
     "un lien par un relais est accepté, avec les clés de ses appareils" =
       let
         module.imports = [
@@ -327,6 +366,18 @@ let
         };
       })
     );
+
+    "un relais comme tunnel complet est refusé" =
+      mentions [ "wg-friends" "relais" "fullTunnel" ]
+        (failures {
+          imports = [
+            (throughRelay {
+              server = { };
+              device.publicKey = aliceKey;
+            })
+          ];
+          services.loquet.links.wg-friends.fullTunnel.allow = true;
+        });
 
     "un groupe dont le lien n'existe pas est refusé" = mentions [ "friends" "wg-typo" ] (failures {
       services.loquet.groups.friends.link = lib.mkForce "wg-typo";

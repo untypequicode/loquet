@@ -2,6 +2,7 @@
 
 mod access;
 mod approval;
+mod away;
 mod check;
 mod declared;
 mod devices;
@@ -24,6 +25,9 @@ mod services;
 mod shared;
 mod store;
 mod tailscale;
+mod tunnel;
+mod vpn;
+mod watch;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -40,7 +44,8 @@ use std::{
     process,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        mpsc,
     },
     thread,
     time::Duration,
@@ -51,7 +56,7 @@ use loquet::{
     protocol::{
         Change, ConflictKind, Connection, Direction, Group, Lasting, LinkInfo,
         OPENINGS_CHANGED_PATH, Progress, Refusal, RemovedMember, Request, Response, SOCKET_PATH,
-        Scope, SensitivePermission, Status,
+        Scope, SensitivePermission, Status, TunnelState,
     },
     wireguard::{WireguardConfig, link_name},
 };
@@ -68,12 +73,14 @@ use declared::Declared;
 use network::Network;
 use openings::{Openings, find, is_declared_twice, now};
 use own_devices::DeclaredDevice;
-use polkit::Answer as PasswordAnswer;
+use polkit::{Action, Answer as PasswordAnswer};
 use relays::{Received, Wanted};
 use serde::Deserialize;
 use services::Catalog;
 use shared::Shared;
 use store::Store;
+use tunnel::Tunnel;
+use watch::DnsManager;
 
 /// Un client muet ou trop lent ne doit pas bloquer les suivants.
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -91,6 +98,12 @@ const REFRESH_TIMEOUT: Duration = Duration::from_secs(15);
 /// Chacune occupe un fil et un `pkcheck` tant que la personne n'a pas répondu.
 const MAX_PENDING_PASSWORDS: usize = 4;
 
+/// Au-delà, un client attend la fin d'un autre.
+const MAX_CLIENTS: usize = 64;
+
+/// Le temps qu'une coupure d'urgence oublie les ouvertures, avant de répondre sans l'attendre.
+const FORGETS_WITHIN: Duration = Duration::from_millis(1500);
+
 /// Le temps que le client prépare de quoi demander le mot de passe.
 const READY_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -103,6 +116,7 @@ struct ConfigFile {
     tailscale: Option<String>,
     hosts: PathBuf,
     primaries: BTreeMap<String, String>,
+    dns_manager: Option<DnsManager>,
     #[serde(flatten)]
     declared: Declared,
 }
@@ -125,6 +139,8 @@ struct Config {
     hosts: PathBuf,
     /// Les appareils principaux choisis dans NixOS, par membre.
     primaries: BTreeMap<String, String>,
+    /// Le programme qui tient le DNS de ce PC, s'il y en a un que Loquet connaît.
+    dns_manager: Option<DnsManager>,
     /// Les services de Loquet et de NixOS.
     services: Catalog,
 }
@@ -140,6 +156,9 @@ struct Link {
     listen_port: Option<u16>,
     /// Faux si c'est au propriétaire de le démarrer et de l'arrêter.
     auto_start: bool,
+    full_tunnel: tunnel::Options,
+    /// Le réseau loin duquel Loquet le démarre.
+    start_away_from: Option<away::Home>,
     /// L'adresse du relais dans la session, si ce PC l'a rejoint par une invitation.
     #[serde(default)]
     control: Option<IpAddr>,
@@ -229,6 +248,13 @@ struct Service {
     openings_file: PathBuf,
     lockdown_file: PathBuf,
     pending_passwords: AtomicUsize,
+    /// Les demandes en cours, chacune dans son fil.
+    clients: AtomicUsize,
+    /// Une coupure d'urgence demandée, que `state` ne dit peut-être pas encore. Gardé pendant
+    /// chaque changement du pare-feu : aucun ne peut rendre ce qui vient d'être coupé.
+    is_cut: Mutex<bool>,
+    /// Un seul changement du tunnel complet à la fois.
+    changes_tunnel: AtomicBool,
 }
 
 #[derive(Clone)]
@@ -237,6 +263,8 @@ struct State {
     openings: Openings,
     /// La coupure d'urgence est en cours : il n'y a alors aucune ouverture.
     locked: bool,
+    /// Le tunnel complet demandé. La coupure d'urgence n'y touche pas.
+    tunnel: Option<Tunnel>,
     /// Comment ont fini les dernières invitations.
     outcomes: Vec<(Ticket, Progress)>,
 }
@@ -284,13 +312,24 @@ fn main() -> Result<(), Box<dyn Error>> {
             let link = link.to_str().ok_or("unknown link")?;
             imports::up(&read_config(config_file.as_ref())?, store_file.as_ref(), link)
         }
+        [command, config_file, store_file] if command == "watch-tunnel" => {
+            watch::watch(config_file.as_ref(), store_file.as_ref())
+        }
+        [command, config_file] if command == "restore-dns" => {
+            watch::restore_dns(config_file.as_ref())
+        }
+        [command, config_file, store_file] if command == "forget-tunnel" => {
+            vpn::forget(config_file.as_ref(), store_file.as_ref())
+        }
         [config_file, store_file] => serve(config_file.as_ref(), store_file.as_ref()),
         _ => Err(
             "usage: loquetd <config> <restricted groups> | rules <config> | refresh | sync-relays \
                    | restore-own-devices | follow-own-devices | withdraw-shared-devices \
                    | usable <config> <restricted groups> <link> | network-changed <config> <restricted groups> \
                   | write-hosts <config> <restricted groups> \
-                  | up <config> <restricted groups> <link> | boot <lockdown>"
+                  | up <config> <restricted groups> <link> | boot <lockdown> \
+                  | watch-tunnel <config> <restricted groups> | restore-dns <config> \
+                  | forget-tunnel <config> <restricted groups>"
                 .into(),
         ),
     }
@@ -310,10 +349,17 @@ fn refresh() -> Result<(), Box<dyn Error>> {
 /// Règle les liens si le réseau a changé. Un échec fait réessayer systemd.
 fn network_changed(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
     network::wait_until_quiet(systemd_socket()?)?;
-    let network = Network::read(&read_config(config_file)?, &Store::load(store_file)?);
-    if !network.is_applied() {
+    let (config, store) = (read_config(config_file)?, Store::load(store_file)?);
+    let tunnel = Tunnel::load()?;
+    let moved = away::follow(&config, tunnel.as_ref());
+    let network = Network::read(&config, &store);
+    let is_applied = network.is_applied()
+        && tunnel::is_applied(&config.with_imported(&store), &network, tunnel.as_ref())?;
+    // Même si le lien n'a pas suivi : le reste ne doit pas attendre.
+    if !is_applied || !matches!(moved, Ok(false)) {
         refresh()?;
     }
+    moved?;
     if network.is_unreadable() {
         return Err("member addresses stay disabled until the network can be read".into());
     }
@@ -367,12 +413,16 @@ fn serve(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
             store,
             openings,
             locked,
+            tunnel: Tunnel::load()?,
             outcomes: Vec::new(),
         }),
         store_file: store_file.into(),
         openings_file,
         lockdown_file,
         pending_passwords: AtomicUsize::new(0),
+        clients: AtomicUsize::new(0),
+        is_cut: Mutex::new(false),
+        changes_tunnel: AtomicBool::new(false),
     });
     // Un arrêt brutal ou une nouvelle configuration ont pu laisser un écart.
     if let Response::Refused(refusal) = service.update(|_| Ok(Vec::new())) {
@@ -383,8 +433,20 @@ fn serve(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>> {
     loop {
         if has_client(&listener)? {
             let (stream, _) = listener.accept()?;
-            report(answer(&service, Connection::new(stream, CLIENT_TIMEOUT)));
-        } else if service.pending_passwords.load(Ordering::SeqCst) == 0 {
+            let service = Arc::clone(&service);
+            // Un client lent, ou une demande qui dure, ne doit pas retarder la coupure
+            // d'urgence.
+            let is_busy = service.clients.load(Ordering::SeqCst) >= MAX_CLIENTS;
+            let work = move || {
+                let _counted = Counted::new(&service.clients);
+                report(answer(&service, Connection::new(stream, CLIENT_TIMEOUT)));
+            };
+            if is_busy {
+                work();
+            } else {
+                thread::spawn(work);
+            }
+        } else if service.clients.load(Ordering::SeqCst) == 0 {
             return Ok(());
         }
     }
@@ -414,6 +476,7 @@ fn read_config(path: &Path) -> Result<Config, Box<dyn Error>> {
         tailscale_addresses: Vec::new(),
         hosts: config.hosts,
         primaries: config.primaries,
+        dns_manager: config.dns_manager,
         services,
     })
 }
@@ -459,13 +522,12 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
             service.name_opening(&mut request);
             name_shared_device(&mut request);
             match service.request(&request, &Approval::default()) {
-                Ok(response) => {
-                    // Chiffrer la clé d'un lien a pu prendre du temps.
-                    client.restart_timeout(CLIENT_TIMEOUT);
-                    response
-                }
-                Err(needed) => return ask_password(service, client, request, needed),
+                Ok(response) => response,
+                Err(needed) => return approve(service, &mut client, &request, &needed),
             }
+        }
+        Ok(request @ (Request::VpnOn { .. } | Request::VpnOff)) => {
+            return vpn::answer(service, &mut client, &request);
         }
         Ok(Request::RelayList) => Response::Relays(service.relay_list()),
         Ok(Request::RelayProgress(ticket)) => {
@@ -480,7 +542,7 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
         Ok(Request::RelayAnswer { link, ask, answer }) => service.take_answer(&link, &ask, &answer),
         Ok(Request::Check(question)) => service.check(&question),
         Ok(Request::Close { group, scope }) => service.close(&group, &scope),
-        Ok(Request::Lockdown) => service.lockdown(),
+        Ok(Request::Lockdown) => lock_down(service),
         Ok(Request::Export { group }) => service.export(&group),
         Ok(Request::Refresh) => {
             let response = service.update(|_| Ok(Vec::new()));
@@ -492,51 +554,93 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
         Err(error) if error.kind() == io::ErrorKind::InvalidData => Response::BadRequest,
         Err(error) => return Err(error),
     };
+    // Chiffrer la clé d'un lien, ou régler un tunnel complet, a pu prendre du temps.
+    client.restart_timeout(CLIENT_TIMEOUT);
     client.send(&response)
 }
 
-/// Demande le mot de passe, sans bloquer les autres clients pendant l'attente.
-fn ask_password(
-    service: &Arc<Service>,
-    mut client: Connection,
-    request: Request,
-    needed: Box<Approval>,
-) -> io::Result<()> {
-    if service.pending_passwords.load(Ordering::SeqCst) >= MAX_PENDING_PASSWORDS {
-        return client.send(&Response::Refused(Refusal::Busy));
-    }
-    let caller = polkit::caller(client.stream())?;
-
-    service.pending_passwords.fetch_add(1, Ordering::SeqCst);
+/// Coupe, puis laisse un court instant au reste : la réponse ne doit pas attendre une autre
+/// demande en cours.
+fn lock_down(service: &Arc<Service>) -> Response {
+    let response = service.cut();
+    let (done, is_done) = mpsc::channel();
     let service = Arc::clone(service);
+    // Déjà compté : loquetd ne s'arrête pas avant la fin.
+    service.clients.fetch_add(1, Ordering::SeqCst);
     thread::spawn(move || {
-        let mut approve = || {
-            client.send(&Response::PasswordNeeded {
-                sensitive: needed.sensitive.clone(),
-            })?;
-            client.restart_timeout(READY_TIMEOUT);
-            let response = match client.receive()? {
-                Request::ReadyForPassword => match caller.may(needed.action(), client.stream()) {
-                    Ok(PasswordAnswer::Approved) => service.request_approved(&request, &needed),
-                    Ok(PasswordAnswer::Refused) => Response::Refused(Refusal::NotAuthorized),
-                    Ok(PasswordAnswer::NoAgent) => Response::Refused(Refusal::NoAgent),
-                    Err(error) => {
-                        eprintln!("pkcheck: {error}");
-                        Response::Refused(Refusal::NotAuthorized)
-                    }
-                },
-                _ => Response::BadRequest,
-            };
-            client.restart_timeout(CLIENT_TIMEOUT);
-            client.send(&response)
-        };
-        report(approve());
-        service.pending_passwords.fetch_sub(1, Ordering::SeqCst);
+        service.forget_openings();
+        _ = done.send(());
+        service.clients.fetch_sub(1, Ordering::SeqCst);
     });
-    Ok(())
+    _ = is_done.recv_timeout(FORGETS_WITHIN);
+    response
+}
+
+/// Demande le mot de passe, puis fait ce qui a été demandé.
+fn approve(
+    service: &Service,
+    client: &mut Connection,
+    request: &Request,
+    needed: &Approval,
+) -> io::Result<()> {
+    let response = match service.ask_password(client, needed.action(), &needed.sensitive)? {
+        Ok(()) => service.request_approved(request, needed),
+        Err(refusal) => Response::Refused(refusal),
+    };
+    client.restart_timeout(CLIENT_TIMEOUT);
+    client.send(&response)
+}
+
+/// Compte une demande en cours, même si elle panique : loquetd s'arrête quand il n'y en a
+/// plus.
+struct Counted<'a>(&'a AtomicUsize);
+
+impl<'a> Counted<'a> {
+    fn new(count: &'a AtomicUsize) -> Self {
+        count.fetch_add(1, Ordering::SeqCst);
+        Self(count)
+    }
+}
+
+impl Drop for Counted<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
 }
 
 impl Service {
+    /// Demande le mot de passe au nom de ce client. `sensitive` : ce qu'il faut lui montrer.
+    fn ask_password(
+        &self,
+        client: &mut Connection,
+        action: Action,
+        sensitive: &[String],
+    ) -> io::Result<Result<(), Refusal>> {
+        let waiting = Counted::new(&self.pending_passwords);
+        if waiting.0.load(Ordering::SeqCst) > MAX_PENDING_PASSWORDS {
+            return Ok(Err(Refusal::Busy));
+        }
+        let caller = polkit::caller(client.stream())?;
+        client.send(&Response::PasswordNeeded {
+            sensitive: sensitive.to_vec(),
+        })?;
+        client.restart_timeout(READY_TIMEOUT);
+        let Request::ReadyForPassword = client.receive()? else {
+            return Err(io::ErrorKind::InvalidData.into());
+        };
+        let answer = caller.may(action, client.stream());
+        client.restart_timeout(CLIENT_TIMEOUT);
+        Ok(match answer {
+            Ok(PasswordAnswer::Approved) => Ok(()),
+            Ok(PasswordAnswer::Refused) => Err(Refusal::NotAuthorized),
+            Ok(PasswordAnswer::NoAgent) => Err(Refusal::NoAgent),
+            Err(error) => {
+                eprintln!("pkcheck: {error}");
+                Err(Refusal::NotAuthorized)
+            }
+        })
+    }
+
     fn state(&self) -> MutexGuard<'_, State> {
         // L'état n'est remplacé qu'entier : il reste juste après une panique.
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
@@ -551,8 +655,10 @@ impl Service {
     }
 
     fn status(&self) -> Response {
+        let full_tunnel = self.full_tunnel();
         let state = self.state();
-        let (store, openings, locked) = (&state.store, &state.openings, state.locked);
+        let locked = state.locked || *self.is_cut();
+        let (store, openings) = (&state.store, &state.openings);
         let mut groups = self.groups(store);
         let catalog = store.catalog(&self.config.services);
         let now = now();
@@ -571,7 +677,15 @@ impl Service {
             eprintln!("cannot list the names: {error}");
             Vec::new()
         });
+        let links = &self.config(store).links;
         Response::Status(Status {
+            full_tunnel,
+            full_tunnel_links: links
+                .iter()
+                .filter(|(_, link)| link.full_tunnel.allow)
+                .map(|(name, _)| name.clone())
+                .collect(),
+            away_links: away::status(&self.config),
             shared_devices: Shared::load().unattached(&mut groups),
             own_devices,
             lockdown: locked,
@@ -582,11 +696,17 @@ impl Service {
     }
 
     fn links(&self) -> Response {
+        let current = self.full_tunnel();
         let config = self.config(&self.state().store);
-        let links = config.links.into_iter();
+        let links = config.links.clone().into_iter();
         Response::Links(
             links
                 .map(|(name, link)| LinkInfo {
+                    full_tunnel: link.full_tunnel.allow.then(|| {
+                        let current = current.as_ref().filter(|current| current.link == name);
+                        let state = current.map_or(TunnelState::Off, |current| current.state);
+                        tunnel::describe(&config, &name, &link, state)
+                    }),
                     in_nixos: self.config.links.contains_key(&name),
                     addresses: link.addresses,
                     endpoint: link.endpoint,
@@ -643,6 +763,7 @@ impl Service {
                 return Err(Refusal::NotAuthorized);
             }
             if matches!(request, Request::LiftLockdown) {
+                *self.is_cut() = false;
                 // Avant de rendre les groupes : sinon la coupure reviendrait plus tard.
                 lockdown::forget(&self.lockdown_file).map_err(|error| {
                     Refusal::SaveFailed(format!("{}: {error}", self.lockdown_file.display()))
@@ -662,7 +783,7 @@ impl Service {
         }
         if let (Request::LinkRemove { link, .. }, Response::Changed { .. }) = (request, &response) {
             // Le filtrage ne connaît déjà plus ce lien : tout y est bloqué.
-            if let Err(error) = imports::stop(link) {
+            if let Err(error) = links::stop(link) {
                 eprintln!("{link}: {error}");
             }
         }
@@ -969,7 +1090,10 @@ impl Service {
     fn remove_link(
         &self,
         State {
-            store, openings, ..
+            store,
+            openings,
+            tunnel,
+            ..
         }: &mut State,
         link: &str,
         force: bool,
@@ -978,6 +1102,10 @@ impl Service {
             return Err(Refusal::PermanentLink(link.to_owned()));
         }
         self.check_link(store, link)?;
+        // Internet resterait bloqué, sans lien pour le rendre.
+        if tunnel.as_ref().is_some_and(|tunnel| tunnel.link == link) {
+            return Err(Refusal::LinkIsTunnel(link.to_owned()));
+        }
         let members = store.members_on_relay(link);
         if !members.is_empty() {
             return Err(Refusal::RelayInUse(members));
@@ -1006,18 +1134,19 @@ impl Service {
         }
     }
 
-    /// Chaque étape est tentée même si une autre échoue, et rien n'est annulé.
-    fn lockdown(&self) -> Response {
-        let mut state = self.state();
-        state.locked = true;
-        state.openings.close_all();
-        let cut = lockdown::cut(self.config(&state.store).interfaces());
+    fn is_cut(&self) -> MutexGuard<'_, bool> {
+        self.is_cut.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Coupe tout de suite, sans attendre une autre demande en cours. Chaque étape est tentée
+    /// même si une autre échoue, et rien n'est annulé.
+    fn cut(&self) -> Response {
+        let cut = {
+            let mut is_cut = self.is_cut();
+            *is_cut = true;
+            lockdown::cut(self.config.interfaces())
+        };
         let saved = lockdown::save(&self.lockdown_file);
-        // Oublie aussi les ouvertures dans les fichiers et sur les liens.
-        if let Err(error) = self.enforce(&state) {
-            eprintln!("cannot forget the openings: {error}");
-        }
-        signal_change();
         match (cut, saved) {
             (Err(error), _) => {
                 eprintln!("cannot apply the lockdown: {error}");
@@ -1029,6 +1158,25 @@ impl Service {
                     .map(|error| format!("{}: {error}", self.lockdown_file.display())),
             },
         }
+    }
+
+    /// Oublie aussi les ouvertures, en mémoire, dans les fichiers et sur les liens.
+    fn forget_openings(&self) {
+        let mut state = self.state();
+        // Levée entre-temps, avec le mot de passe.
+        if !*self.is_cut() {
+            return;
+        }
+        state.locked = true;
+        state.openings.close_all();
+        // Une levée en cours a pu effacer la note.
+        if let Err(error) = lockdown::save(&self.lockdown_file) {
+            eprintln!("cannot save the lockdown: {error}");
+        }
+        if let Err(error) = self.enforce(&state) {
+            eprintln!("cannot forget the openings: {error}");
+        }
+        signal_change();
     }
 
     /// Tout ou rien : la mémoire ne change que si le pare-feu et le disque ont changé.
@@ -1099,7 +1247,7 @@ impl Service {
             let is_kept = new.iter().any(|(name, _)| name == link);
             let result = match is_kept {
                 true => imports::restart(link),
-                false => imports::stop(link),
+                false => links::stop(link),
             };
             if let Err(error) = result {
                 eprintln!("{link}: {error}");
@@ -1110,8 +1258,18 @@ impl Service {
         }
     }
 
-    /// Fait suivre le pare-feu et les liens.
+    /// Fait suivre le pare-feu, les liens et le tunnel complet.
     fn enforce(&self, state: &State) -> io::Result<()> {
+        // Un tunnel en panne ne doit pas empêcher de fermer.
+        if let Err(error) = self.enforce_all(state, false)? {
+            eprintln!("full tunnel: {error}");
+        }
+        Ok(())
+    }
+
+    /// Le second résultat est celui du tunnel complet. `is_new_tunnel` : on vient de le
+    /// demander.
+    fn enforce_all(&self, state: &State, is_new_tunnel: bool) -> io::Result<io::Result<()>> {
         let (store, openings) = (&state.store, &state.openings);
         filter::replace_file(&self.openings_file, &serde_json::to_vec(openings)?)?;
         let mut config = self.config(store);
@@ -1128,16 +1286,29 @@ impl Service {
             link.control
                 .take_if(|_| network.forbids_relay(name).is_some());
         }
-        filter::enforce(&config, &groups, openings, state.locked)?;
+        {
+            let is_cut = self.is_cut();
+            filter::enforce(&config, &groups, openings, state.locked || *is_cut)?;
+        }
         // Le filtrage est en place : un lien en panne ne doit pas empêcher de fermer.
-        let updated = links::update(&config, &groups, openings);
+        let tunnel = state.tunnel.as_ref();
+        let updated = links::update(&config, &groups, openings, tunnel);
         if let Err(error) = updated.and_then(|()| network.remember()) {
             eprintln!("links: {error}");
         }
-        if let Err(error) = names::write(&self.config, store, &network) {
+        if let Err(error) = names::write(&self.config, store, &network, tunnel) {
             eprintln!("names: {error}");
         }
-        Ok(())
+        let had_tunnel = Tunnel::load().is_ok_and(|tunnel| tunnel.is_some());
+        let applied = tunnel::apply(&config, &network, tunnel, is_new_tunnel);
+        if is_new_tunnel || (had_tunnel && tunnel.is_none()) {
+            links::call_relays(&config);
+        }
+        // Pendant `loquet vpn`, c'est lui qui le lance et l'arrête.
+        if tunnel.is_some() && !self.changes_tunnel.load(Ordering::SeqCst) {
+            return Ok(applied.and(tunnel::follow(true)));
+        }
+        Ok(applied)
     }
 }
 

@@ -2,8 +2,8 @@
 //! sensibles et les refus viennent de `loquetd`.
 
 use loquet::protocol::{
-    Access, CatalogEntry, Device, Direction, Group, LinkInfo, Member, Name, Opening, Origin, Ports,
-    Reach, Scope, SharedDevice, Status, Target,
+    Access, CatalogEntry, Device, Direction, FullTunnel, Group, LinkInfo, Member, Name, Opening,
+    Origin, Ports, Reach, Scope, SharedDevice, Status, Target,
 };
 
 use super::text::{Texts, fill};
@@ -27,6 +27,8 @@ pub struct Board {
     pub links: Vec<LinkInfo>,
     /// Ceux d'autres comptes Tailscale, qui ne sont à aucun membre.
     pub shared: Vec<SharedDevice>,
+    /// Le tunnel complet en cours.
+    pub tunnel: Option<FullTunnel>,
 }
 
 pub struct Entry {
@@ -91,9 +93,15 @@ impl Board {
                 .collect(),
             names: status.names,
             shared: status.shared_devices,
+            tunnel: status.full_tunnel,
             services,
             links,
         }
+    }
+
+    /// Les liens qui peuvent servir de tunnel complet.
+    pub fn tunnels(&self) -> impl Iterator<Item = &LinkInfo> {
+        self.links.iter().filter(|link| link.full_tunnel.is_some())
     }
 
     /// Les membres dont les appareils se gèrent ici.
