@@ -574,6 +574,8 @@ in
         run("share stop")
 
     with subtest("un port déjà pris est évité, et seul le compte qui écoute peut l'ouvrir"):
+        # Le partage précédent rend son port juste après l'arrêt.
+        pc.wait_until_fails("ss -Hlnt sport = :8000 | grep -q .")
         pc.succeed("python3 -m http.server 8000 --bind ${addresses.pc} --directory /root >&2 & disown")
         pc.wait_until_succeeds("ss -Hlnt sport = :8000 | grep -q .")
         current, _ = share("site --with bob")
