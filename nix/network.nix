@@ -13,6 +13,7 @@
 
 let
   cfg = config.services.loquet;
+  systemctl = "${config.systemd.package}/bin/systemctl";
 in
 {
   config = lib.mkIf cfg.enable {
@@ -22,6 +23,32 @@ in
       # RTMGRP_IPV4_IFADDR, IPV4_ROUTE, IPV6_IFADDR et IPV6_ROUTE, dans rtnetlink(7). Puis
       # IPV4_RULE et IPV6_RULE : systemd-networkd peut retirer les règles des autres.
       socketConfig.ListenNetlink = "route ${toString (16 + 64 + 256 + 1024 + 128 + 262144)}";
+    };
+
+    # Une nouvelle configuration peut changer ce qui est écouté, mais NixOS ne redémarre
+    # pas un socket : systemd ne donnerait alors plus rien à loquet-network. Elle peut aussi
+    # changer le réseau connu, qui est à reconnaître sans attendre.
+    systemd.services.loquet-network-setup = {
+      description = "Suivi du réseau par Loquet, après un changement de configuration";
+      after = [
+        "loquetd.socket"
+        "nftables.service"
+      ];
+      wantedBy = [ "multi-user.target" ];
+      restartTriggers = [
+        config.systemd.sockets.loquet-network.socketConfig.ListenNetlink
+        cfg.configFile
+      ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        # Un socket ne démarre pas tant que son service tourne.
+        ExecStart = [
+          "${systemctl} stop loquet-network.socket loquet-network.service"
+          "${systemctl} start loquet-network.socket"
+          "${systemctl} start --no-block loquet-network.service"
+        ];
+      };
     };
 
     systemd.services.loquet-network = {
