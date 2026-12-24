@@ -261,8 +261,8 @@ impl Homes {
         let mut signs = HOME_SIGNS.into_iter();
         // Un fichier dans un autre arbre de travail de git.
         let is_project = || PROJECT_SIGNS.iter().any(|sign| folder.join(sign).exists());
-        if let Some(found) = signs
-            .find(|sign| folder.join(sign).is_dir() && !(*sign == ".config" && is_project()))
+        if let Some(found) =
+            signs.find(|sign| folder.join(sign).is_dir() && !(*sign == ".config" && is_project()))
         {
             return Some(HomeProblem::LooksLike(found));
         }

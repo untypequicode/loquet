@@ -731,6 +731,62 @@ mod invitations {
     }
 
     #[test]
+    fn an_admin_registers_a_phone_by_itself() {
+        let mut state = relay();
+        let (_, accept, _) = invite(&mut state, ADMIN, FRIEND);
+        state.answer(ADMIN, accept, NOW);
+        let open = |state: &mut State, from: Key| {
+            let ticket = Secret::random().unwrap().ticket();
+            let answer = state.answer(
+                from,
+                Request::Invite {
+                    ticket,
+                    seconds: 600,
+                },
+                NOW,
+            );
+            (ticket, answer)
+        };
+        let (ticket, invited) = open(&mut state, ADMIN);
+        let unknown = Answer::Refused(Refusal::UnknownInvitation);
+        let register = Request::Register { ticket, key: OTHER };
+        assert_eq!(state.answer(FRIEND, register.clone(), NOW), unknown);
+        // La clé d'un PC déjà là, qui n'a rien demandé, puis celle de l'invitant.
+        let refused = Answer::Refused(Refusal::NotAllowed);
+        for key in [FRIEND, ADMIN] {
+            let taken = Request::Register { ticket, key };
+            assert_eq!(state.answer(ADMIN, taken, NOW), refused);
+        }
+        for _ in 0..2 {
+            assert_eq!(state.answer(ADMIN, register.clone(), NOW), Answer::Done);
+        }
+        let another = Request::Register {
+            ticket,
+            key: Key([4; 32]),
+        };
+        assert_eq!(state.answer(ADMIN, another, NOW), unknown);
+        let Answer::Hello(Some(phone)) = state.answer(OTHER, Request::Hello, NOW) else {
+            panic!("unknown phone");
+        };
+        assert_eq!(
+            Answer::Invited {
+                address: phone.address
+            },
+            invited
+        );
+        assert!(!phone.admin);
+        assert_eq!(state.pairs(), [(ADMIN, FRIEND), (ADMIN, OTHER)]);
+        state.answer(ADMIN, Request::Separate { key: OTHER }, NOW);
+        assert!(!state.heard_keys().contains(&OTHER));
+
+        // Sans administrer le relais, on n'y amène personne.
+        let (ticket, _) = open(&mut state, FRIEND);
+        let register = Request::Register { ticket, key: OTHER };
+        assert_eq!(state.answer(FRIEND, register, NOW), refused);
+        assert!(!state.heard_keys().contains(&OTHER));
+    }
+
+    #[test]
     fn only_an_admin_brings_a_new_key() {
         let mut state = relay();
         let (_, accept, _) = invite(&mut state, ADMIN, FRIEND);

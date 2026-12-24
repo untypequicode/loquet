@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use loquet_control::{Answer, Refusal as RelayRefusal, Request as Ask, Ticket};
+use loquet_control::{Answer, Key as PublicKey, Refusal as RelayRefusal, Request as Ask, Ticket};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
@@ -78,6 +78,10 @@ pub enum Request {
         /// Inutile s'il n'y a qu'un relais.
         relay: Option<String>,
         seconds: u32,
+        /// La clé publique d'un appareil sans Loquet, comme un téléphone. Le relais l'accepte
+        /// tout de suite, et personne n'a à répondre.
+        #[serde(default)]
+        phone: Option<PublicKey>,
     },
     /// Accepte une invitation. L'invitant devient un membre quand il a répondu.
     RelayJoin {
@@ -306,7 +310,23 @@ pub enum Progress {
         /// Ce PC peut maintenant inviter quelqu'un.
         admin: bool,
     },
+    /// L'appareil sans Loquet est ajouté.
+    Phone(PhoneLink),
     Failed(RelayFailure),
+}
+
+/// Ce qu'il faut à un appareil sans Loquet pour joindre ce PC par un relais, sauf sa clé
+/// privée.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PhoneLink {
+    /// Son nom ici.
+    pub device: String,
+    pub address: Ipv4Addr,
+    pub relay: PublicKey,
+    pub endpoint: String,
+    pub control: Ipv4Addr,
+    pub pc: PublicKey,
+    pub pc_address: Ipv4Addr,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -320,6 +340,8 @@ pub enum RelayFailure {
     UnsafeAddress,
     /// Le groupe ou le lien a changé entre-temps.
     CannotAdd,
+    /// Le groupe ouvre en ce moment un accès sensible, et personne n'est là pour l'approuver.
+    SensitiveOpen,
 }
 
 /// Un relais, sans aucun secret.

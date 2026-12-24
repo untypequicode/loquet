@@ -62,6 +62,12 @@ pub enum Request {
         ticket: Ticket,
         request: Option<Sealed>,
     },
+    /// L'invitant a fait lui-même cette clé, pour un appareil sans Loquet, comme un téléphone :
+    /// personne ne répondra à l'invitation. Un relais plus ancien ne répond rien.
+    Register {
+        ticket: Ticket,
+        key: Key,
+    },
     /// Ces deux PC ne se voient plus.
     Separate {
         key: Key,
