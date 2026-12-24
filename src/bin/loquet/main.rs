@@ -10,6 +10,7 @@ mod names;
 mod notify;
 mod own_devices;
 mod relay;
+mod share;
 mod tray;
 mod tui;
 mod vpn;
@@ -102,6 +103,18 @@ fn main() -> ExitCode {
         }
         Ok(Command::RelayCancel { member }) => apply(Request::RelayCancel { member }, messages),
         Ok(Command::Relays) => relay::list(messages),
+        Ok(Command::Share {
+            path,
+            with,
+            seconds,
+        }) => share::start(&path, with, seconds, messages),
+        Ok(Command::Shares { json }) => share::list(json, messages),
+        Ok(Command::ShareStop { which }) => share::stop(which.as_deref(), messages),
+        Ok(Command::ShareExtend { which, seconds }) => {
+            share::extend(which.as_deref(), seconds, messages)
+        }
+        Ok(Command::ShareServer) => share::server::run().map(|()| String::new()),
+        Ok(Command::ShareEnded) => share::server::ended().map(|()| String::new()),
         Ok(Command::Notify) => notify::run(messages).map(|()| String::new()),
         Ok(Command::Tray { terminal }) => tray::run(terminal, messages).map(|()| String::new()),
         Ok(Command::Import { file, name }) => import::import(&file, name.as_deref(), messages),
@@ -315,6 +328,11 @@ fn describe(status: &Status, messages: &Messages) -> String {
         }
         part
     }));
+    if !status.shares.is_empty() {
+        let shares = share::describe(&status.shares, messages);
+        let shares = shares.replace('\n', "\n  ");
+        sections.push(format!("{}\n  {shares}", messages.shares));
+    }
     if !status.away_links.is_empty() {
         sections.push(vpn::describe_away(&status.away_links, messages));
     }
@@ -427,9 +445,13 @@ fn describe_scope(scope: &Scope, messages: &Messages) -> String {
 }
 
 fn describe_end(opening: &Opening, messages: &Messages) -> String {
-    let Some(seconds) = opening.seconds_left else {
-        return messages.until_reboot.to_owned();
-    };
+    match opening.seconds_left {
+        Some(seconds) => describe_time_left(seconds, messages),
+        None => messages.until_reboot.to_owned(),
+    }
+}
+
+fn describe_time_left(seconds: u64, messages: &Messages) -> String {
     let time = if seconds < 60 {
         format!("{seconds} s")
     } else {

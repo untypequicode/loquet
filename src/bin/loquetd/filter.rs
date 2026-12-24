@@ -90,6 +90,7 @@ pub fn enforce(
         .map(|(suffix, rules)| block(&format!("openings_{suffix}"), &rules(config, &grants)))
         .collect();
     opened += &relay_rules(config);
+    opened += &openings.shares.rules(config, groups);
 
     let runtime = Path::new(RUNTIME_DIR);
     fs::create_dir_all(runtime.join("closed"))?;
@@ -124,6 +125,10 @@ pub fn enforce(
             }
         }
         _ = writeln!(flush, "flush chain inet loquet openings_{suffix}");
+    }
+    for chain in ["shares_in", "shares_out", "shares_elsewhere"] {
+        create += &block(chain, "");
+        _ = writeln!(flush, "flush chain inet loquet {chain}");
     }
     let lockdown = lockdown::transaction(locked);
     load(&format!(

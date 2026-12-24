@@ -38,6 +38,7 @@ use crate::{
     apply, describe_scope, fetch_status,
     messages::Messages,
     notify::{Changes, escape_markup, warn},
+    share,
     tui::now,
 };
 use icon::Icon;
@@ -215,9 +216,9 @@ impl Tray {
 
     fn wake_at_next_end(&self) -> io::Result<()> {
         let openings = self.status.iter().flat_map(menu::openings);
-        let next = openings
-            .filter_map(|(_, opening)| opening.seconds_left)
-            .min();
+        let openings = openings.filter_map(|(_, opening)| opening.seconds_left);
+        let shares = self.status.iter().flat_map(|status| &status.shares);
+        let next = openings.chain(shares.map(|share| share.seconds_left)).min();
         let once = Itimerspec {
             it_interval: Timespec::default(),
             it_value: Timespec {
@@ -236,7 +237,9 @@ impl Tray {
         self.counted += Duration::from_secs(elapsed);
         if let Ok(status) = &mut self.status {
             let openings = status.groups.iter_mut().flat_map(|g| &mut g.openings);
-            for left in openings.filter_map(|opening| opening.seconds_left.as_mut()) {
+            let openings = openings.filter_map(|opening| opening.seconds_left.as_mut());
+            let shares = status.shares.iter_mut();
+            for left in openings.chain(shares.map(|share| &mut share.seconds_left)) {
                 *left = left.saturating_sub(elapsed);
             }
         }
@@ -438,6 +441,7 @@ impl Tray {
                 lasting: Lasting::Seconds(OPENING_TIME),
             },
             Action::Close { group, scope } => Request::Close { group, scope },
+            Action::StopShare { number } => Request::ShareStop { number },
             Action::Cut => Request::Lockdown,
             Action::Lift => Request::LiftLockdown,
             Action::Tunnel { link: Some(link) } => Request::VpnOn { link },
@@ -479,9 +483,21 @@ impl ToolTip {
                     let scope = describe_scope(&opening.scope, messages);
                     format!("{}: {scope}, {end}", group.name)
                 });
+                let shares = status.shares.iter().map(|share| {
+                    let with = share::with(&share.with, messages);
+                    let end = match share.active {
+                        true => messages.tui.until(share.seconds_left),
+                        false => messages.tui.cut.to_owned(),
+                    };
+                    format!("{}: {with}, {end}", share::name(share))
+                });
                 let permanent = menu::permanent(status, messages);
                 let tunnel = menu::tunnel(status, messages);
-                openings.chain(permanent).chain(tunnel).collect()
+                openings
+                    .chain(shares)
+                    .chain(permanent)
+                    .chain(tunnel)
+                    .collect()
             }
         };
         Self {
