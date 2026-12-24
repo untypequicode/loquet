@@ -20,14 +20,16 @@ struct Socket {
     /// Absente pour toutes les adresses, IPv4 et IPv6.
     address: Option<IpAddr>,
     interface: Option<String>,
+    /// Le compte qui l'a ouvert.
+    account: u32,
 }
 
 impl Listening {
     pub fn read(question: &Question) -> io::Result<Self> {
         let Question { protocol, port, .. } = *question;
         let kind = match protocol {
-            Protocol::Tcp => "-Hlnt",
-            Protocol::Udp => "-Hlnu",
+            Protocol::Tcp => "-Hlnte",
+            Protocol::Udp => "-Hlnue",
         };
         let sockets = run("ss", &[kind, "sport", "=", &format!(":{port}")])?;
         // Sans le contenu des ensembles, qui peuvent être énormes.
@@ -64,6 +66,23 @@ impl Listening {
                     }
                 })
         })
+    }
+
+    /// Vrai si ce compte écoute à chacune de ces adresses, et que personne d'autre ne peut
+    /// recevoir ce qui y arrive.
+    pub fn is_only_from(&self, account: u32, own: &[IpAddr]) -> bool {
+        let is_at = |socket: &Socket, own: &IpAddr| socket.address == Some(*own);
+        let is_mine = |socket: &Socket| {
+            let is_everywhere = socket
+                .address
+                .is_none_or(|address| address.to_canonical().is_unspecified());
+            let is_here = is_everywhere || own.iter().any(|own| is_at(socket, own));
+            !is_here || socket.account == account
+        };
+        self.sockets.iter().all(is_mine)
+            && own
+                .iter()
+                .all(|own| self.sockets.iter().any(|socket| is_at(socket, own)))
     }
 
     /// Les adresses où un service écoute.
@@ -163,6 +182,13 @@ impl Socket {
             "*" => None,
             address => Some(address.parse().ok()?),
         };
-        Some(Self { address, interface })
+        // Absent pour root.
+        let mut words = line.split_whitespace();
+        let account = words.find_map(|word| word.strip_prefix("uid:"));
+        Some(Self {
+            address,
+            interface,
+            account: account.map_or(Some(0), |account| account.parse().ok())?,
+        })
     }
 }

@@ -37,6 +37,7 @@ pub fn update(
     tunnel: Option<&Tunnel>,
 ) -> io::Result<()> {
     let mut grants_now = openings.grants(groups);
+    grants_now.extend(openings.shares.grants(groups));
     let whole = Scope::default();
     let permanent = groups.iter().filter(|group| group.permanent);
     grants_now.extend(permanent.flat_map(|group| grants(group, &whole, None)));

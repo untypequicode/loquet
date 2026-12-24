@@ -99,7 +99,7 @@ let
   };
 in
 {
-  inherit neighborAddress serverAddress;
+  inherit neighborAddress pcLocalAddress serverAddress;
 
   wireguard = {
     inherit addresses addresses6 keys;

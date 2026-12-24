@@ -125,6 +125,37 @@ pub enum Request {
     Export {
         group: String,
     },
+    /// Les adresses de ce PC où servir un partage, et les ports à éviter.
+    ShareWay {
+        with: Recipient,
+    },
+    /// Ouvre un port à ceux avec qui le partage est fait. Pour le serveur du partage, qui y
+    /// écoute déjà. L'interface la remplit aussi, sans port, pour lancer ce serveur.
+    Share {
+        with: Recipient,
+        path: String,
+        is_folder: bool,
+        port: u16,
+        /// Celles de ce PC où il écoute.
+        addresses: Vec<IpAddr>,
+        seconds: u64,
+    },
+    /// Le serveur du partage écoute aussi à ces adresses, parmi [`Share::to_serve`].
+    ShareServe {
+        number: u64,
+        addresses: Vec<IpAddr>,
+    },
+    ShareExtend {
+        number: u64,
+        seconds: u64,
+        /// Voir [`Share::opening`].
+        opening: Option<u64>,
+    },
+    ShareStop {
+        number: u64,
+    },
+    /// Les partages en cours.
+    Shares,
     /// Après [`Response::PasswordNeeded`] : quelqu'un peut répondre à polkit.
     ReadyForPassword,
 }
@@ -174,11 +205,66 @@ pub enum Response {
         news: bool,
     },
     Export(Box<Export>),
+    ShareWay {
+        addresses: Vec<IpAddr>,
+        /// Ceux d'un accès sensible ou d'un autre partage.
+        avoid: Vec<PortRange>,
+    },
+    Shared(Share),
+    Shares(Vec<Share>),
     /// Rien n'a changé.
     Refused(Refusal),
     /// Demande illisible, par exemple après une mise à jour d'un seul des deux
     /// programmes.
     BadRequest,
+}
+
+/// Ceux avec qui un partage est fait.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Recipient {
+    OwnDevices,
+    Member(String),
+    Group(String),
+}
+
+/// Un fichier ou un dossier servi en lecture seule à quelqu'un, pour une durée.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Share {
+    /// Celui qu'on tape. Il ne change pas, et ne ressert pas avant un redémarrage.
+    pub number: u64,
+    /// Comme [`Opening::id`] : il change à chaque prolongation.
+    pub opening: u64,
+    pub with: Recipient,
+    pub path: String,
+    pub is_folder: bool,
+    pub port: u16,
+    pub seconds_left: u64,
+    pub seconds_given: u64,
+    /// Faux pendant une coupure d'urgence : le serveur tourne, mais personne ne le joint.
+    pub active: bool,
+    /// Ce qu'il faut ouvrir de l'autre côté.
+    pub urls: Vec<String>,
+    /// La même chose par le nom de ce PC, pour un Loquet ou un Tailscale qui le connaît.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub by_name: Option<String>,
+    /// Celles de ce PC où le partage est servi.
+    pub addresses: Vec<IpAddr>,
+    /// Celles qui viennent d'apparaître, encore fermées : son serveur n'y écoute pas.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub to_serve: Vec<IpAddr>,
+    /// Ceux qui peuvent le joindre.
+    pub readers: Vec<Reader>,
+    /// Le nom que Tailscale donne à ce PC.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tailscale_name: Option<String>,
+}
+
+/// Un membre, ou un appareil de Mes PC, qui peut joindre un partage.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Reader {
+    pub name: String,
+    pub addresses: Vec<IpAddr>,
 }
 
 /// Une demande à porter à un relais, dans la session de ce lien.
@@ -277,6 +363,9 @@ pub struct Status {
     /// Les liens qui ne tournent que loin d'un réseau connu.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub away_links: Vec<AwayLink>,
+    /// Les partages en cours.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub shares: Vec<Share>,
 }
 
 /// Tout Internet par un lien, en plus de ses membres.
@@ -962,6 +1051,17 @@ pub enum Refusal {
     TunnelBusy,
     /// Le lien à retirer est le tunnel complet en cours.
     LinkIsTunnel(String),
+    /// Aucun appareil de ceux-là n'a d'adresse où le joindre.
+    NobodyToShareWith,
+    /// Un autre programme, un autre partage ou un accès sensible se sert de ce port.
+    PortTaken(u16),
+    NoFreePort,
+    TooManyShares,
+    UnknownShare(u64),
+    /// Ce membre joint un partage fait avec tout le groupe.
+    SharedWithGroup(String),
+    /// Le serveur du partage n'a pas pu démarrer.
+    ShareFailed(String),
 }
 
 /// Ce que les autorisations laissent passer dans un sens.

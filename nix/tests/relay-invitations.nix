@@ -26,7 +26,10 @@ let
       enable = true;
       users = [ "owner" ];
     };
-    users.users.owner.isNormalUser = true;
+    users.users.owner = {
+      isNormalUser = true;
+      linger = true;
+    };
   };
 in
 {
@@ -179,6 +182,19 @@ in
         pc.fail(http(control))
         rules = pc.succeed("nft list chain inet loquet openings_in")
         t.assertNotIn("original", "".join(l for l in rules.splitlines() if control in l))
+
+    with subtest("un partage passe par le relais, avec un groupe fermé"):
+        run(pc, "close relais")
+        pc.succeed("echo page > /home/owner/page.html")
+        output = run(pc, "share /home/owner/page.html --with alice", user="owner")
+        t.assertIn(f"http://{PC}:8000/page.html", output)
+        for host in [PC, "relais-pc"]:
+            alice.wait_until_succeeds(http(host, 8000) + "page.html", timeout=60)
+        alice.fail(http(PC))
+        run(pc, "share stop", user="owner")
+        alice.fail(http(PC, 8000) + "page.html")
+        run(pc, "open relais")
+        alice.wait_until_succeeds(http(PC), timeout=60)
 
     with subtest("un utilisateur de Loquet ne peut pas parler au nom du relais"):
         for request in ['"relay_work"', '{"relay_answer":{"link":"lq-relais","ask":"Next","answer":{"Next":null}}}']:

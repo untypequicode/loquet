@@ -1,9 +1,9 @@
 //! Ce que contient le menu, d'après l'état de Loquet.
 
 use dbus::arg::{PropMap, RefArg, Variant};
-use loquet::protocol::{Group, Opening, Scope, Status};
+use loquet::protocol::{Group, Opening, Scope, Share, Status};
 
-use crate::{describe_opening, messages::Messages, vpn};
+use crate::{describe_opening, describe_time_left, messages::Messages, share, vpn};
 
 /// Une entrée au format de `dbusmenu` : son numéro, ses propriétés et ce qu'elle contient.
 pub type Layout = (i32, PropMap, Vec<Variant<Box<dyn RefArg>>>);
@@ -37,6 +37,9 @@ pub enum Action {
         group: String,
         scope: Scope,
     },
+    StopShare {
+        number: u64,
+    },
     Cut,
     Lift,
     /// Y faire passer tout Internet, ou arrêter.
@@ -60,6 +63,14 @@ impl Entry {
                 let permanent = permanent(status, messages);
                 entries.extend(permanent.map(|text| Self::new(Key::Permanent, text)));
                 entries.push(Self::new(Key::Separator(0), ""));
+                // Pendant une coupure aussi : leur serveur tourne encore.
+                entries.extend(status.shares.iter().map(|share| {
+                    let details = share_details(share, messages);
+                    let label = texts.stop_share.replace("{details}", &details);
+                    let number = share.number;
+                    let label = label.replacen("{}", share::name(share), 1);
+                    Self::action(Action::StopShare { number }, label)
+                }));
                 if status.lockdown {
                     entries.push(Self::action(Action::Lift, texts.lift));
                 } else {
@@ -175,11 +186,26 @@ pub fn title(status: &Result<Status, String>, messages: &Messages) -> String {
     if status.lockdown {
         return texts.lockdown.to_owned();
     }
-    match openings(status).count() {
+    match count(status) {
         0 => texts.none_open.to_owned(),
         1 => texts.one_open.to_owned(),
         count => texts.many_open.replace("{}", &count.to_string()),
     }
+}
+
+/// Les accès ouverts : les ouvertures et les partages.
+pub fn count(status: &Status) -> usize {
+    openings(status).count() + status.shares.len()
+}
+
+/// `bob, encore 2 h`
+pub fn share_details(share: &Share, messages: &Messages) -> String {
+    let with = share::with(&share.with, messages);
+    let left = match share.active {
+        true => describe_time_left(share.seconds_left, messages),
+        false => messages.tui.cut.to_owned(),
+    };
+    format!("{with}, {left}")
 }
 
 pub fn openings(status: &Status) -> impl Iterator<Item = (&Group, &Opening)> {
