@@ -66,6 +66,9 @@ pub enum Request {
     /// Oublie un lien importé et sa clé. Ferme les groupes qui l'utilisent.
     LinkRemove {
         link: String,
+        /// Même si son relais ne sait pas encore qui en est parti.
+        #[serde(default)]
+        force: bool,
     },
     /// Invite quelqu'un par un relais, et en fait un membre, encore sans appareil.
     RelayInvite {
@@ -366,6 +369,9 @@ pub struct Conflict {
 pub enum ConflictKind {
     /// Dans la plage de cette interface : le lien l'emporte pour cette seule adresse.
     LocalNetwork(String),
+    /// La même chose, pour une adresse reçue par un relais : personne ici ne l'a choisie, et
+    /// elle est refusée.
+    ReceivedOnLocalNetwork(String),
     OwnAddress,
     /// Un appareil de Mes PC, que déclare NixOS.
     OwnDevice,
@@ -852,6 +858,8 @@ pub enum Refusal {
     InvalidLinkName(String),
     /// Le groupe est joint par un autre lien.
     OtherLink(String),
+    /// Le relais ne sait pas encore que ces PC, dont voici le nombre, sont séparés de celui-ci.
+    RelayPending(usize),
     /// Ces membres sont encore joints par ce relais, qui doit l'apprendre avant.
     RelayInUse(Vec<String>),
     /// Le groupe n'est joignable que par Tailscale, et ne peut pas aller dans NixOS.

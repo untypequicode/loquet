@@ -23,7 +23,7 @@ use crate::{
     access::{Grant, grants},
     lockdown,
     openings::{Openings, now},
-    own_devices, published,
+    own_devices, published, relay_sync,
 };
 
 /// Le même chemin que dans le module NixOS. Effacé au redémarrage.
@@ -216,10 +216,17 @@ fn rules(config: &Config, grants: &[Grant], side: Side) -> String {
     text
 }
 
-/// Les demandes de `loquetd` aux relais, et leurs réponses. Un relais ne peut rien demander à
+/// Les demandes de `loquet-relay-sync` aux relais, et leurs réponses. Un relais ne peut rien demander à
 /// ce PC, et aucun autre programme ne peut lui parler au nom de ce PC.
 fn relay_rules(config: &Config) -> String {
     let (mut requests, mut replies) = (String::new(), String::new());
+    let account = match relay_sync::account() {
+        Ok(account) => account,
+        Err(error) => {
+            eprintln!("relays: {error}");
+            return String::new();
+        }
+    };
     for (name, link) in &config.links {
         let (Some(control), [own, ..]) = (link.control, link.addresses.as_slice()) else {
             continue;
@@ -227,7 +234,7 @@ fn relay_rules(config: &Config) -> String {
         _ = writeln!(
             requests,
             "oifname \"{name}\" ip saddr {own} ip daddr {control} udp dport {PORT} \
-             meta skuid 0 ct direction original {ACCEPT}"
+             meta skuid {account} ct direction original {ACCEPT}"
         );
         _ = writeln!(
             replies,

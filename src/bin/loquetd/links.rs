@@ -83,7 +83,7 @@ pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Res
 }
 
 /// Active un lien importé qui vient d'être créé, avec ses adresses du moment.
-pub fn start(config: &Config, store: &Store, name: &str, link: &Link) -> io::Result<()> {
+pub fn start(config: &Config, store: &Store, name: &str, mut link: Link) -> io::Result<()> {
     // [`update`] change les adresses avant de regarder si le lien est actif : avec ce
     // verrou, l'un des deux voit toujours les dernières.
     let lock = File::open(lock_file())?;
@@ -96,7 +96,9 @@ pub fn start(config: &Config, store: &Store, name: &str, link: &Link) -> io::Res
         .filter_map(|prefix| prefix.split('/').next()?.parse().ok())
         .filter(|address| network.forbids(Some(name), address).is_none())
         .collect();
-    route(name, link, &addresses)
+    link.control
+        .take_if(|_| network.forbids_relay(name).is_some());
+    route(name, &link, &addresses)
 }
 
 fn directory() -> PathBuf {

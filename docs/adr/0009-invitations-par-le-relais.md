@@ -22,15 +22,19 @@ Une fois sa dernière paire retirée, une clé qui n'administre pas le relais es
 
 ## Comment les PC parlent au relais
 
-Dans leur session WireGuard, par quelques messages UDP : une demande, une réponse, sans rien de plus à ouvrir. Le relais est la seule adresse autorisée pour sa clé. Le pare-feu ne laisse passer que les demandes de root et leurs réponses : **le relais ne peut rien demander à ce PC**. La coupure d'urgence coupe aussi ces échanges.
+Dans leur session WireGuard, par quelques messages UDP : une demande, une réponse, sans rien de plus à ouvrir. Le relais est la seule adresse autorisée pour sa clé. Le pare-feu ne laisse passer que les demandes d'un compte réservé et leurs réponses : **le relais ne peut rien demander à ce PC**. La coupure d'urgence coupe aussi ces échanges.
 
 Une clé inconnue peut ouvrir une session avec le relais, le temps de montrer une invitation : 32 à la fois, une minute chacune. Elle n'y obtient rien d'autre.
 
-`loquetd` ne parle toujours pas au réseau. Un service à part, `loquet-relay-sync`, porte les demandes sans aucun droit, et `loquetd` vérifie chaque réponse. Il ne tourne que s'il reste quelque chose à dire : une invitation en attente, ou un membre retiré que le relais n'a pas encore oublié. Si le relais ou l'autre PC est éteint, il recommence, même après un redémarrage.
+`loquetd` ne parle toujours pas au réseau. Un service à part, `loquet-relay-sync`, porte les demandes sous ce compte, sans aucun droit. `loquetd` ne lui répond que pour cela, et vérifie chaque réponse. Il ne tourne que s'il reste quelque chose à dire : une invitation en attente, ou un membre retiré que le relais n'a pas encore oublié. Si le relais ou l'autre PC est éteint, il recommence, même après un redémarrage.
 
 ## Les adresses
 
-Le relais les donne, dans un réseau `10.x.0.0/16` tiré au hasard au premier démarrage, ou choisi avec `LOQUET_RELAY_NETWORK`. Il les réserve avec l'invitation, donc elles sont dans le code. `loquetd` ne lui fait pas confiance pour autant : il refuse une adresse hors de ce réseau, déjà à un autre appareil, ou qui sert ailleurs sur ce PC.
+Le relais les donne, dans un réseau `10.x.0.0/16` tiré au hasard au premier démarrage, ou choisi avec `LOQUET_RELAY_NETWORK`. Il les réserve avec l'invitation, donc elles sont dans le code. `loquetd` ne lui fait pas confiance pour autant : il refuse une adresse hors de ce réseau, déjà à un autre appareil, ou qui sert ailleurs, comme celle d'une machine du réseau local ou du serveur DNS. Si le réseau change ensuite, une telle adresse est désactivée tant que le conflit dure, y compris celle du relais. Un invité inconnu du relais doit prendre celle qui lui était réservée.
+
+## Les noms
+
+Un nom venu d'un autre PC ne désigne jamais quelqu'un déjà là, et ne prend jamais seul un nom simple comme `nas` ou `wpad`. L'invitant devient un nouveau membre, `relais-<son PC>`, sauf si le propriétaire donne lui-même un nom avec `--member`. Un appareil reçu porte le nom de son membre devant le sien.
 
 ## Options écartées
 
@@ -40,7 +44,7 @@ Le relais les donne, dans un réseau `10.x.0.0/16` tiré au hasard au premier d�
 
 ## Limites
 
-- Le code reste dans l'historique du terminal. Il ne sert qu'une fois.
+- Donné en argument à `loquet relay join`, le code est visible des autres comptes et reste dans l'historique. Sans argument, la commande le demande.
 - Jusqu'à la fin de l'invitation, son secret est en clair dans `/var/lib/loquet`, que seul root peut lire.
 - Quelqu'un qui connaît la clé publique du relais peut occuper les 32 places des inconnus, et retarder une arrivée. Les PC déjà connus n'en souffrent pas.
 - Une réponse arrivée après la fin de l'invitation est perdue, même si l'invité l'a envoyée à temps.

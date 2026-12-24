@@ -129,6 +129,7 @@ fn every_message_fits_in_a_packet() {
     let arrival = Arrival {
         ticket: secret.ticket(),
         key,
+        registered: Some(message.address),
         request: secret.seal_joining(&message, &context).unwrap(),
     };
     let envelope = Envelope {

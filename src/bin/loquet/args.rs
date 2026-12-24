@@ -60,9 +60,16 @@ pub enum Command {
     Links,
     LinkRemove {
         link: String,
+        force: bool,
     },
     RelayInvite(Request),
-    RelayJoin(Request),
+    RelayJoin {
+        /// Demandé ensuite s'il manque : les autres comptes voient les arguments.
+        code: Option<String>,
+        link: Option<String>,
+        member: Option<String>,
+        group: Option<String>,
+    },
     RelayCancel {
         member: String,
     },
@@ -101,6 +108,7 @@ pub fn parse() -> Result<Command, UsageError> {
     let mut lasting = None;
     let mut name = None;
     let (mut group, mut relay) = (None, None);
+    let mut force = false;
     let mut except = Vec::new();
 
     let mut parser = lexopt::Parser::from_env();
@@ -109,6 +117,7 @@ pub fn parse() -> Result<Command, UsageError> {
         match argument {
             Short('h') | Long("help") => return Ok(Command::Help),
             Long("json") if matches!(command, Some("status" | "check")) => json = true,
+            Long("force") if command == Some("link") => force = true,
             Long("lift") if command == Some("lockdown") => lift = true,
             Long("for")
                 if matches!(command, Some("open" | "extend" | "relay")) && lasting.is_none() =>
@@ -198,12 +207,12 @@ pub fn parse() -> Result<Command, UsageError> {
                     _ => DEFAULT_LIFETIME,
                 },
             }),
-            "join" => Command::RelayJoin(Request::RelayJoin {
-                code: words.next()?,
+            "join" => Command::RelayJoin {
+                code: words.0.next(),
                 link: name,
                 member,
                 group,
-            }),
+            },
             "cancel" => Command::RelayCancel {
                 member: words.next()?,
             },
@@ -262,7 +271,7 @@ pub fn parse() -> Result<Command, UsageError> {
     if (command.as_str(), action.as_str()) == ("link", "remove") {
         let link = words.next()?;
         words.end()?;
-        return Ok(Command::LinkRemove { link });
+        return Ok(Command::LinkRemove { link, force });
     }
     let change = match (command.as_str(), action.as_str()) {
         ("group", "add") => Change::GroupAdd {

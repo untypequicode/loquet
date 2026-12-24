@@ -4,9 +4,19 @@
 
 let
   cfg = config.services.loquet;
+  # Le même que dans `src/bin/loquetd/relay_sync.rs`.
+  account = "loquet-relay-sync";
 in
 {
   config = lib.mkIf cfg.enable {
+    # Le seul compte que le pare-feu laisse parler à un relais. loquetd ne lui répond que pour
+    # cela.
+    users.users.${account} = {
+      isSystemUser = true;
+      group = account;
+    };
+    users.groups.${account} = { };
+
     # loquetd garde ce fichier tant qu'il reste quelque chose à demander, même après un
     # redémarrage. Une demande faite pendant l'arrêt du service le relance.
     systemd.paths.loquet-relay-sync = {
@@ -28,8 +38,11 @@ in
         Restart = "on-failure";
         RestartSec = 5;
 
-        # Le seul programme de Loquet qui parle au réseau. Il reste root, car le pare-feu ne
-        # laisse que lui joindre le relais, mais sans aucun droit.
+        # Le seul programme de Loquet qui parle au réseau. Son groupe en plus ouvre le socket
+        # de loquetd.
+        User = account;
+        Group = account;
+        SupplementaryGroups = [ "loquet" ];
         CapabilityBoundingSet = "";
         InaccessiblePaths = [
           "-/run/loquetd"
