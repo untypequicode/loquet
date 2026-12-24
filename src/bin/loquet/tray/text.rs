@@ -11,6 +11,8 @@ pub struct Texts {
     pub permanent: &'static str,
     /// `{group}`, et `{details}` : ce qui est ouvert et le temps restant.
     pub close: &'static str,
+    /// `{}` : le nom, `{details}` : avec qui et le temps restant.
+    pub stop_share: &'static str,
     pub open: &'static str,
     /// Après le nom du groupe. `{}` : les services.
     pub sensitive: &'static str,
@@ -43,6 +45,7 @@ pub const FRENCH: Texts = Texts {
     unreachable: "Loquet ne répond pas",
     permanent: "Permanent : {}",
     close: "Fermer {group} ({details})",
+    stop_share: "Arrêter le partage : {} ({details})",
     open: "Ouvrir pour 2 h",
     sensitive: " (accès sensible : {})",
     cut: "Tout couper",
@@ -72,6 +75,7 @@ pub const ENGLISH: Texts = Texts {
     unreachable: "Loquet is not responding",
     permanent: "Permanent: {}",
     close: "Close {group} ({details})",
+    stop_share: "Stop sharing: {} ({details})",
     open: "Open for 2 h",
     sensitive: " (sensitive access: {})",
     cut: "Cut everything",

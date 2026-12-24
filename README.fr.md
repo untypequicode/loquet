@@ -15,6 +15,7 @@ Tu veux montrer à un ami le site que tu développes, héberger une partie pour 
 - **Une coupure d'urgence.** `!` dans l'interface, ou `loquet lockdown`, coupe tous les groupes d'un coup. Elle survit à un redémarrage, jusqu'à ce que tu la lèves avec ton mot de passe.
 - **Les accès sensibles sont signalés.** SSH, bases de données, bureau à distance et autres demandent ton mot de passe à chaque fois, pour 8 heures au maximum, quels que soient le nom ou la plage de ports.
 - **Une réponse quand ça ne marche pas.** `loquet check bob 3000` dit si Bob peut joindre ce port et, sinon, pourquoi.
+- **Donner un fichier en une commande.** `loquet share ./photos --with bob`, ou glisse le dossier dans l'interface : Bob ouvre l'adresse dans son navigateur, pendant 2 heures. Aucun serveur web à lancer, aucun port à retenir.
 - **Des noms plutôt que des adresses.** `http://bob-desktop:3000` fonctionne, sur ce PC seulement.
 - **Tout ton trafic par un serveur, quand tu veux.** `loquet vpn on` fait passer tout Internet par un lien WireGuard, DNS compris. Si le tunnel tombe, rien ne passe à côté.
 - **Tes propres machines restent reliées.** Les appareils de ton compte Tailscale se joignent librement, même pendant une coupure d'urgence.
@@ -75,7 +76,20 @@ loquet extend jeux --for 1h
 loquet close jeux
 ```
 
-`loquet status` montre tout et `loquet --help` liste les commandes. Pour les scripts, `status`, `check` et `vpn` acceptent `--json`.
+`loquet status` montre tout et `loquet --help` liste les commandes. Pour les scripts, `status`, `check`, `vpn` et `share list` acceptent `--json`.
+
+### Partager un fichier ou un dossier
+
+```sh
+loquet share ./maquette.html --with bob        # 2 heures par défaut, donne l'adresse à envoyer
+loquet share ./photos --with jeux --for 1j     # un membre, un groupe, ou mes-pc
+loquet share list
+loquet share stop
+```
+
+Dans l'interface, appuie sur `p` ou glisse le fichier dans le terminal. Seuls ceux que tu as choisis peuvent ouvrir l'adresse, avec ou sans Loquet de leur côté. C'est en lecture seule : les fichiers cachés ne sont jamais servis, et rien ne mène hors du dossier. Un dossier montre son `index.html`, ou la liste de ses fichiers, et un gros téléchargement peut reprendre.
+
+Le partage continue quand tu fermes le terminal. Il finit à l'heure prévue, avec `share stop`, à la déconnexion ou au redémarrage, et les téléchargements en cours sont coupés. Un fichier seul que ton éditeur remplace est à partager à nouveau : partage son dossier pour continuer à le modifier.
 
 ### Des groupes déclarés dans NixOS
 

@@ -397,6 +397,19 @@ in
         mouse("Dismiss", id)
         run(f'group remove "{name}"')
 
+    with subtest("la fin d'un partage s'annonce et se prolonge de même"):
+        pc.succeed("echo x > /home/owner/a.txt")
+        run("share /home/owner/a.txt --with bob --for 304s")
+        id, popup = wait_for_popup(20)
+        t.assertEqual(popup["body"], "a.txt: bob, encore 5 min")
+        mouse("Click", id)
+        wait_for_no_popup()
+        pc.wait_until_succeeds(loquet("share list") + " | grep -E 'encore 3[45] min'", timeout=10)
+        bob.succeed(http(8000) + "a.txt")
+        run("share stop")
+        bob.fail(http(8000) + "a.txt")
+        nothing_runs()
+
     with subtest("deux ouvertures sont annoncées chacune, une seule fois"):
         before = len(history())
         run("open jeux --for 304s", "open jeux --member bob --for 308s")

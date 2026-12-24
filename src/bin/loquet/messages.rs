@@ -262,6 +262,34 @@ pub struct Messages {
     pub other_link: &'static str,
     pub relay_in_use: &'static str,
     pub leaves_relay: &'static str,
+    pub shares: &'static str,
+    pub no_shares: &'static str,
+    /// `{}` : le nom, `{with}` et `{left}`.
+    pub shared: &'static str,
+    /// `{}` : le chemin, le nom ou le détail concerné.
+    pub share_link: &'static str,
+    pub share_by_name: &'static str,
+    pub share_group: &'static str,
+    pub share_with_whom: &'static str,
+    pub share_unknown: &'static str,
+    pub share_ambiguous: &'static str,
+    pub unknown_share: &'static str,
+    pub several_shares: &'static str,
+    pub share_as_root: &'static str,
+    pub share_not_started: &'static str,
+    pub share_no_file: &'static str,
+    pub share_unreadable: &'static str,
+    pub share_not_a_file: &'static str,
+    pub share_strange_name: &'static str,
+    pub share_too_wide: &'static str,
+    pub share_hidden: &'static str,
+    pub share_system: &'static str,
+    pub nobody_to_share_with: &'static str,
+    pub port_taken: &'static str,
+    pub no_free_port: &'static str,
+    pub too_many_shares: &'static str,
+    pub shared_with_group: &'static str,
+    pub share_failed: &'static str,
     /// Ce que seule l'interface affiche.
     pub tray: tray::text::Texts,
     pub tui: Texts,
@@ -277,6 +305,13 @@ Utilisation :
   loquet open <groupe> [--member <membre>] [<autorisation>] [--for <durée> | --until-reboot]
   loquet extend <groupe> [--member <membre>] [<autorisation>] [--for <durée>]
   loquet close <groupe> [--member <membre>] [<autorisation>]
+
+  loquet share <chemin> --with <membre, groupe ou mes-pc> [--for <durée>]
+                                                      Sert un fichier ou un dossier en lecture seule,
+                                                      2 h par défaut, et donne l'adresse à envoyer
+  loquet share list [--json]                          Affiche les partages en cours et leurs adresses
+  loquet share extend [<numéro ou nom>] [--for <durée>]
+  loquet share stop [<numéro ou nom>]                 Inutile de préciser s'il n'y en a qu'un
 
   loquet lockdown                                     Coupe tous les groupes, même après un redémarrage
   loquet lockdown --lift                              Lève la coupure, demande le mot de passe
@@ -631,6 +666,32 @@ ou ajoute « --force » en ligne de commande s'il n'existe plus.",
     other_link: "Le groupe « {} » est joint par un autre lien. Choisis-en un autre avec « --group <groupe> ». Rien n'a changé.",
     relay_in_use: "Ces membres sont encore joints par ce relais : {}. Retire-les d'abord, pour que le relais les oublie aussi.",
     leaves_relay: "« {} » sera aussi retiré du relais, dès qu'il répond.",
+    shares: "Partages",
+    no_shares: "Aucun partage en cours.",
+    shared: "« {} » est partagé avec {with}, {left} :",
+    share_link: "C'était un lien vers {} : c'est ce chemin-là qui est partagé.",
+    share_by_name: "si ce PC est connu là-bas sous ce nom",
+    share_group: "le groupe {}",
+    share_with_whom: "Dis avec qui partager : « --with », puis un membre, un groupe ou mes-pc.",
+    share_unknown: "Aucun membre ni groupe « {} ». Pour tes propres machines : « --with mes-pc ».",
+    share_ambiguous: "« {} » est à la fois un membre et un groupe. Choisis avec « --member » ou « --group », à la place de « --with ».",
+    unknown_share: "Aucun partage « {} ». « loquet share list » les affiche.",
+    several_shares: "Plusieurs partages correspondent. Donne le numéro d'un seul :",
+    share_as_root: "Un partage ne se fait jamais en root. Lance cette commande avec ton compte.",
+    share_not_started: "Le partage n'a pas démarré. Il faut une session ouverte avec ton compte. ({})",
+    share_no_file: "Il n'y a rien ici : {}",
+    share_unreadable: "Ton compte ne peut pas lire : {}",
+    share_not_a_file: "Ce n'est ni un fichier, ni un dossier : {}",
+    share_strange_name: "Le nom de ce fichier n'est pas lisible par un navigateur. Renomme-le : {}",
+    share_too_wide: "Loquet ne partage ni la racine, ni un dossier personnel entier : il contient des clés et des mots de passe. Partage un dossier plus précis que {}",
+    share_hidden: "Loquet ne partage rien de caché : ces fichiers contiennent souvent des clés ou des mots de passe. Copie ailleurs ce que tu veux partager. {}",
+    share_system: "Loquet ne partage pas les dossiers du système, qui peuvent contenir des secrets. Copie ailleurs ce que tu veux partager. {}",
+    nobody_to_share_with: "Personne ne pourrait joindre ce partage : aucun de leurs appareils n'a d'adresse en ce moment.",
+    port_taken: "Le port {} sert déjà, ou donne un accès sensible.",
+    no_free_port: "Tous les ports de 8000 à 8999 servent déjà.",
+    too_many_shares: "Il y a déjà trop de partages. Arrêtes-en un avec « loquet share stop ».",
+    shared_with_group: "Un partage est en cours avec tout le groupe « {} ». Arrête-le d'abord avec « loquet share stop ». Rien n'a changé.",
+    share_failed: "Le partage n'a pas démarré : {}",
     tray: tray::text::FRENCH,
     tui: text::FRENCH,
 };
@@ -645,6 +706,13 @@ Usage:
   loquet open <group> [--member <member>] [<permission>] [--for <duration> | --until-reboot]
   loquet extend <group> [--member <member>] [<permission>] [--for <duration>]
   loquet close <group> [--member <member>] [<permission>]
+
+  loquet share <path> --with <member, group or own-devices> [--for <duration>]
+                                                      Serves a file or a folder read-only, for 2 h by
+                                                      default, and gives the address to send
+  loquet share list [--json]                          Shows the current shares and their addresses
+  loquet share extend [<number or name>] [--for <duration>]
+  loquet share stop [<number or name>]                No need to say which one if there is only one
 
   loquet lockdown                                   Cut all groups, even after a reboot
   loquet lockdown --lift                            Lift the lockdown, asks for the password
@@ -999,6 +1067,32 @@ or add \"--force\" on the command line if it no longer exists.",
     other_link: "The group \"{}\" is reached through another link. Choose another one with \"--group <group>\". Nothing changed.",
     relay_in_use: "These members are still reached through this relay: {}. Remove them first, so that the relay forgets them too.",
     leaves_relay: "\"{}\" will also be removed from the relay, as soon as it responds.",
+    shares: "Shares",
+    no_shares: "Nothing is shared.",
+    shared: "\"{}\" is shared with {with}, {left}:",
+    share_link: "This was a link to {}: that path is what is shared.",
+    share_by_name: "if this PC is known there by this name",
+    share_group: "the group {}",
+    share_with_whom: "Say who to share with: \"--with\", then a member, a group or own-devices.",
+    share_unknown: "No member or group \"{}\". For your own machines: \"--with own-devices\".",
+    share_ambiguous: "\"{}\" is both a member and a group. Choose with \"--member\" or \"--group\", instead of \"--with\".",
+    unknown_share: "No share \"{}\". \"loquet share list\" shows them.",
+    several_shares: "Several shares match. Give the number of only one:",
+    share_as_root: "Sharing is never done as root. Run this command from your own account.",
+    share_not_started: "The share did not start. Your account needs an open session. ({})",
+    share_no_file: "There is nothing here: {}",
+    share_unreadable: "Your account cannot read: {}",
+    share_not_a_file: "This is neither a file nor a folder: {}",
+    share_strange_name: "A browser cannot read the name of this file. Rename it: {}",
+    share_too_wide: "Loquet shares neither the root folder nor a whole home folder: it contains keys and passwords. Share a more precise folder than {}",
+    share_hidden: "Loquet shares nothing hidden: these files often contain keys or passwords. Copy what you want to share elsewhere. {}",
+    share_system: "Loquet does not share system folders, which may contain secrets. Copy what you want to share elsewhere. {}",
+    nobody_to_share_with: "Nobody could reach this share: none of their devices has an address right now.",
+    port_taken: "Port {} is already used, or gives a sensitive access.",
+    no_free_port: "Every port from 8000 to 8999 is already used.",
+    too_many_shares: "There are already too many shares. Stop one with \"loquet share stop\".",
+    shared_with_group: "A share is in progress with the whole group \"{}\". First stop it with \"loquet share stop\". Nothing changed.",
+    share_failed: "The share did not start: {}",
     tray: tray::text::ENGLISH,
     tui: text::ENGLISH,
 };
@@ -1015,6 +1109,7 @@ impl Messages {
             }
             UsageError::InvalidAddress(address) => format!("{}{address}", self.invalid_address),
             UsageError::InvalidPort(port) => format!("{}{port}", self.invalid_port),
+            UsageError::ShareWithWhom => self.share_with_whom.to_owned(),
             UsageError::InvalidDuration(duration) => {
                 format!("{}{duration}", self.invalid_duration)
             }
@@ -1101,6 +1196,13 @@ impl Messages {
             Refusal::OtherLink(group) => (self.other_link, group.clone()),
             Refusal::RelayPending(count) => (self.relay_pending, count.to_string()),
             Refusal::RelayInUse(members) => (self.relay_in_use, members.join(", ")),
+            Refusal::NobodyToShareWith => (self.nobody_to_share_with, String::new()),
+            Refusal::PortTaken(port) => (self.port_taken, port.to_string()),
+            Refusal::NoFreePort => (self.no_free_port, String::new()),
+            Refusal::TooManyShares => (self.too_many_shares, String::new()),
+            Refusal::UnknownShare(number) => (self.unknown_share, number.to_string()),
+            Refusal::SharedWithGroup(group) => (self.shared_with_group, group.clone()),
+            Refusal::ShareFailed(error) => (self.share_failed, error.clone()),
             Refusal::AddressConflict(address, kind) => (
                 self.address_refused,
                 format!("{address}, {}", self.conflict_reason(kind)),

@@ -347,6 +347,20 @@ in
         shows("closed", timeout=130)
         t.assertEqual(openings(), [])
 
+    with subtest("un partage apparaît, et s'arrête depuis le menu"):
+        pc.succeed("echo x > /home/owner/a.txt")
+        run("share /home/owner/a.txt --with bob")
+        item = shows("open")
+        t.assertEqual(item["ToolTip"][2], "1 accès ouvert")
+        t.assertIn("a.txt: bob, jusqu", item["ToolTip"][3])
+        bob.succeed(http(8000) + "a.txt")
+        label = find(menu(), "Arrêter le partage")["label"]
+        t.assertRegex(label, r"^Arrêter le partage : a.txt \(bob, encore (2 h|1 h 59 min)\)$")
+        click("Arrêter le partage")
+        shows("closed")
+        bob.fail(http(8000) + "a.txt")
+        t.assertNotIn("shares", status())
+
     with subtest("un accès sensible sans personne pour donner le mot de passe est refusé"):
         click("admin")
         notified(REFUSED, "Mot de passe non donné")
