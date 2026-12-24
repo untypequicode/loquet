@@ -153,6 +153,16 @@ in
           })
         ];
         environment.pathsToLink = [ "/share/applications" ];
+        # La place d'alice sur le même serveur, à importer.
+        environment.etc."autre.conf".text = ''
+          [Interface]
+          PrivateKey = ${common.wireguard.keys.alice.private}
+          Address = ${common.wireguard.addresses.alice}/24
+          [Peer]
+          PublicKey = ${common.wireguard.keys.server.public}
+          Endpoint = ${common.wireguard.endpoint}
+          AllowedIPs = 0.0.0.0/0
+        '';
 
         users.users.owner.linger = true;
         systemd.user = {
@@ -430,6 +440,34 @@ in
         # L'éteindre lui a fait perdre ses routes.
         for address in [PC, BOB]:
             server.succeed(f"ip route replace {address} dev wg0")
+
+    with subtest("un lien importé demande le mot de passe la première fois, ici comme dans l'interface"):
+        run("import /etc/autre.conf")
+        click("Tout Internet par lq-autre")
+        pc.wait_until_succeeds("grep full-tunnel /tmp/asked", timeout=15)
+        t.assertNotIn("full_tunnel", status())
+        pc.succeed("touch /tmp/password")
+        pc.wait_until_succeeds("grep 'lq-autre (actif)' /tmp/items", timeout=30)
+        click("Arrêter")
+        pc.wait_until_succeeds("grep '\"OverlayIconName\": \"\"' /tmp/items", timeout=15)
+        pc.succeed("rm /tmp/password /tmp/asked")
+        click("Tout Internet par lq-autre")
+        pc.wait_until_succeeds("grep 'lq-autre (actif)' /tmp/items", timeout=30)
+        pc.fail("test -e /tmp/asked")
+        run("vpn off", "link remove lq-autre", "import /etc/autre.conf")
+        click("Ouvrir Loquet")
+        sees("GROUPES")
+        keys("v")
+        sees("lq-autre")
+        keys("Enter")
+        pc.wait_until_succeeds("grep full-tunnel /tmp/asked", timeout=15)
+        sees("Ton mot de passe est demandé dans une autre fenêtre")
+        t.assertNotIn("full_tunnel", status())
+        pc.succeed("touch /tmp/password")
+        sees("⇄ lq-autre · actif")
+        keys("q")
+        run("vpn off", "link remove lq-autre")
+        pc.succeed("rm /tmp/password /tmp/asked")
         bob.wait_until_succeeds(http(80), timeout=60)
 
     with subtest("Loquet injoignable se voit, son retour aussi"):

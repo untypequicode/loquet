@@ -66,6 +66,11 @@ pub struct Network {
     links: BTreeSet<String>,
     /// Les plages joignables sans passerelle, avec leur interface.
     local: BTreeSet<(Prefix, String)>,
+    /// Les réseaux des adresses de ce PC, avec leur interface. Une route qu'annonce la box
+    /// n'y est pas.
+    connected: BTreeSet<(Prefix, String)>,
+    /// Les interfaces qui mènent à une passerelle.
+    uplinks: BTreeSet<String>,
     /// Sans état du réseau, toutes les adresses sont désactivées.
     unreadable: bool,
 }
@@ -88,6 +93,20 @@ struct Route {
     hop: Hop,
     #[serde(default)]
     nexthops: Vec<Hop>,
+}
+
+/// Une interface, telle que l'affiche `ip -json address`.
+#[derive(Deserialize)]
+struct Interface {
+    ifname: Option<String>,
+    #[serde(default)]
+    addr_info: Vec<OwnAddress>,
+}
+
+#[derive(Deserialize)]
+struct OwnAddress {
+    local: Option<IpAddr>,
+    prefixlen: Option<u8>,
 }
 
 #[derive(Deserialize)]
@@ -145,6 +164,19 @@ impl Network {
             network.add(route, links);
         }
 
+        let shown = run("ip", &["-json", "address", "show"])?;
+        for interface in serde_json::from_slice::<Vec<Interface>>(&shown.stdout)? {
+            let Some(name) = interface.ifname.filter(|name| !links.contains_key(name)) else {
+                continue;
+            };
+            for own in interface.addr_info {
+                if let (Some(address), Some(length)) = (own.local, own.prefixlen) {
+                    let range = Prefix { address, length }.network();
+                    network.connected.insert((range, name.clone()));
+                }
+            }
+        }
+
         let endpoints = run("wg", &["show", "all", "endpoints"])?;
         let endpoints = String::from_utf8_lossy(&endpoints.stdout);
         network.servers.extend(endpoints.lines().filter_map(|line| {
@@ -179,6 +211,9 @@ impl Network {
             let gateway = hop.gateway.or(hop.via.map(|via| via.host));
             has_gateway |= gateway.is_some();
             self.gateways.extend(gateway);
+        }
+        if has_gateway && let Some(interface) = &route.dev {
+            self.uplinks.insert(interface.clone());
         }
         // Les adresses de lien local changent avec chaque conteneur, et sont toutes
         // refusées par `conflict`.
@@ -270,6 +305,16 @@ impl Network {
             .flat_map(|(_, addresses)| addresses)
             .copied()
             .collect()
+    }
+
+    /// Les réseaux des adresses de ce PC, avec leur interface.
+    pub fn connected(&self) -> impl Iterator<Item = (&Prefix, &str)> {
+        let connected = self.connected.iter();
+        connected.map(|(range, name)| (range, name.as_str()))
+    }
+
+    pub fn is_uplink(&self, interface: &str) -> bool {
+        self.uplinks.contains(interface)
     }
 
     /// Les plages joignables sans passerelle, avec leur interface.
@@ -382,6 +427,25 @@ impl fmt::Display for Prefix {
 }
 
 impl Prefix {
+    /// La plage entière à laquelle appartient cette adresse.
+    fn network(self) -> Self {
+        let address = match self.address {
+            IpAddr::V4(address) => {
+                let rest = u32::MAX.checked_shr(self.length.into()).unwrap_or(0);
+                IpAddr::V4((address.to_bits() & !rest).into())
+            }
+            IpAddr::V6(address) => {
+                let rest = u128::MAX.checked_shr(self.length.into()).unwrap_or(0);
+                IpAddr::V6((address.to_bits() & !rest).into())
+            }
+        };
+        Self { address, ..self }
+    }
+
+    pub fn length(&self) -> u8 {
+        self.length
+    }
+
     pub fn is_ipv6(&self) -> bool {
         self.address.is_ipv6()
     }
@@ -458,4 +522,23 @@ fn name_servers(file: &[u8]) -> Vec<IpAddr> {
             address.and(words.next())?.split('%').next()?.parse().ok()
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn networks() {
+        for (own, network) in [
+            ("192.168.1.20/24", "192.168.1.0/24"),
+            ("10.233.1.1", "10.233.1.1/32"),
+            ("10.1.2.3/0", "0.0.0.0/0"),
+            ("fd91::20/64", "fd91::/64"),
+            ("fd90::2", "fd90::2/128"),
+        ] {
+            let own = Prefix::parse(own).unwrap();
+            assert_eq!(own.network().to_string(), network);
+        }
+    }
 }

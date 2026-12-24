@@ -246,7 +246,8 @@ Utilisation :
   loquet link remove <lien>                           Oublie un lien importé et sa clé
 
   loquet vpn on <lien>                                Fait passer tout Internet par ce lien, jusqu'à
-                                                      « vpn off » ou au redémarrage
+                                                      « vpn off » ou au redémarrage. Demande le mot de
+                                                      passe la première fois, pour un lien importé
   loquet vpn off
   loquet vpn [list] [--json]                          Affiche les liens qui peuvent le faire
 
@@ -503,7 +504,7 @@ Retire-le d'abord avec « loquet device detach ».",
     no_tailscale: "« {} » n'est associé à aucun appareil Tailscale. Rien n'a changé.",
     only_tailscale: "Le groupe « {} » n'est joignable que par Tailscale, et un groupe déclaré dans NixOS \
 ne l'est que par WireGuard. Il ne peut pas être exporté.",
-    can_carry_internet: "Pour y faire passer tout Internet : loquet vpn on {}",
+    can_carry_internet: "Pour y faire passer tout Internet : loquet vpn on {}\nLa première fois, ton mot de passe est demandé.",
     tunnel_only: "pour le tunnel complet seulement",
     internet_during_tunnel: ", et tout Internet pendant le tunnel complet",
     full_tunnel: "Tunnel complet",
@@ -561,7 +562,8 @@ Usage:
   loquet link remove <link>                         Forget an imported link and its key
 
   loquet vpn on <link>                              Send all Internet traffic through this link,
-                                                    until \"vpn off\" or a reboot
+                                                    until \"vpn off\" or a reboot. Asks for the
+                                                    password the first time, for an imported link
   loquet vpn off
   loquet vpn [list] [--json]                        Show the links that can do it
 
@@ -818,7 +820,7 @@ First remove it with \"loquet device detach\".",
     no_tailscale: "\"{}\" is not attached to any Tailscale device. Nothing changed.",
     only_tailscale: "The group \"{}\" can only be reached through Tailscale, and a group declared in NixOS \
 only through WireGuard. It cannot be exported.",
-    can_carry_internet: "To send all Internet traffic through it: loquet vpn on {}",
+    can_carry_internet: "To send all Internet traffic through it: loquet vpn on {}\nThe first time, your password is needed.",
     tunnel_only: "for the full tunnel only",
     internet_during_tunnel: ", and the whole Internet during the full tunnel",
     full_tunnel: "Full tunnel",

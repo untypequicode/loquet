@@ -656,16 +656,15 @@ impl App {
                     self.start(Request::Change(change), purpose);
                 }
             }
-            Action::Tunnel(link) => {
-                self.info(match &link {
-                    Some(link) => fill(self.texts().tunnel_starting, &[link]),
-                    None => self.texts().tunnel_stopping.to_owned(),
-                });
-                let request = match link {
-                    Some(link) => Request::VpnOn { link },
-                    None => Request::VpnOff,
-                };
-                self.start(request, Purpose::Tunnel);
+            Action::Tunnel(None) => {
+                self.info(self.texts().tunnel_stopping);
+                self.start(Request::VpnOff, Purpose::Tunnel(false));
+            }
+            Action::Tunnel(Some(link)) => {
+                if !self.is_asking_already() {
+                    self.info(fill(self.texts().tunnel_starting, &[&link]));
+                    self.start(Request::VpnOn { link }, Purpose::Tunnel(true));
+                }
             }
             Action::Confirm(request) => self.confirm(request),
             Action::KeepOriginal(path) => {

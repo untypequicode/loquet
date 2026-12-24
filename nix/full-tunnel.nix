@@ -24,6 +24,13 @@ let
     "suspend-then-hibernate.target"
   ];
 
+  # Le même fichier que dans `src/bin/loquetd/tunnel.rs`.
+  restoreBarrier = pkgs.writeShellScript "loquet-barrier" ''
+    if [ -e /run/loquetd/barrier.nft ]; then
+      ${lib.getExe pkgs.nftables} -f /run/loquetd/barrier.nft
+    fi
+  '';
+
   away = lib.filterAttrs (_: link: link.startAwayFrom != null) cfg.links;
 in
 {
@@ -60,7 +67,9 @@ in
                   default = true;
                   description = ''
                     Si le réseau local, comme une imprimante ou un NAS, reste joignable pendant le
-                    tunnel. Seulement celui où ce PC est branché, sauf son serveur DNS.
+                    tunnel. Seulement celui où ce PC est branché, sauf son serveur DNS. Ailleurs,
+                    un réseau aux mêmes adresses que chez toi passe alors avant le tien : mets
+                    `false`, ou déclare tes machines comme membres du lien.
                   '';
                 };
 
@@ -155,6 +164,8 @@ in
         ExecStopPost = "${loquetd} restore-dns ${cfg.configFile}";
         Restart = "on-failure";
         RestartSec = 2;
+        # systemd-resolved peut ne plus répondre.
+        TimeoutStopSec = 5;
 
         RuntimeDirectory = "loquetd";
         RuntimeDirectoryMode = "0700";
@@ -182,6 +193,39 @@ in
         SystemCallFilter = [ "@system-service" ];
         # Tout le monde doit pouvoir lire /etc/resolv.conf.
         UMask = "0022";
+      };
+    };
+
+    # Le blocage a sa propre table, que le pare-feu ne touche pas. Sauf s'il est réglé pour
+    # tout vider à chaque chargement, comme sur les plus vieilles configurations.
+    systemd.services.nftables.serviceConfig = lib.mkIf config.networking.nftables.flushRuleset {
+      ExecStartPost = [ "-${restoreBarrier}" ];
+      ExecReload = lib.mkAfter [ "-${restoreBarrier}" ];
+      ExecStopPost = [ "-${restoreBarrier}" ];
+    };
+
+    # Ne fait rien, et ne s'arrête que si Loquet s'en va : sans lui, rien ne pourrait plus
+    # rendre Internet. Une mise à jour ou une autre configuration n'y touche pas.
+    systemd.services.loquet-full-tunnel-removal = {
+      description = "Fin du tunnel complet si Loquet est retiré";
+      wantedBy = [ "multi-user.target" ];
+      # Arrêté avant loquetd, à qui il parle.
+      after = [
+        "loquetd.socket"
+        "loquetd.service"
+        "nftables.service"
+      ];
+      restartIfChanged = false;
+      path = [
+        pkgs.iproute2
+        pkgs.nftables
+        pkgs.wireguard-tools
+      ];
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = "${lib.getExe' pkgs.coreutils "true"}";
+        ExecStop = "${loquetd} forget-tunnel /etc/${cfg.configPath} /var/lib/loquet/groups.json";
       };
     };
 

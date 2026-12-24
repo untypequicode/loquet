@@ -2,9 +2,10 @@
 //!
 //! Tout est dans le noyau : une fois en place, il tient sans loquetd. Deux barrières
 //! empêchent Internet de passer à côté :
-//! - une table de routes à part, qui refuse ce que le lien ne prend pas. Elle reste même
-//!   sans le lien, et sans le pare-feu ;
-//! - des règles du pare-feu, dans [`RUNTIME_DIR`], qu'un rechargement garde.
+//! - une table de routes à part, qui refuse ce que le lien ne prend pas ;
+//! - une table du pare-feu à part, qui refuse ce qui sort ailleurs.
+//!
+//! Elles restent même sans le lien, et quand le pare-feu du système est arrêté.
 //!
 //! Le trafic chiffré du lien porte une marque, qui le fait passer à côté des deux.
 
@@ -15,15 +16,21 @@ use std::{
     io::{self, ErrorKind},
     net::{IpAddr, SocketAddr},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Command, Output},
+    thread,
+    time::{Duration, Instant},
 };
 
-use loquet::protocol::{FullTunnel, OnFailure, TunnelState};
+use loquet::{
+    protocol::{FullTunnel, OnFailure, TunnelState},
+    wireguard::LINK_PREFIX,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::{
     Config, Link,
     filter::{self, ACCEPT, RUNTIME_DIR, addresses, replace_file, set},
+    imports::is_imported,
     links::{self, run},
     network::{Network, Prefix, endpoint_address},
 };
@@ -41,14 +48,7 @@ const WATCH_UNIT: &str = "loquet-full-tunnel.service";
 const ENCRYPTED: &str = "91";
 
 /// Remplies ici. Vides sans tunnel. Dans `nix/filter.nix`.
-const CHAINS: [&str; 6] = [
-    "tunnel_mark",
-    "tunnel_in",
-    "tunnel_out",
-    "tunnel_forward",
-    "tunnel_block_out",
-    "tunnel_block_forward",
-];
+const CHAINS: [&str; 4] = ["tunnel_mark", "tunnel_in", "tunnel_out", "tunnel_forward"];
 
 /// Les réseaux locaux possibles. Un réseau public ne peut pas en être un : sinon, une box
 /// malveillante ferait passer à côté du tunnel les adresses de son choix.
@@ -63,15 +63,28 @@ const PRIVATE: [&str; 6] = [
 const PRIVATE4: &str = "{ 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16 }";
 const PRIVATE6: &str = "{ fc00::/7, fe80::/10 }";
 
+/// Le plus grand réseau local. Une box choisit aussi la taille du sien : sans limite, elle
+/// prendrait toutes les adresses privées, dont celles que le tunnel sert à joindre.
+const LARGEST4: u8 = 16;
+const LARGEST6: u8 = 64;
+
+/// Les adresses de Tailscale. Quand il est là, elles ne sont qu'à lui.
+const TAILSCALE4: &str = "100.64.0.0/10";
+const TAILSCALE6: &str = "fd7a:115c:a1e0::/48";
+
+/// La table du blocage. À part de celle de `nix/filter.nix` : elle reste quand le pare-feu
+/// s'arrête.
+const BARRIER: &str = "loquet_barrier";
+
 const REJECT: &str = "reject with icmpx admin-prohibited\n";
 
 /// Les priorités de nos règles de routage, avant celles de Tailscale (5210) : son trafic
 /// chiffré suit ainsi le tunnel.
 const ENCRYPTED_RULE: u32 = 5200;
 const NEEDED_RULE: u32 = 5201;
-const DNS_RULE: u32 = 5202;
-const LAN_RULE: u32 = 5203;
-const TAILSCALE_RULE: u32 = 5204;
+const TAILSCALE_RULE: u32 = 5202;
+const DNS_RULE: u32 = 5203;
+const LAN_RULE: u32 = 5204;
 const INTERNET_RULE: u32 = 5205;
 
 /// Ce que Loquet retient du tunnel demandé, jusqu'au redémarrage.
@@ -119,6 +132,11 @@ fn state_file() -> PathBuf {
 
 fn rules_file() -> PathBuf {
     file("tunnel.nft")
+}
+
+/// Le blocage, prêt pour `nft -f`. Le même chemin que dans `nix/full-tunnel.nix`.
+fn barrier_file() -> PathBuf {
+    file("barrier.nft")
 }
 
 /// Ce que dit [`crate::watch`] du serveur. Absent tant qu'il ne sait pas.
@@ -191,6 +209,8 @@ type Rule = Vec<&'static str>;
 struct Plan {
     /// Le contenu des chaînes.
     filter: String,
+    /// Le blocage. Absent quand Internet peut passer en direct.
+    barrier: Option<String>,
     /// Les liens dont le trafic chiffré passe à côté du tunnel.
     marked: BTreeSet<String>,
     /// Pour l'IPv4, puis l'IPv6.
@@ -260,15 +280,23 @@ fn is_physical(interface: &str) -> bool {
 }
 
 /// Un réseau qui n'existe que dans ce PC, comme ceux de Docker.
-fn is_inside(interface: &str) -> bool {
+fn is_inside(network: &Network, interface: &str) -> bool {
     const ETHERNET: &str = "1";
     let kind = fs::read_to_string(format!("/sys/class/net/{interface}/type"));
-    kind.is_ok_and(|kind| kind.trim() == ETHERNET) && !is_physical(interface)
+    kind.is_ok_and(|kind| kind.trim() == ETHERNET)
+        && !is_physical(interface)
+        && !network.is_uplink(interface)
 }
 
 fn is_private(range: &Prefix) -> bool {
     let mut private = PRIVATE.iter().filter_map(|range| Prefix::parse(range));
     private.any(|private| range.is_in(&private))
+}
+
+fn is_tailscale(range: &Prefix) -> bool {
+    let ranges = [TAILSCALE4, TAILSCALE6].into_iter();
+    let mut ranges = ranges.filter_map(Prefix::parse);
+    ranges.any(|tailscale| range.is_in(&tailscale) || tailscale.is_in(range))
 }
 
 fn family(range: &Prefix) -> &'static str {
@@ -289,13 +317,25 @@ impl Plan {
         let allow_lan = options.allow_lan && link.is_some();
         let marked = marked(config, network, name);
 
-        let is_local = |(range, interface): &(&Prefix, &str)| {
-            Some(*interface) != config.tailscale.as_deref() && is_private(range)
+        let is_ours = |(range, interface): &(&Prefix, &str)| {
+            let tailscale = config.tailscale.as_deref();
+            Some(*interface) != tailscale
+                && is_private(range)
+                && !(tailscale.is_some() && is_tailscale(range))
         };
-        let (inside, lan): (Vec<_>, Vec<_>) = network
-            .local()
-            .filter(is_local)
-            .partition(|(_, interface)| is_inside(interface));
+        let inside = network.local().filter(is_ours);
+        let inside: Vec<_> = inside
+            .filter(|(_, interface)| is_inside(network, interface))
+            .collect();
+        // Le réseau de sa propre adresse, et lui seul : une box peut aussi annoncer des
+        // routes vers d'autres.
+        let lan = network.connected().filter(is_ours);
+        let lan: Vec<_> = lan
+            .filter(|(range, interface)| {
+                let largest = if range.is_ipv6() { LARGEST6 } else { LARGEST4 };
+                range.length() >= largest && !is_inside(network, interface)
+            })
+            .collect();
 
         let mut routes = [BTreeSet::new(), BTreeSet::new()];
         let mut rules = [BTreeMap::new(), BTreeMap::new()];
@@ -346,12 +386,18 @@ impl Plan {
             let others = others.filter(|(name, _)| !marked.contains(name));
             let others: Vec<SocketAddr> = others.map(|(_, server)| *server).collect();
             let members: Vec<IpAddr> = network.members_during(name).into_iter().collect();
-            let exchanges = exchanges(name, link, &others, &members);
+            let exchanges = exchanges(name, link, &others, &members, config.tailscale.is_some());
             chains.extend(exchanges);
         }
-        if blocks {
-            chains.extend(barrier(&inside, allow_lan.then_some(&lan)));
-        }
+        let barrier = blocks.then(|| {
+            let outside: BTreeSet<&str> = network
+                .local()
+                .chain(network.connected())
+                .map(|(_, interface)| interface)
+                .filter(|interface| !is_inside(network, interface))
+                .collect();
+            barrier(config, &inside, &outside, allow_lan.then_some(&lan))
+        });
         let chains = CHAINS.iter().map(|chain| {
             let rules = chains.get(chain).map_or("", String::as_str);
             filter::block(chain, rules)
@@ -359,6 +405,7 @@ impl Plan {
 
         Ok(Self {
             filter: chains.collect(),
+            barrier,
             marked,
             routes,
             rules,
@@ -386,7 +433,8 @@ fn routing(is_ipv6: bool, allow_lan: bool, has_tailscale: bool) -> BTreeMap<u32,
                 false => vec!["ipproto", "udp", "dport", "67", "lookup", "main"],
             },
         ),
-        // Avant le réseau local : son serveur DNS ne doit rien voir.
+        // Avant le réseau local : son serveur DNS ne doit rien voir. Après Tailscale, qui
+        // répond lui-même au sien.
         (DNS_RULE, vec!["dport", "53", "lookup", TABLE]),
         (INTERNET_RULE, vec!["not", "fwmark", MARK, "lookup", TABLE]),
     ]);
@@ -413,6 +461,7 @@ fn exchanges(
     link: &Link,
     others: &[SocketAddr],
     members: &[IpAddr],
+    has_tailscale: bool,
 ) -> BTreeMap<&'static str, String> {
     let (mut inward, mut outward) = (String::new(), String::new());
     let (from, to) = (format!("iifname \"{name}\""), format!("oifname \"{name}\""));
@@ -447,6 +496,16 @@ fn exchanges(
                 "{from} {family} saddr {dns} {port} sport 53 {reply} {ACCEPT}"
             );
         }
+        if has_tailscale {
+            // Sans `tailscaled`, ce qui est pour Mes PC ne doit pas aller chez un autre.
+            let tailscale = if family == "ip6" {
+                TAILSCALE6
+            } else {
+                TAILSCALE4
+            };
+            _ = writeln!(outward, "{to} {family} daddr {tailscale} return");
+            _ = writeln!(forward, "{to} {family} daddr {tailscale} return");
+        }
         if let Some(members) = addresses(members, family) {
             _ = writeln!(outward, "{to} {family} daddr {members} return");
             _ = writeln!(inward, "{from} {family} saddr {members} return");
@@ -480,10 +539,14 @@ fn exchanges(
 }
 
 /// Ce qui a encore le droit de passer hors des liens. Tout le reste est refusé.
+///
+/// `outside` : les interfaces qui mènent hors de ce PC.
 fn barrier(
+    config: &Config,
     inside: &[(&Prefix, &str)],
+    outside: &BTreeSet<&str>,
     lan: Option<&Vec<(&Prefix, &str)>>,
-) -> BTreeMap<&'static str, String> {
+) -> String {
     let ranges = |ranges: &[(&Prefix, &str)]| -> String {
         ranges
             .iter()
@@ -493,12 +556,37 @@ fn barrier(
             })
             .collect()
     };
-    // Un pont tout neuf, que loquetd n'a pas encore vu, est déjà joignable.
+    let quote = |names: Vec<&str>| set(names.iter().map(|name| format!("\"{name}\"")));
+    // Un pont tout neuf, que loquetd n'a pas encore vu, est déjà joignable. Pas un pont qui
+    // mène au réseau local.
+    let known = if outside.is_empty() {
+        String::new()
+    } else {
+        let outside = quote(outside.iter().copied().collect());
+        format!("oifname != {outside} ")
+    };
     let bridges = format!(
-        "meta oifkind \"bridge\" ip daddr {PRIVATE4} accept\n\
-         meta oifkind \"bridge\" ip6 daddr {PRIVATE6} accept\n"
+        "{known}meta oifkind \"bridge\" ip daddr {PRIVATE4} accept\n\
+         {known}meta oifkind \"bridge\" ip6 daddr {PRIVATE6} accept\n"
     );
-    let mut common = ranges(inside);
+    // Les liens ont leur propre filtrage, et s'arrêtent avec lui.
+    let imported = format!("{LINK_PREFIX}*");
+    let links = config.links.keys().map(String::as_str);
+    let links = links.filter(|link| !is_imported(link));
+    let links = links
+        .chain([imported.as_str()])
+        .chain(config.tailscale.as_deref());
+    let links = format!("oifname {} accept\n", quote(links.collect()));
+
+    let mut common = String::new();
+    if config.tailscale.is_some() {
+        // Une box ne doit pas se faire passer pour un appareil de Mes PC.
+        common += &format!(
+            "ip daddr {TAILSCALE4} {REJECT}\
+             ip6 daddr {TAILSCALE6} {REJECT}"
+        );
+    }
+    common += &ranges(inside);
     // Aussi le DNS chiffré : le serveur DNS du réseau local ne doit rien voir.
     common += &format!("meta l4proto {{ tcp, udp }} th dport {{ 53, 853 }} {REJECT}");
     common += &bridges;
@@ -507,7 +595,7 @@ fn barrier(
         common += "ip6 daddr fe80::/10 accept\n";
     }
 
-    let mut out = String::from("oifname \"lo\" accept\n");
+    let mut out = String::from("oifname \"lo\" accept\n") + &links;
     _ = writeln!(
         out,
         "meta mark {MARK} meta l4proto udp ct label set {ENCRYPTED} accept"
@@ -524,10 +612,22 @@ fn barrier(
                 ip protocol igmp accept\n";
     }
     out += REJECT;
-    BTreeMap::from([
-        ("tunnel_block_out", out),
-        ("tunnel_block_forward", common + REJECT),
-    ])
+    // Après la table de Loquet, qui dit d'abord ce qui passe par les liens.
+    let base = |hook: &str, rules: &str| {
+        let start = format!("type filter hook {hook} priority filter + 1; policy accept;\n");
+        filter::block(hook, &(start + rules))
+    };
+    let out = base("output", &out);
+    let forward = base("forward", &(links + &common + REJECT));
+    format!(
+        "{}table inet {BARRIER} {{\n{out}{forward}}}\n",
+        no_barrier()
+    )
+}
+
+/// Les deux commandes ne ratent pas, même sans cette table.
+fn no_barrier() -> String {
+    format!("table inet {BARRIER}\ndelete table inet {BARRIER}\n")
 }
 
 const FAMILIES: [&str; 2] = ["-4", "-6"];
@@ -565,7 +665,18 @@ fn shown_routes(family: usize, table: &str) -> io::Result<Vec<ShownRoute>> {
     if shown.stdout.trim_ascii().is_empty() {
         return Ok(Vec::new());
     }
-    Ok(serde_json::from_slice(&shown.stdout)?)
+    let mut shown: Vec<ShownRoute> = serde_json::from_slice(&shown.stdout)?;
+    for route in &mut shown {
+        route.dst = canonical(&route.dst);
+    }
+    Ok(shown)
+}
+
+/// `ip` n'affiche pas la longueur d'une adresse seule. Sans la remettre, la même route
+/// semblerait à refaire sans fin.
+fn canonical(destination: &str) -> String {
+    // Rien pour `default`.
+    Prefix::parse(destination).map_or_else(|| destination.to_owned(), |range| range.to_string())
 }
 
 /// Les adresses des membres des autres liens, telles que les liens les ont prises.
@@ -688,7 +799,7 @@ fn set_rules(family: usize, wanted: &BTreeMap<u32, Rule>) -> io::Result<()> {
 }
 
 /// Met le noyau d'accord avec ce tunnel, ou sans aucun. Les liens sont déjà réglés.
-/// `is_new` : le propriétaire vient de le demander.
+/// `is_new` : le propriétaire vient de le demander. C'est alors à lui de lancer le suivi.
 pub fn apply(
     config: &Config,
     network: &Network,
@@ -708,13 +819,11 @@ pub fn apply(
 
     // Un rechargement ne doit pas perdre ces règles, même si la suite échoue.
     replace_file(&rules_file(), plan.filter.as_bytes())?;
-    let filtered = if is_loaded {
-        load(&plan.filter)
-    } else {
-        // Le pare-feu est arrêté, et les liens aussi. Les routes bloquent encore.
-        Ok(())
-    };
-    let mut result = filtered.and(mark(config, &plan.marked));
+    let mut result = block(plan.barrier.as_deref());
+    if is_loaded {
+        result = result.and(load(&plan.filter));
+    }
+    result = result.and(mark(config, &plan.marked));
     for (family, routes) in plan.routes.iter().enumerate() {
         result = result.and(set_routes(family, routes));
     }
@@ -725,18 +834,54 @@ pub fn apply(
     if plan.accepted.is_none() && is_loaded && config.links.contains_key(&tunnel.link) {
         result = result.and(links::launch(&tunnel.link));
     }
-    // Il change le DNS avant de se dire prêt.
-    let verb = if is_new { "restart" } else { "start" };
-    result.and(run("systemctl", &[verb, WATCH_UNIT]).map(drop))
+    result
 }
 
-fn remove(config: &Config) -> io::Result<()> {
+/// Lance ou arrête le suivi, sans attendre : systemd-resolved peut être bloqué, et la
+/// coupure d'urgence ne doit pas attendre avec lui.
+pub fn follow(is_on: bool) -> io::Result<()> {
+    let verb = if is_on { "start" } else { "stop" };
+    run("systemctl", &[verb, "--no-block", WATCH_UNIT]).map(drop)
+}
+
+/// Le DNS est réglé, ou rendu, quand le suivi a fini de démarrer ou de s'arrêter.
+pub fn wait_for_dns(timeout: Duration) {
+    let start = Instant::now();
+    let show = ["show", "--property=Job", "--value", WATCH_UNIT];
+    // Vide, ou zéro selon la version, sans travail en cours.
+    let is_done = |job: Output| matches!(job.stdout.trim_ascii(), b"" | b"0");
+    while !run("systemctl", &show).is_ok_and(is_done) {
+        if start.elapsed() > timeout {
+            eprintln!("the DNS is not set yet");
+            return;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Le blocage, ou aucun. Un fichier le rend si tout le pare-feu est vidé.
+fn block(barrier: Option<&str>) -> io::Result<()> {
+    let Some(barrier) = barrier else {
+        filter::load(&no_barrier())?;
+        return remove_file(&barrier_file());
+    };
+    replace_file(&barrier_file(), barrier.as_bytes())?;
+    filter::load(barrier)
+}
+
+fn is_blocking() -> io::Result<bool> {
+    let table = Command::new("nft")
+        .args(["list", "table", "inet", BARRIER])
+        .output()?;
+    Ok(table.status.success())
+}
+
+/// Enlève tout, même si une étape échoue.
+pub fn remove(config: &Config) -> io::Result<()> {
     if !state_file().try_exists()? {
         return Ok(());
     }
-    // Rend le DNS avant d'ouvrir le chemin : une question pour celui du tunnel ne doit pas
-    // partir à côté.
-    let mut result = run("systemctl", &["stop", WATCH_UNIT]).map(drop);
+    let mut result = Ok(());
     for family in [0, 1] {
         result = result.and(set_rules(family, &BTreeMap::new()));
         result = result.and(set_routes(family, &BTreeSet::new()));
@@ -746,6 +891,7 @@ fn remove(config: &Config) -> io::Result<()> {
     if filter::is_loaded()? {
         result = result.and(load(""));
     }
+    result = result.and(block(None));
     remove_file(&health_file())?;
     result.and(remove_file(&state_file()))
 }
@@ -783,6 +929,12 @@ pub fn is_applied(config: &Config, network: &Network, tunnel: Option<&Tunnel>) -
     if filter != plan.filter.as_bytes() || !accepts || wrong.next().is_some() {
         return Ok(false);
     }
+    let barrier = fs::read(barrier_file()).unwrap_or_default();
+    if barrier != plan.barrier.as_deref().unwrap_or_default().as_bytes()
+        || is_blocking()? != plan.barrier.is_some()
+    {
+        return Ok(false);
+    }
     for (family, routes) in plan
         .routes
         .iter()
@@ -795,4 +947,22 @@ pub fn is_applied(config: &Config, network: &Network, tunnel: Option<&Tunnel>) -
         }
     }
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn single_addresses_are_ranges() {
+        for (shown, kept) in [
+            ("10.233.1.2", "10.233.1.2/32"),
+            ("10.233.1.2/32", "10.233.1.2/32"),
+            ("fd91::2", "fd91::2/128"),
+            ("172.17.0.0/16", "172.17.0.0/16"),
+            ("default", "default"),
+        ] {
+            assert_eq!(canonical(shown), kept);
+        }
+    }
 }

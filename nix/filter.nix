@@ -113,7 +113,6 @@ in
           jump own_wireguard_out
           oifname @links goto to_link
           jump stays_on_link
-          jump tunnel_block_out
         }
 
         # Ce PC ne sert de passage ni vers les autres machines, ni depuis elles, sauf
@@ -127,7 +126,6 @@ in
           oifname @links goto through_link
           jump not_spoofed
           jump stays_on_link
-          jump tunnel_block_forward
         }
 
         # Une machine d'un autre réseau qui utilise l'adresse d'un membre : les réponses
@@ -187,8 +185,9 @@ in
         include "/run/loquetd/groups.nf[t]"
 
         # Remplies par loquetd pendant un tunnel complet, et à part des groupes : la coupure
-        # d'urgence n'y touche pas. Les trois du milieu disent ce qui passe par lui en plus
-        # des membres, les deux dernières ce qui peut encore passer à côté.
+        # d'urgence n'y touche pas. Les trois dernières disent ce qui passe par lui en plus
+        # des membres. Ce qui peut encore passer à côté est dans une autre table, qui reste
+        # quand le pare-feu s'arrête (`src/bin/loquetd/tunnel.rs`).
         chain tunnel_mark {
         }
         chain tunnel_in {
@@ -196,10 +195,6 @@ in
         chain tunnel_out {
         }
         chain tunnel_forward {
-        }
-        chain tunnel_block_out {
-        }
-        chain tunnel_block_forward {
         }
         include "/run/loquetd/tunnel.nf[t]"
 

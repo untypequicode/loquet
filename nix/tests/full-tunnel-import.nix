@@ -135,7 +135,9 @@ in
     with subtest("ce qui ne fait pas passer tout Internet est refusé"):
         refused("vpn on partiel", "AllowedIPs = 0.0.0.0/0")
         # Le DNS ne connaît pas son serveur : Internet n'est pas bloqué pour autant.
-        refused("vpn on perdu", "n'a pas démarré")
+        status_code, output = pc.execute(loquet("vpn on perdu", "root"))
+        t.assertEqual(status_code, 1)
+        t.assertIn("n'a pas démarré", output)
         t.assertIsNone(tunnel())
         pc.wait_until_fails("ip link show lq-perdu", timeout=10)
         exits_by(DIRECT, DIRECT6)
@@ -149,6 +151,33 @@ in
         t.assertIn("lq-maison", run("link list"))
         refused("vpn on maison", "importe-la à nouveau")
         pc.succeed("systemctl stop loquetd.service", "cp -a /tmp/kept.json /var/lib/loquet/groups.json")
+
+    with subtest("n'importe quel programme peut importer un lien, pas y mettre tout le trafic"):
+        for _ in range(2):
+            refused("vpn on maison", "Mot de passe non donné")
+        t.assertIsNone(tunnel())
+        exits_by(DIRECT, DIRECT6)
+        run("vpn on maison", "vpn off", user="root")
+        # Ensuite, plus rien n'est demandé, même après un arrêt de loquetd.
+        pc.succeed("systemctl stop loquetd.service")
+        run("vpn on maison", "vpn off")
+        # Sauf si le lien est remplacé, même par le même.
+        run("link remove lq-maison", "import /etc/maison.conf")
+        refused("vpn on maison", "Mot de passe non donné")
+        run("vpn on maison", "vpn on bureau", "vpn off", user="root")
+
+    with subtest("un lien remplacé pendant qu'il démarre n'hérite pas du mot de passe"):
+        run("group add piege", "group link piege lq-perdu", "member add piege eve", user="root")
+        run("device add eve poste 10.91.0.9", "open piege")
+        pc.execute("(" + loquet("vpn on perdu", "root") + ") >/tmp/on 2>&1 &")
+        pc.succeed("sleep 2")
+        run("link remove lq-perdu", "import /etc/bureau.conf --name perdu")
+        run("group link piege lq-perdu", "open piege")
+        pc.wait_until_succeeds("test -s /tmp/on", timeout=20)
+        t.assertIn("Rien n'a changé", pc.succeed("cat /tmp/on"))
+        t.assertIsNone(tunnel())
+        run("group remove piege", "link remove lq-perdu")
+        exits_by(DIRECT, DIRECT6)
 
     with subtest("sans aucun groupe, tout Internet passe par un lien importé"):
         with NoLeak("on"):

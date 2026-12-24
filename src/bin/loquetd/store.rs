@@ -98,6 +98,14 @@ impl Store {
         &self.links
     }
 
+    /// Permet d'y faire passer tout Internet. Retiré puis importé à nouveau, il faudra le
+    /// redemander.
+    pub fn approve_link(&mut self, name: &str) {
+        if let Some(link) = self.links.get_mut(name) {
+            link.approved = true;
+        }
+    }
+
     /// `only_link` : le lien des groupes qui n'en ont pas choisi, à garder pour eux.
     pub fn add_link(&mut self, name: String, link: Imported, only_link: Option<String>) {
         for group in self.groups.values_mut() {

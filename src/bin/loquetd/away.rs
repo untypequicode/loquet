@@ -32,7 +32,7 @@ pub struct Home {
 }
 
 /// Une passerelle répond aussitôt, même une box qui refuse le ping.
-const ANSWERS_WITHIN: Duration = Duration::from_secs(2);
+const ANSWERS_WITHIN: Duration = Duration::from_secs(4);
 
 type Places = BTreeMap<String, Place>;
 
@@ -84,7 +84,7 @@ pub fn follow(config: &Config, tunnel: Option<&Tunnel>) -> io::Result<bool> {
         };
         let place = match home.place() {
             Ok(place) => place,
-            // Dans le doute, le lien reste comme il est, et systemd fait réessayer.
+            // Dans le doute, le lien reste comme il est.
             Err(error) => {
                 result = Err(io::Error::other(format!("{name}: {error}")));
                 continue;
@@ -127,7 +127,8 @@ struct Neighbor {
 }
 
 impl Home {
-    /// Rien sans réseau.
+    /// Rien sans réseau, ou si aucune passerelle ne répond : le prochain changement de
+    /// réseau fera redemander.
     fn place(&self) -> io::Result<Option<Place>> {
         let family = if self.gateway.is_ipv6() { "-6" } else { "-4" };
         let shown = run(
@@ -141,16 +142,21 @@ impl Home {
         if routes.is_empty() {
             return Ok(None);
         }
+        let mut place = None;
         for route in routes {
             if route.gateway != Some(self.gateway) {
+                place = Some(Place::Away);
                 continue;
             }
             let Some(interface) = route.dev else { continue };
-            if self.mac_on(&interface)?.eq_ignore_ascii_case(&self.mac) {
-                return Ok(Some(Place::Home));
+            // Une carte muette ne dit rien des autres.
+            match self.mac_on(&interface)? {
+                Some(mac) if mac.eq_ignore_ascii_case(&self.mac) => return Ok(Some(Place::Home)),
+                Some(_) => place = Some(Place::Away),
+                None => eprintln!("{interface}: the gateway does not answer"),
             }
         }
-        Ok(Some(Place::Away))
+        Ok(place)
     }
 
     /// L'adresse MAC de cette passerelle, demandée au réseau. Le noyau peut encore
@@ -158,11 +164,11 @@ impl Home {
     ///
     /// Une seule question, à la seule passerelle : c'est celle que le noyau pose de toute
     /// façon avant de lui parler, donc aucune box n'y est sourde et aucun filtre ne l'arrête.
-    fn mac_on(&self, interface: &str) -> io::Result<String> {
+    fn mac_on(&self, interface: &str) -> io::Result<Option<String>> {
         let gateway = self.gateway.to_string();
         let target = [gateway.as_str(), "dev", interface];
         if let Some(mac) = confirmed(&target)? {
-            return Ok(mac);
+            return Ok(Some(mac));
         }
         // Il peut ne rien connaître.
         _ = run("ip", &[&["neigh", "del"], &target[..]].concat());
@@ -174,10 +180,10 @@ impl Home {
         while start.elapsed() < ANSWERS_WITHIN {
             thread::sleep(Duration::from_millis(100));
             if let Some(mac) = confirmed(&target)? {
-                return Ok(mac);
+                return Ok(Some(mac));
             }
         }
-        Err(io::Error::other("the gateway does not answer"))
+        Ok(None)
     }
 }
 

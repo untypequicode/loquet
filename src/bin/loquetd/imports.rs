@@ -45,6 +45,9 @@ pub struct Imported {
     /// Absent pour un lien importé avant que Loquet ne le retienne.
     #[serde(default)]
     carries: Carries,
+    /// Le mot de passe a été donné pour y faire passer tout Internet.
+    #[serde(default)]
+    pub approved: bool,
 }
 
 impl Imported {
@@ -74,6 +77,7 @@ impl From<&WireguardConfig> for Imported {
             has_preshared_key: config.preshared_key.is_some(),
             dns: config.dns.clone(),
             carries: config.carries,
+            approved: false,
         }
     }
 }

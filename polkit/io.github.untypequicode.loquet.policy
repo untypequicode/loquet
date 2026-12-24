@@ -18,6 +18,18 @@
     </defaults>
   </action>
 
+  <action id="io.github.untypequicode.loquet.full-tunnel">
+    <description>Send all Internet traffic through an imported Loquet link</description>
+    <description xml:lang="fr">Faire passer tout Internet par un lien importé dans Loquet</description>
+    <message>Authentication is required to send all Internet traffic through this link for the first time</message>
+    <message xml:lang="fr">Ton mot de passe est demandé pour faire passer tout Internet par ce lien pour la première fois</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin</allow_active>
+    </defaults>
+  </action>
+
   <action id="io.github.untypequicode.loquet.lift-lockdown">
     <description>Lift the Loquet lockdown</description>
     <description xml:lang="fr">Lever la coupure d'urgence de Loquet</description>

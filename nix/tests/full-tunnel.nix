@@ -190,7 +190,7 @@ in
         t.assertEqual(pc.succeed("ip route show table 27761 2>/dev/null || true").strip(), "")
         t.assertEqual(dns(), dns_before)
         t.assertNotIn("0x6c71", pc.succeed("wg show all fwmark"))
-        pc.fail("nft list chain inet loquet tunnel_block_out | grep reject")
+        pc.fail("nft list table inet loquet_barrier")
         pc.fail("systemctl is-active loquet-full-tunnel.service")
 
     start_all()
