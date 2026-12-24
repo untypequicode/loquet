@@ -6,7 +6,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
-    net::{IpAddr, Ipv4Addr},
+    net::{IpAddr, Ipv4Addr, SocketAddr},
     os::fd::AsFd,
     path::Path,
     time::{Duration, Instant},
@@ -21,9 +21,11 @@ use rustix::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Link,
+    Config, Link,
     filter::{RUNTIME_DIR, replace_file},
-    links::run,
+    links::{is_running, run},
+    own_devices::DeclaredDevice,
+    store::Store,
 };
 
 /// Le réseau pour lequel les liens sont réglés.
@@ -49,9 +51,18 @@ pub struct Network {
     /// Les adresses de ce PC, et celles de diffusion.
     own: BTreeSet<Prefix>,
     gateways: BTreeSet<IpAddr>,
-    /// Les serveurs WireGuard : passer par le lien pour les joindre le couperait.
-    servers: BTreeSet<IpAddr>,
+    /// Les serveurs WireGuard, après le nom de leur interface. Un lien qui passerait par
+    /// lui-même pour joindre le sien ne marcherait pas.
+    servers: BTreeSet<(String, IpAddr)>,
+    /// Les adresses que chaque lien peut prendre, même quand rien n'est ouvert.
+    behind: BTreeMap<String, BTreeSet<IpAddr>>,
+    /// Les appareils de Mes PC que déclare NixOS.
+    own_devices: BTreeSet<IpAddr>,
+    /// Les liens que le propriétaire démarre lui-même, et qui sont arrêtés.
+    left_stopped: BTreeSet<String>,
     dns: BTreeSet<IpAddr>,
+    /// Les liens de Loquet.
+    links: BTreeSet<String>,
     /// Les plages joignables sans passerelle, avec leur interface.
     local: BTreeSet<(Prefix, String)>,
     /// Sans état du réseau, toutes les adresses sont désactivées.
@@ -91,8 +102,8 @@ struct Via {
 }
 
 impl Network {
-    pub fn read(links: &BTreeMap<String, Link>) -> Self {
-        Self::try_read(links).unwrap_or_else(|error| {
+    pub fn read(config: &Config, store: &Store) -> Self {
+        Self::try_read(config, store).unwrap_or_else(|error| {
             eprintln!("cannot read the network, all member addresses are disabled: {error}");
             Self {
                 unreadable: true,
@@ -101,12 +112,31 @@ impl Network {
         })
     }
 
-    fn try_read(links: &BTreeMap<String, Link>) -> io::Result<Self> {
+    fn try_read(config: &Config, store: &Store) -> io::Result<Self> {
         let mut network = Self::default();
+        for group in config.groups(store) {
+            let Some(link) = group.link else { continue };
+            let devices = group.members.into_iter().flat_map(|member| member.devices);
+            let behind = network.behind.entry(link).or_default();
+            behind.extend(devices.flat_map(|device| device.addresses));
+        }
+        for device in &config.own_devices {
+            let behind = network.behind.entry(device.link.clone()).or_default();
+            behind.extend(&device.addresses);
+            network.own_devices.extend(&device.addresses);
+        }
+
+        let links = &config.clone().with_imported(store).links;
         // Un lien arrêté n'est pas dans les réponses de `ip` ni de `wg`.
-        for link in links.values() {
+        for (name, link) in links {
             network.own.extend(link.addresses.iter().map(Prefix::host));
-            network.servers.extend(endpoint_address(&link.endpoint));
+            let server = link.endpoint.as_deref().and_then(endpoint_address);
+            let server = server.map(|server| (name.clone(), server.ip()));
+            network.servers.extend(server);
+            network.links.insert(name.clone());
+            if !link.auto_start && !is_running(name) {
+                network.left_stopped.insert(name.clone());
+            }
         }
 
         let routes = run("ip", &["-json", "route", "show", "table", "all"])?;
@@ -116,10 +146,12 @@ impl Network {
 
         let endpoints = run("wg", &["show", "all", "endpoints"])?;
         let endpoints = String::from_utf8_lossy(&endpoints.stdout);
-        let endpoints = endpoints.lines().filter_map(|line| line.split('\t').nth(2));
-        network
-            .servers
-            .extend(endpoints.filter_map(endpoint_address));
+        network.servers.extend(endpoints.lines().filter_map(|line| {
+            let mut fields = line.split('\t');
+            let interface = fields.next()?;
+            let server = endpoint_address(fields.nth(1)?)?;
+            Some((interface.to_owned(), server.ip()))
+        }));
 
         for file in DNS_FILES {
             match fs::read(file) {
@@ -159,7 +191,17 @@ impl Network {
         }
     }
 
-    pub fn conflict(&self, address: &IpAddr) -> Option<ConflictKind> {
+    /// Le conflit d'une adresse de membre, sur le lien de son groupe s'il en a un.
+    fn conflict(&self, link: Option<&str>, address: &IpAddr) -> Option<ConflictKind> {
+        // Un appareil de Mes PC a tous les accès : il ne peut pas être aussi à un membre,
+        // qui prendrait sa route.
+        if self.own_devices.contains(address) {
+            return Some(ConflictKind::OwnDevice);
+        }
+        self.conflict_on_network(link, address)
+    }
+
+    fn conflict_on_network(&self, link: Option<&str>, address: &IpAddr) -> Option<ConflictKind> {
         if self.unreadable {
             return Some(ConflictKind::UnreadableNetwork);
         }
@@ -169,7 +211,7 @@ impl Network {
         if self.gateways.contains(address) {
             return Some(ConflictKind::Gateway);
         }
-        if self.servers.contains(address) {
+        if link.is_some_and(|link| self.is_server_for(link, address)) {
             return Some(ConflictKind::WireguardServer);
         }
         let (_, interface) = self
@@ -184,39 +226,84 @@ impl Network {
         })
     }
 
-    /// Pourquoi un lien ne doit pas prendre cette adresse. Rien s'il le peut.
-    pub fn forbids(&self, address: &IpAddr) -> Option<ConflictKind> {
-        self.conflict(address)
-            .filter(|kind| !matches!(kind, ConflictKind::LocalNetwork(_)))
+    /// Vrai si le lien a besoin de ce serveur : c'est le sien, ou celui d'un lien dans lequel
+    /// il passe. Dans une boucle, chaque lien a besoin de tous les serveurs.
+    fn is_server_for(&self, link: &str, address: &IpAddr) -> bool {
+        let mut needed = vec![link];
+        let mut index = 0;
+        while let Some(link) = needed.get(index).copied() {
+            index += 1;
+            for (_, server) in self.servers.iter().filter(|(name, _)| name == link) {
+                if server == address {
+                    return true;
+                }
+                for (carrier, behind) in &self.behind {
+                    if behind.contains(server) && !needed.contains(&carrier.as_str()) {
+                        needed.push(carrier);
+                    }
+                }
+            }
+        }
+        // D'un tunnel que Loquet ne gère pas, on ne sait pas où il passe.
+        let mut servers = self.servers.iter();
+        servers.any(|(name, server)| server == address && !self.links.contains(name))
+    }
+
+    /// Pourquoi un lien ne doit pas prendre l'adresse d'un membre. Rien s'il le peut.
+    pub fn forbids(&self, link: Option<&str>, address: &IpAddr) -> Option<ConflictKind> {
+        self.conflict(link, address).filter(is_blocking)
+    }
+
+    pub fn forbids_own_device(&self, link: &str, address: &IpAddr) -> Option<ConflictKind> {
+        self.conflict_on_network(Some(link), address)
+            .filter(is_blocking)
     }
 
     pub fn keep_usable(&self, groups: &mut [Group]) {
-        let members = groups.iter_mut().flat_map(|group| &mut group.members);
-        for device in members.flat_map(|member| &mut member.devices) {
-            device
-                .addresses
-                .retain(|address| self.forbids(address).is_none());
+        for group in groups {
+            let members = group.members.iter_mut();
+            for device in members.flat_map(|member| &mut member.devices) {
+                device
+                    .addresses
+                    .retain(|address| self.forbids(group.link.as_deref(), address).is_none());
+            }
         }
     }
 
     /// Tous les conflits, y compris ceux des groupes éteints.
-    pub fn conflicts(&self, groups: &[Group]) -> Vec<Conflict> {
+    pub fn conflicts(&self, groups: &[Group], own_devices: &[DeclaredDevice]) -> Vec<Conflict> {
         let mut conflicts = Vec::new();
-        for member in groups.iter().flat_map(|group| &group.members) {
-            for device in &member.devices {
-                for address in &device.addresses {
-                    let Some(kind) = self.conflict(address) else {
-                        continue;
-                    };
-                    let conflict = Conflict {
-                        member: member.name.clone(),
-                        device: device.name.clone(),
-                        address: *address,
-                        kind,
-                    };
-                    // Un membre peut être dans plusieurs groupes.
-                    if !conflicts.contains(&conflict) {
-                        conflicts.push(conflict);
+        let mut add = |link: Option<&str>, member: &str, device: &str, address, kind| {
+            // Un lien laissé arrêté ne prend rien : l'adresse mène au réseau local, comme
+            // le veut son propriétaire.
+            let is_expected = matches!(kind, ConflictKind::LocalNetwork(_))
+                && link.is_some_and(|link| self.left_stopped.contains(link));
+            let conflict = Conflict {
+                member: member.to_owned(),
+                device: device.to_owned(),
+                address,
+                kind,
+            };
+            // Un membre peut être dans plusieurs groupes.
+            if !is_expected && !conflicts.contains(&conflict) {
+                conflicts.push(conflict);
+            }
+        };
+        for own in own_devices {
+            for address in &own.addresses {
+                if let Some(kind) = self.conflict_on_network(Some(&own.link), address) {
+                    add(Some(&own.link), &own.name, &own.name, *address, kind);
+                }
+            }
+        }
+        for group in groups {
+            let link = group.link.as_deref();
+            for member in &group.members {
+                for device in &member.devices {
+                    for address in &device.addresses {
+                        if let Some(kind) = self.conflict(link, address) {
+                            add(link, &member.name, &device.name, *address, kind);
+                        }
                     }
                 }
             }
@@ -291,6 +378,11 @@ impl Prefix {
     }
 }
 
+/// Sur une adresse du réseau local, le lien l'emporte.
+fn is_blocking(kind: &ConflictKind) -> bool {
+    !matches!(kind, ConflictKind::LocalNetwork(_))
+}
+
 /// Une adresse qui ne désigne jamais un appareil au bout d'un lien.
 fn is_special(address: &IpAddr) -> bool {
     address.is_unspecified()
@@ -305,10 +397,11 @@ fn is_link_local(address: &IpAddr) -> bool {
 }
 
 /// `192.0.2.1:51820`, `[fe80::1%eth0]:51820`. Rien pour un nom ou `(none)`.
-fn endpoint_address(endpoint: &str) -> Option<IpAddr> {
-    let (host, _port) = endpoint.rsplit_once(':')?;
+pub fn endpoint_address(endpoint: &str) -> Option<SocketAddr> {
+    let (host, port) = endpoint.rsplit_once(':')?;
     let host = host.trim_start_matches('[').trim_end_matches(']');
-    host.split('%').next()?.parse().ok()
+    let address = host.split('%').next()?.parse().ok()?;
+    Some(SocketAddr::new(address, port.parse().ok()?))
 }
 
 fn name_servers(file: &[u8]) -> Vec<IpAddr> {

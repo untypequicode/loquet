@@ -77,7 +77,7 @@ in
         RemainAfterExit = true;
         Restart = "on-failure";
         RestartSec = 5;
-        ExecStart = "${lib.getExe' cfg.package "loquetd"} up /var/lib/loquet/groups.json %i";
+        ExecStart = "${lib.getExe' cfg.package "loquetd"} up /etc/${cfg.configPath} /var/lib/loquet/groups.json %i";
         # Aussi après un démarrage raté. L'interface peut alors ne pas exister.
         ExecStopPost = "-${lib.getExe' pkgs.iproute2 "ip"} link delete dev %i";
         LoadCredentialEncrypted = "wireguard:/var/lib/loquet/links/%i.cred";

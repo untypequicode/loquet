@@ -1,8 +1,18 @@
-# Mes PC suit le compte Tailscale
+# Mes PC suit le compte Tailscale, et ce que NixOS y déclare
 
 Tout appareil du compte Tailscale du propriétaire entre automatiquement dans Mes PC, où tout est ouvert. On évite ainsi de tenir une liste à la main sur chaque machine. Les appareils partagés par un autre compte en sont exclus.
 
 En contrepartie, la sécurité de Mes PC repose sur celle du compte Tailscale : quiconque en prend le contrôle peut y ajouter une machine et accéder à tout, y compris pendant une coupure d'urgence.
+
+## Par WireGuard
+
+WireGuard ne dit pas à qui est une machine. Un appareil joint par un lien WireGuard entre donc dans Mes PC seulement si NixOS le déclare (`services.loquet.ownDevices`), avec ou sans Tailscale à côté. Loquet n'en ajoute aucun de lui-même, ni en ligne de commande : cet accès complet se décide là où l'on a déjà les droits root.
+
+Ses règles sont chargées avec le pare-feu et rien ne les modifie ensuite. Elles ne dépendent ni de `loquetd`, ni du disque, ni de la coupure d'urgence.
+
+Son adresse est refusée pour un membre, sur tous les liens : le membre aurait un accès complet, ou prendrait sa route. La même machine peut quand même être à un membre par une autre adresse, avec les seules autorisations de ce membre sur ce lien.
+
+Le nom d'un appareil déclaré est un nom simple de Loquet, qui l'emporte sur celui d'un membre. Si Tailscale connaît un appareil du même nom, c'est la même machine, montrée une seule fois.
 
 ## Options écartées
 
