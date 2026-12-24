@@ -1,7 +1,7 @@
 //! Porte les demandes de ce PC à ses relais, et leurs réponses à `loquetd`.
 //!
-//! C'est un service à part (`loquet-relay-sync`), le seul de Loquet qui parle au réseau : il
-//! n'a aucun droit, ne lit aucune clé, et s'arrête quand il n'y a plus rien à demander.
+//! C'est un service à part (`loquet-relay-sync`), le seul de Loquet qui parle au réseau : il a
+//! son propre compte, ne lit aucune clé, et s'arrête quand il n'y a plus rien à demander.
 
 use std::{
     error::Error,
@@ -19,9 +19,28 @@ use loquet_control::{Answer, Envelope, MAX_MESSAGE};
 
 use crate::REFRESH_TIMEOUT;
 
+/// Le compte du service, dans `nix/relays.nix`.
+const ACCOUNT: &str = "loquet-relay-sync";
+
+/// Le numéro de ce compte. NixOS les met tous dans ce fichier.
+pub fn account() -> io::Result<u32> {
+    let accounts = fs::read_to_string("/etc/passwd")?;
+    let mut accounts = accounts.lines().map(|line| line.split(':'));
+    let account = accounts.find_map(|mut fields| {
+        (fields.next() == Some(ACCOUNT)).then(|| fields.nth(1)?.parse().ok())?
+    });
+    // Jamais root : il perdrait le droit de demander autre chose.
+    account
+        .filter(|account| *account != 0)
+        .ok_or_else(|| io::Error::other(format!("no account {ACCOUNT}")))
+}
+
 /// Pour chaque envoi d'une même demande.
 const ANSWER_TIMEOUT: Duration = Duration::from_secs(1);
 const TRIES: usize = 3;
+
+/// Un relais peut toujours répondre quelque chose de nouveau : il ne doit pas occuper ce PC.
+const MIN_PAUSE: Duration = Duration::from_secs(1);
 
 /// Vite au début, quand quelqu'un attend devant son écran, puis de moins en moins.
 fn pause(quiet_rounds: u32) -> Duration {
@@ -66,8 +85,9 @@ pub fn run() -> Result<(), Box<dyn Error>> {
             }
         }
         quiet_rounds = if changed { 0 } else { quiet_rounds + 1 };
+        thread::sleep(MIN_PAUSE);
         if !changed {
-            let until = Instant::now() + pause(quiet_rounds);
+            let until = Instant::now() + pause(quiet_rounds) - MIN_PAUSE;
             while Instant::now() < until {
                 thread::sleep(Duration::from_secs(1));
                 // Une nouvelle demande n'attend pas.
@@ -90,8 +110,25 @@ fn ask(request: &Request) -> io::Result<Response> {
     service.receive()
 }
 
+/// Vrai si l'adresse du relais mène bien à ce lien. Sinon, la demande partirait en clair vers
+/// une autre machine du réseau, qui pourrait y répondre.
+fn is_routed(task: &RelayTask) -> bool {
+    // Une adresse IPv4 y est écrite dans l'ordre des octets de la machine.
+    let target = format!("{:08X}", u32::from_ne_bytes(task.to.ip().octets()));
+    let routes = fs::read_to_string("/proc/net/route").unwrap_or_default();
+    routes.lines().any(|line| {
+        let fields: Vec<&str> = line.split_whitespace().collect();
+        fields.first() == Some(&task.link.as_str())
+            && fields.get(1) == Some(&target.as_str())
+            && fields.get(7) == Some(&"FFFFFFFF")
+    })
+}
+
 /// Rien si le relais ne répond pas.
 fn exchange(task: &RelayTask) -> Option<Answer> {
+    if !is_routed(task) {
+        return None;
+    }
     // Les réponses en retard d'une autre demande n'ont pas ce port.
     let socket = UdpSocket::bind((task.from, 0)).ok()?;
     socket.connect(task.to).ok()?;

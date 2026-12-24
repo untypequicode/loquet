@@ -1,12 +1,13 @@
 //! `loquet relay` : inviter quelqu'un par un relais, et répondre à une invitation.
 
 use std::{
+    io::{self, BufRead as _, Read as _},
     thread,
     time::{Duration, Instant},
 };
 
 use loquet::protocol::{Progress, RelayFailure, RelayGuest, RelayInfo, Request, Response};
-use loquet_control::{Refusal as RelayRefusal, Ticket};
+use loquet_control::{MAX_CODE, Refusal as RelayRefusal, Ticket};
 
 use crate::{ask, messages::Messages};
 
@@ -40,6 +41,17 @@ pub fn invite(request: &Request, messages: &Messages) -> Result<String, String> 
             Err(messages.relay_silent.to_owned())
         }
     }
+}
+
+/// Le code tapé ou collé, ou reçu d'un autre programme.
+pub fn read_code(messages: &Messages) -> Result<String, String> {
+    eprint!("{} ", messages.enter_code);
+    let mut code = String::new();
+    let mut input = io::stdin().lock().take(MAX_CODE as u64 + 2);
+    input
+        .read_line(&mut code)
+        .map_err(|error| error.to_string())?;
+    Ok(code.trim().to_owned())
 }
 
 pub fn join(request: &Request, messages: &Messages) -> Result<String, String> {

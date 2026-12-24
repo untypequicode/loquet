@@ -194,6 +194,9 @@ pub struct Messages {
     pub no_tailscale: &'static str,
     /// `{}` : le groupe.
     pub only_tailscale: &'static str,
+    pub enter_code: &'static str,
+    pub received_on_local_network: &'static str,
+    pub relay_pending: &'static str,
     pub contacting_relay: &'static str,
     pub invitation_ready: &'static str,
     pub only_known: &'static str,
@@ -248,10 +251,11 @@ Utilisation :
 
   loquet import <fichier> [--name <nom>]              Crée un lien depuis une config WireGuard
   loquet link list                                    Affiche les liens importés et ceux de NixOS
-  loquet link remove <lien>                           Oublie un lien importé et sa clé
+  loquet link remove <lien> [--force]                 Oublie un lien importé et sa clé
 
-  loquet relay join <code> [--member <membre>] [--group <groupe>] [--name <nom du lien>]
-                                                      Accepte l'invitation d'un relais ou d'un ami
+  loquet relay join [--member <membre>] [--group <groupe>] [--name <nom du lien>]
+                                                      Demande le code reçu d'un relais ou d'un ami, et
+                                                      accepte l'invitation
   loquet relay invite <membre> [--for <durée>] [--group <groupe>] [--relay <lien>]
                                                       Donne un code à usage unique, valable 24 h par
                                                       défaut. Demande le mot de passe
@@ -516,8 +520,12 @@ Retire-le d'abord avec « loquet device detach ».",
     no_tailscale: "« {} » n'est associé à aucun appareil Tailscale. Rien n'a changé.",
     only_tailscale: "Le groupe « {} » n'est joignable que par Tailscale, et un groupe déclaré dans NixOS \
 ne l'est que par WireGuard. Il ne peut pas être exporté.",
+    enter_code: "Code de l'invitation :",
+    received_on_local_network: "elle existe aussi sur le réseau local de ce PC",
+    relay_pending: "Le relais doit encore oublier des PC retirés : {}. Réessaie quand il répondra, \
+ou ajoute « --force » en ligne de commande s'il n'existe plus.",
     contacting_relay: "Le relais est contacté...",
-    invitation_ready: "Donne ce code à « {} », et à personne d'autre : il ne sert qu'une fois. De son côté : loquet relay join <code>\nRien ne lui est ouvert. Ce PC l'ajoutera de lui-même quand il aura répondu.",
+    invitation_ready: "Donne ce code à « {} », et à personne d'autre : il ne sert qu'une fois. De son côté : loquet relay join, puis ce code.\nRien ne lui est ouvert. Ce PC l'ajoutera de lui-même quand il aura répondu.",
     only_known: "Tu n'administres pas ce relais : ce code ne marche que pour quelqu'un qui y est déjà.",
     relay_silent: "Le relais ne répond pas. L'invitation est annulée : réessaie plus tard.",
     relay_silent_join: "Le relais n'a pas encore répondu. Loquet continue d'essayer : « loquet relay list » dit où il en est.",
@@ -532,7 +540,7 @@ ne l'est que par WireGuard. Il ne peut pas être exporté.",
     tampered: "La réponse reçue n'a pas été écrite avec ce code, ou une clé a été changée en chemin. Rien n'a été ajouté, et cette invitation ne vaut plus rien.",
     unsafe_address: "L'adresse donnée par le relais ou par l'autre PC sert déjà ici, ou ne peut pas servir. Rien n'a été ajouté.",
     cannot_add: "Le groupe ou le lien de cette invitation a changé entre-temps. Rien n'a été ajouté.",
-    no_relays: "Aucun relais. « loquet relay join <code> » en rejoint un.",
+    no_relays: "Aucun relais. « loquet relay join » en rejoint un.",
     may_invite: "tu l'administres",
     invited: "{}: invité, pas encore de réponse (reste {hours} h)",
     joining: "{}: t'a invité, en attente de son PC",
@@ -543,7 +551,7 @@ ne l'est que par WireGuard. Il ne peut pas être exporté.",
     expired_invitation: "Cette invitation a expiré. Demandes-en une autre.",
     own_invitation: "Cette invitation vient de ce PC : elle est pour quelqu'un d'autre.",
     no_invitation: "Aucune invitation en attente avec « {} ».",
-    no_relay: "Ce PC n'est sur aucun relais. Rejoins-en un avec « loquet relay join <code> ».",
+    no_relay: "Ce PC n'est sur aucun relais. Rejoins-en un avec « loquet relay join ».",
     several_relays: "Ce PC est sur plusieurs relais. Choisis-en un avec « --relay <lien> », parmi ceux de « loquet relay list ».",
     not_relay: "« {} » n'est pas le lien d'un relais rejoint par une invitation. « loquet relay list » les affiche.",
     other_link: "Le groupe « {} » est joint par un autre lien. Choisis-en un autre avec « --group <groupe> ». Rien n'a changé.",
@@ -569,10 +577,11 @@ Usage:
 
   loquet import <file> [--name <name>]              Create a link from a WireGuard config
   loquet link list                                  Show the imported links and those of NixOS
-  loquet link remove <link>                         Forget an imported link and its key
+  loquet link remove <link> [--force]               Forget an imported link and its key
 
-  loquet relay join <code> [--member <member>] [--group <group>] [--name <link name>]
-                                                    Accept the invitation of a relay or a friend
+  loquet relay join [--member <member>] [--group <group>] [--name <link name>]
+                                                    Ask for the code received from a relay or a
+                                                    friend, and accept the invitation
   loquet relay invite <member> [--for <duration>] [--group <group>] [--relay <link>]
                                                     Give a code that works once, for 24 h by default.
                                                     Asks for the password
@@ -837,8 +846,12 @@ First remove it with \"loquet device detach\".",
     no_tailscale: "\"{}\" is not attached to any Tailscale device. Nothing changed.",
     only_tailscale: "The group \"{}\" can only be reached through Tailscale, and a group declared in NixOS \
 only through WireGuard. It cannot be exported.",
+    enter_code: "Invitation code:",
+    received_on_local_network: "it also exists on the local network of this PC",
+    relay_pending: "The relay still has to forget removed PCs: {}. Try again once it responds, \
+or add \"--force\" on the command line if it no longer exists.",
     contacting_relay: "Contacting the relay...",
-    invitation_ready: "Give this code to \"{}\", and to nobody else: it works only once. On their side: loquet relay join <code>\nNothing is open to them. This PC will add them by itself once they answer.",
+    invitation_ready: "Give this code to \"{}\", and to nobody else: it works only once. On their side: loquet relay join, then this code.\nNothing is open to them. This PC will add them by itself once they answer.",
     only_known: "You do not run this relay: this code only works for someone who is already on it.",
     relay_silent: "The relay is not responding. The invitation is cancelled: try again later.",
     relay_silent_join: "The relay has not answered yet. Loquet keeps trying: \"loquet relay list\" tells how it is going.",
@@ -853,7 +866,7 @@ only through WireGuard. It cannot be exported.",
     tampered: "The answer received was not written with this code, or a key was changed on the way. Nothing was added, and this invitation is no longer valid.",
     unsafe_address: "The address given by the relay or by the other PC is already used here, or cannot be used. Nothing was added.",
     cannot_add: "The group or link of this invitation changed in the meantime. Nothing was added.",
-    no_relays: "No relays. \"loquet relay join <code>\" joins one.",
+    no_relays: "No relays. \"loquet relay join\" joins one.",
     may_invite: "you run it",
     invited: "{}: invited, no answer yet ({hours} h left)",
     joining: "{}: invited you, waiting for their PC",
@@ -864,7 +877,7 @@ only through WireGuard. It cannot be exported.",
     expired_invitation: "This invitation has expired. Ask for another one.",
     own_invitation: "This invitation comes from this PC: it is for someone else.",
     no_invitation: "No pending invitation with \"{}\".",
-    no_relay: "This PC is not on any relay. Join one with \"loquet relay join <code>\".",
+    no_relay: "This PC is not on any relay. Join one with \"loquet relay join\".",
     several_relays: "This PC is on several relays. Choose one with \"--relay <link>\", among those of \"loquet relay list\".",
     not_relay: "\"{}\" is not the link of a relay joined with an invitation. \"loquet relay list\" shows them.",
     other_link: "The group \"{}\" is reached through another link. Choose another one with \"--group <group>\". Nothing changed.",
@@ -962,6 +975,7 @@ impl Messages {
             Refusal::NotRelay(name) => (self.not_relay, name.escape_debug().to_string()),
             Refusal::InvalidLinkName(name) => return self.bad_link_name(name),
             Refusal::OtherLink(group) => (self.other_link, group.clone()),
+            Refusal::RelayPending(count) => (self.relay_pending, count.to_string()),
             Refusal::RelayInUse(members) => (self.relay_in_use, members.join(", ")),
             Refusal::AddressConflict(address, kind) => (
                 self.address_refused,
@@ -1008,6 +1022,7 @@ impl Messages {
     pub fn conflict_reason<'a>(&self, kind: &'a ConflictKind) -> &'a str {
         match kind {
             ConflictKind::LocalNetwork(interface) => interface,
+            ConflictKind::ReceivedOnLocalNetwork(_) => self.received_on_local_network,
             ConflictKind::OwnAddress => self.own_address,
             ConflictKind::OwnDevice => self.own_device_address,
             ConflictKind::Gateway => self.gateway,

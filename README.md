@@ -139,10 +139,10 @@ docker compose exec loquet-relay loquet-relay invite # a code for your PC
 Then on the PCs, with no file to edit:
 
 ```sh
-loquet relay join <code>        # on your PC, with the code of the server
+loquet relay join               # on your PC, then paste the code of the server
 loquet relay invite bob         # asks for your password, gives a code for Bob
 
-loquet relay join <code>        # on Bob's PC
+loquet relay join               # on Bob's PC, then the code
 ```
 
 You and Bob are now members on each other's PC, in a group named `relais`, with nothing open: `loquet permission add relais in Minecraft`, then `loquet open relais`. The code works once, for 24 hours. Give it to Bob through a safe channel: whoever uses it first takes his place. The relay itself cannot swap a key. If Bob's PC or yours is off, everything finishes by itself later. `loquet relay list` shows where things stand, and removing Bob also removes him from the relay.
