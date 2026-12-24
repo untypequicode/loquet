@@ -11,7 +11,7 @@ Aucun ne survit à l'autre. Si le serveur s'arrête, même brutalement, systemd 
 
 ## Qui peut le joindre
 
-Un partage ouvre un seul port, entre 8000 et 8999, à ses seuls destinataires : un membre, un groupe, ou Mes PC. Sa règle porte son échéance, comme celles des ouvertures (ADR 4).
+Un partage ouvre un seul port, entre 8000 et 8999, à ses seuls destinataires : un membre, un groupe, Mes PC, ou un seul d'entre eux. Sa règle porte son échéance, comme celles des ouvertures (ADR 4).
 
 Un groupe permanent peut déjà ouvrir ces ports à tous ses membres. Les règles des partages passent donc **avant** les autorisations : les destinataires entrent, puis plus personne sur ce port. Le réseau local n'entre pas non plus, même par l'adresse du lien, et même si le pare-feu du système ouvre ce port.
 
@@ -66,6 +66,6 @@ La mémoire est limitée. Les fichiers n'y passent pas, et la liste d'un dossier
 - **Mes PC** : à la fin d'un partage, seul l'arrêt du serveur coupe un téléchargement, car leurs règles ne changent jamais.
 - **systemd du compte tué brutalement** : personne ne prévient `loquetd`. L'accès se ferme à la prochaine demande qu'il reçoit, ou à l'échéance.
 - **Wi-Fi hostile** : il peut répondre à un nom sans point, comme `intranet`, et le faire mener à ce PC. Une page piégée qu'il sert lirait alors le partage dans le navigateur d'un destinataire, tant que celui-ci est relié à ce PC. Refuser ces noms empêcherait d'utiliser ceux de Loquet.
-- **Un dossier qui contient `.config`**, comme celui de certains projets, est pris pour un dossier personnel.
+- **Un dossier qui contient `.config`** est pris pour un dossier personnel, sauf si c'est un dépôt git, Mercurial ou Jujutsu : beaucoup de projets y rangent leurs réglages.
 - **Noms** qui ne sont pas en UTF-8 : ils ne sont ni servis, ni listés.
 - **Ce qui est déjà téléchargé** le reste.

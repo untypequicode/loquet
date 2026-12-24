@@ -19,6 +19,7 @@ pub const DEFAULT_EXTENSION: u64 = 30 * 60;
 
 pub enum Command {
     Help,
+    Version,
     /// Lancé par systemd, donc absent de l'aide.
     Notify,
     /// Aussi. `terminal` : la commande qui ouvre un terminal.
@@ -155,6 +156,7 @@ pub fn parse() -> Result<Command, UsageError> {
         let command = words.first().map(String::as_str);
         match argument {
             Short('h') | Long("help") => return Ok(Command::Help),
+            Short('V') | Long("version") => return Ok(Command::Version),
             Long("json") if matches!(command, Some("status" | "check" | "vpn" | "share")) => {
                 json = true
             }
