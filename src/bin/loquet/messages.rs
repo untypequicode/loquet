@@ -245,6 +245,14 @@ pub struct Messages {
     pub tampered: &'static str,
     pub unsafe_address: &'static str,
     pub cannot_add: &'static str,
+    pub phone_sensitive: &'static str,
+    pub phone_silent: &'static str,
+    /// `{}` : le membre.
+    pub phone_scan: &'static str,
+    pub phone_too_small: &'static str,
+    /// `{device}` : le nom du téléphone. `{group}` : son groupe.
+    pub phone_added: &'static str,
+    pub phone_secret: &'static str,
     pub no_relays: &'static str,
     pub may_invite: &'static str,
     pub invited: &'static str,
@@ -330,6 +338,11 @@ Utilisation :
   loquet relay invite <membre> [--for <durée>] [--group <groupe>] [--relay <lien>]
                                                       Donne un code à usage unique, valable 24 h par
                                                       défaut. Demande le mot de passe
+  loquet relay phone <membre> [--group <groupe>] [--relay <lien>]
+                                                      Montre un QR code à lire avec l'application
+                                                      WireGuard d'un téléphone. Vers un fichier ou un
+                                                      autre programme, donne la config. Demande le mot
+                                                      de passe
   loquet relay cancel <membre>                        Annule ce qui est en attente avec ce membre
   loquet relay list                                   Affiche les relais, leurs membres et les invitations
 
@@ -654,6 +667,12 @@ ou ajoute « --force » en ligne de commande s'il n'existe plus.",
     tampered: "La réponse reçue n'a pas été écrite avec ce code, ou une clé a été changée en chemin. Rien n'a été ajouté, et cette invitation ne vaut plus rien.",
     unsafe_address: "L'adresse donnée par le relais ou par l'autre PC sert déjà ici, ou ne peut pas servir. Rien n'a été ajouté.",
     cannot_add: "Le groupe ou le lien de cette invitation a changé entre-temps. Rien n'a été ajouté.",
+    phone_sensitive: "Ce groupe ouvre en ce moment un accès sensible, comme SSH. Ferme-le, puis recommence. Rien n'a été ajouté.",
+    phone_silent: "Le relais ne répond pas, ou il est trop ancien pour les téléphones : mets-le à jour. Rien n'a été ajouté.",
+    phone_scan: "Pour {} : dans l'application WireGuard, « + », puis « Scanner un QR code ».\nCe code contient sa clé : ne le montre à personne d'autre. Entrée pour l'effacer.",
+    phone_too_small: "Agrandis cette fenêtre, ou réduis ses caractères, pour voir le QR code.\nIl faut {columns} colonnes et {rows} lignes. Entrée pour abandonner.",
+    phone_added: "« {} » est ajouté, sans que rien ne lui soit ouvert. Le code n'est gardé nulle part : s'il n'a pas été lu, retire-le avec « loquet device remove <membre> {} », puis recommence.",
+    phone_secret: "Cette config contient sa clé : ne la donne qu'à cette personne, puis efface-la.",
     no_relays: "Aucun relais. « loquet relay join » en rejoint un.",
     may_invite: "tu l'administres",
     invited: "{}: invité, pas encore de réponse (reste {hours} h)",
@@ -735,6 +754,10 @@ Usage:
   loquet relay invite <member> [--for <duration>] [--group <group>] [--relay <link>]
                                                     Give a code that works once, for 24 h by default.
                                                     Asks for the password
+  loquet relay phone <member> [--group <group>] [--relay <link>]
+                                                    Show a QR code to scan with the WireGuard app
+                                                    of a phone. To a file or another program, give
+                                                    the config. Asks for the password
   loquet relay cancel <member>                      Cancel what is pending with this member
   loquet relay list                                 Show the relays, their members and invitations
 
@@ -773,6 +796,7 @@ Usage:
   loquet service unmark <service>                   Asks for the password
 
   loquet export-nix <group>                         Write the NixOS code that makes it permanent
+  loquet --version
 
 <duration>: 30min, 2h, 1h30... 2 h by default. A closed permanent group reopens with no limit.
             \"extend\" adds 30 min by default to an opening in progress.
@@ -1058,6 +1082,12 @@ or add \"--force\" on the command line if it no longer exists.",
     tampered: "The answer received was not written with this code, or a key was changed on the way. Nothing was added, and this invitation is no longer valid.",
     unsafe_address: "The address given by the relay or by the other PC is already used here, or cannot be used. Nothing was added.",
     cannot_add: "The group or link of this invitation changed in the meantime. Nothing was added.",
+    phone_sensitive: "This group currently opens a sensitive access, like SSH. Close it, then try again. Nothing was added.",
+    phone_silent: "The relay is not responding, or it is too old for phones: update it. Nothing was added.",
+    phone_scan: "For {}: in the WireGuard app, \"+\", then \"Scan from QR code\".\nThis code contains its key: show it to nobody else. Enter to erase it.",
+    phone_too_small: "Enlarge this window, or shrink its characters, to see the QR code.\nIt needs {columns} columns and {rows} lines. Enter to give up.",
+    phone_added: "\"{}\" is added, with nothing open to it. The code is not kept anywhere: if it was not read, remove it with \"loquet device remove <member> {}\", then start again.",
+    phone_secret: "This config contains its key: give it only to that person, then delete it.",
     no_relays: "No relays. \"loquet relay join\" joins one.",
     may_invite: "you run it",
     invited: "{}: invited, no answer yet ({hours} h left)",

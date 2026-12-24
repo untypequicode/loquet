@@ -909,12 +909,14 @@ impl Service {
                 group,
                 relay,
                 seconds,
+                phone,
             } => {
                 let wanted = Wanted {
                     member,
                     group: group.as_deref(),
                     relay: relay.as_deref(),
                     seconds: (*seconds).clamp(1, MAX_LIFETIME),
+                    phone: *phone,
                 };
                 let (number, group) = self.relay_invite(state, &wanted)?;
                 (ticket, group_joined) = (Some(number), Some(group));

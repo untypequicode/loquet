@@ -280,7 +280,7 @@ impl State {
                 }))
             }
             Request::Accept { ticket, key, reply } => {
-                match self.accept(from, ticket, key, reply, now) {
+                match self.accept(from, ticket, key, Some(reply), now) {
                     Ok(()) => Answer::Done,
                     Err(refusal) => Answer::Refused(refusal),
                 }
@@ -289,6 +289,10 @@ impl State {
                 let joined = self.join(from, ticket, request);
                 joined.unwrap_or_else(Answer::Refused)
             }
+            Request::Register { ticket, key } => match self.register(from, ticket, key, now) {
+                Ok(()) => Answer::Done,
+                Err(refusal) => Answer::Refused(refusal),
+            },
             Request::Separate { key } => {
                 // Déjà fait, ou jamais permis : c'est ce qui est demandé.
                 _ = self.separate(from, key);
@@ -302,7 +306,7 @@ impl State {
         from: Key,
         ticket: Ticket,
         key: Key,
-        reply: Sealed,
+        reply: Option<Sealed>,
         now: u64,
     ) -> Result<(), Refusal> {
         let mut changed = self.clone();
@@ -317,7 +321,7 @@ impl State {
         }
         guest.accepted = true;
         guest.request = None;
-        guest.reply = Some(reply);
+        guest.reply = reply;
         kept.expires = now + u64::from(REPLY_LIFETIME);
         let address = kept.address.take();
         if let Entry::Vacant(unknown) = changed.keys.entry(key) {
@@ -332,6 +336,36 @@ impl State {
         }
         *self = changed;
         Ok(())
+    }
+
+    /// Une clé que l'invitant tient déjà. Jamais celle d'un autre PC : lui n'a rien demandé.
+    fn register(&mut self, from: Key, ticket: Ticket, key: Key, now: u64) -> Result<(), Refusal> {
+        let kept = self.invitations.get_mut(&ticket);
+        let kept = kept.filter(|kept| kept.inviter == Some(from));
+        let kept = kept.ok_or(Refusal::UnknownInvitation)?;
+        if kept.guest.is_some() {
+            // Déjà fait, ou quelqu'un a répondu avant.
+            return match kept.is_for(&key) && kept.is_accepted() {
+                true => Ok(()),
+                false => Err(Refusal::UnknownInvitation),
+            };
+        }
+        if self.keys.contains_key(&key) {
+            return Err(Refusal::NotAllowed);
+        }
+        kept.guest = Some(Guest {
+            key,
+            request: None,
+            accepted: false,
+            reply: None,
+        });
+        let accepted = self.accept(from, ticket, key, None, now);
+        if accepted.is_err()
+            && let Some(kept) = self.invitations.get_mut(&ticket)
+        {
+            kept.guest = None;
+        }
+        accepted
     }
 
     fn join(

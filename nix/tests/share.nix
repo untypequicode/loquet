@@ -566,6 +566,16 @@ in
         refused("share stop 99", "Aucun partage « 99 »")
         refused("share /srv --with bob", "services.loquet.users", user="stranger")
 
+    with subtest("un projet se partage, même avec un dossier de réglages"):
+        pc.succeed("install -d -o owner /home/owner/projet/.config; echo oui > /home/owner/projet/a.txt")
+        refused("share projet --with bob", "contient « .config »")
+        pc.succeed("install -d -o owner /home/owner/projet/.git; echo non > /home/owner/projet/.config/b")
+        share("projet --with bob")
+        t.assertEqual(bob.succeed(curl(base(8000) + "/a.txt")), "oui\n")
+        t.assertEqual(status_of(bob, 8000, "/.config/b"), 404)
+        run("share stop")
+        t.assertRegex(run("--version"), r"^loquet \d+\.\d+\.\d+\n$")
+
     with subtest("un lien symbolique choisi exprès est suivi une fois, et montré"):
         _, output = share("album --with bob")
         t.assertIn("C'était un lien vers /home/owner/photos", output)
