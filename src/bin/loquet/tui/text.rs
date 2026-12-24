@@ -119,7 +119,7 @@ pub struct Texts {
 
     // Aide.
     pub help_title: &'static str,
-    pub help_keys: [(&'static str, &'static str); 8],
+    pub help_keys: [(&'static str, &'static str); 9],
     pub legend_open: &'static str,
     pub legend_partly: &'static str,
     pub legend_closed: &'static str,
@@ -283,6 +283,15 @@ pub struct Texts {
     pub attached: &'static str,
     pub detached: &'static str,
     pub preferred: &'static str,
+
+    // Tunnel complet. `{}` : le lien, puis son état.
+    pub tunnel_note: &'static str,
+    pub stop_tunnel: &'static str,
+    pub tunnel_starting: &'static str,
+    pub tunnel_stopping: &'static str,
+    pub tunnel_state: &'static str,
+    pub tunnel_stopped: &'static str,
+    pub tunnel: &'static str,
 }
 
 pub const FRENCH: Texts = Texts {
@@ -380,6 +389,7 @@ Seuls les groupes permanents seront rouverts. Échap pour annuler.",
         ("f", "fermer, sans mot de passe"),
         ("a m s", "ajouter, modifier, supprimer"),
         ("t", "tester si un membre joint un port"),
+        ("v", "tunnel complet : tout Internet par un lien"),
         ("!", "tout couper, ou lever"),
         ("q", "quitter sans rien fermer"),
     ],
@@ -530,6 +540,13 @@ Seuls les groupes permanents seront rouverts. Échap pour annuler.",
     attached: "Appareil « {} » de « {} » associé par Tailscale.",
     detached: "« {} » n'a plus de lien Tailscale.",
     preferred: "Le nom de « {} » mène maintenant à son adresse {}.",
+    tunnel_note: "Tout Internet peut passer par un de ces liens. Les autres, et les groupes, ne changent pas.",
+    stop_tunnel: "Arrêter le tunnel complet",
+    tunnel_starting: "Tunnel complet par « {} » : en cours…",
+    tunnel_stopping: "Arrêt du tunnel complet…",
+    tunnel_state: "Tunnel complet « {} » {}",
+    tunnel_stopped: "Tunnel complet arrêté : Internet passe en direct.",
+    tunnel: "tunnel",
 };
 
 pub const ENGLISH: Texts = Texts {
@@ -627,6 +644,7 @@ the permanent groups will open again. Esc to cancel.",
         ("f", "close, no password"),
         ("a m s", "add, edit, remove"),
         ("t", "test whether a member reaches a port"),
+        ("v", "full tunnel: all Internet traffic through a link"),
         ("!", "cut everything, or lift"),
         ("q", "quit without closing anything"),
     ],
@@ -777,6 +795,13 @@ the permanent groups will open again. Esc to cancel.",
     attached: "Device \"{}\" of \"{}\" attached through Tailscale.",
     detached: "\"{}\" no longer has a Tailscale link.",
     preferred: "The name of \"{}\" now leads to its {} address.",
+    tunnel_note: "All Internet traffic can go through one of these links. The others, and the groups, do not change.",
+    stop_tunnel: "Stop the full tunnel",
+    tunnel_starting: "Full tunnel through \"{}\": in progress…",
+    tunnel_stopping: "Stopping the full tunnel…",
+    tunnel_state: "Full tunnel \"{}\" {}",
+    tunnel_stopped: "Full tunnel stopped: Internet traffic goes direct.",
+    tunnel: "tunnel",
 };
 
 impl Texts {

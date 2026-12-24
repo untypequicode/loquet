@@ -8,6 +8,8 @@ use std::{
     net::IpAddr,
     path::{Path, PathBuf},
     process::{Command, Output},
+    thread,
+    time::{Duration, Instant},
 };
 
 use loquet::protocol::{Group, Scope};
@@ -21,12 +23,18 @@ use crate::{
     openings::Openings,
     own_devices,
     store::Store,
+    tunnel::{self, Tunnel},
 };
 
 /// Met à jour les liens sans les couper. Un lien arrêté lira ses adresses dans
 /// [`RUNTIME_DIR`] quand il montera. Un lien importé démarre et s'arrête au besoin.
 /// `config` et `groups` : sans les adresses désactivées.
-pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Result<()> {
+pub fn update(
+    config: &Config,
+    groups: &[Group],
+    openings: &Openings,
+    tunnel: Option<&Tunnel>,
+) -> io::Result<()> {
     let mut grants_now = openings.grants(groups);
     let whole = Scope::default();
     let permanent = groups.iter().filter(|group| group.permanent);
@@ -50,22 +58,27 @@ pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Res
             .collect();
         let prefixes: Vec<String> = addresses.iter().map(host_prefix).collect();
         replace_file(&directory().join(name), prefixes.join("\n").as_bytes())?;
-        if is_imported(name) {
-            let list = if addresses.is_empty() {
-                &mut unused
-            } else {
-                &mut used
-            };
+        // Le tunnel complet sert même sans membre, et démarre lui-même son lien.
+        let is_tunnel = tunnel.is_some_and(|tunnel| tunnel.link == *name);
+        let is_unused = addresses.is_empty() && !is_tunnel;
+        if is_imported(name) && !is_tunnel {
+            let list = if is_unused { &mut unused } else { &mut used };
             list.push(name.as_str());
         }
-        if is_running(name) && !(is_imported(name) && addresses.is_empty()) {
+        if is_running(name) && !(is_imported(name) && is_unused) {
             running.push((name, link, addresses));
         }
     }
     // Un lien en panne ne doit pas empêcher de mettre à jour les autres.
     let mut result = Ok(());
     for (name, link, addresses) in running {
-        if let Err(error) = route(name, &link.public_key, &addresses) {
+        let is_tunnel = tunnel.is_some_and(|tunnel| tunnel.link == *name);
+        let internet = if is_tunnel {
+            tunnel::internet(link)
+        } else {
+            Vec::new()
+        };
+        if let Err(error) = route(name, &link.public_key, &addresses, &internet) {
             result = Err(io::Error::other(format!("{name}: {error}")));
         }
     }
@@ -96,7 +109,7 @@ pub fn start(config: &Config, store: &Store, name: &str, server_key: &str) -> io
         .filter_map(|prefix| prefix.split('/').next()?.parse().ok())
         .filter(|address| network.forbids(Some(name), address).is_none())
         .collect();
-    route(name, server_key, &addresses)
+    route(name, server_key, &addresses, &[])
 }
 
 fn directory() -> PathBuf {
@@ -115,9 +128,16 @@ pub fn is_running(name: &str) -> bool {
     u32::from_str_radix(flags, 16).is_ok_and(|flags| flags & IFF_UP != 0)
 }
 
-fn route(name: &str, server_key: &str, addresses: &BTreeSet<IpAddr>) -> io::Result<()> {
+/// `internet` : ce que le tunnel complet accepte aussi. Ses routes sont dans une autre table.
+fn route(
+    name: &str,
+    server_key: &str,
+    addresses: &BTreeSet<IpAddr>,
+    internet: &[&str],
+) -> io::Result<()> {
     let prefixes: Vec<String> = addresses.iter().map(host_prefix).collect();
-    let allowed = prefixes.join(",");
+    let allowed: Vec<&str> = prefixes.iter().map(String::as_str).collect();
+    let allowed = [&allowed, internet].concat().join(",");
     run(
         "wg",
         &["set", name, "peer", server_key, "allowed-ips", &allowed],
@@ -145,6 +165,58 @@ fn route(name: &str, server_key: &str, addresses: &BTreeSet<IpAddr>) -> io::Resu
         }
     }
     Ok(())
+}
+
+/// Le service qui monte ce lien.
+pub fn unit(link: &str) -> String {
+    if is_imported(link) {
+        format!("loquet-imported-link@{link}.service")
+    } else {
+        format!("loquet-link-{link}.service")
+    }
+}
+
+/// Vrai si le pare-feu est en train de s'arrêter. Démarrer un lien annulerait cet arrêt :
+/// il a besoin de lui.
+pub fn is_firewall_stopping() -> io::Result<bool> {
+    let jobs = run("systemctl", &["list-jobs", "--no-legend"])?;
+    let jobs = String::from_utf8_lossy(&jobs.stdout);
+    let mut jobs = jobs.lines().map(|job| job.split_whitespace().skip(1));
+    Ok(jobs.any(|mut job| job.next() == Some("nftables.service") && job.next() == Some("stop")))
+}
+
+/// Démarre un lien arrêté, sans attendre. Démarrer son service ne ferait rien si seule
+/// son interface a disparu. Après un échec, systemd réessaie déjà.
+pub fn launch(link: &str) -> io::Result<()> {
+    if is_firewall_stopping()? {
+        return Ok(());
+    }
+    let unit = unit(link);
+    let state = Command::new("systemctl")
+        .args(["is-active", &unit])
+        .output()?;
+    let verb = match state.stdout.trim_ascii() {
+        b"activating" => return Ok(()),
+        b"active" => "restart",
+        _ => "start",
+    };
+    run("systemctl", &[verb, "--no-block", &unit]).map(drop)
+}
+
+pub fn stop(link: &str) -> io::Result<()> {
+    run("systemctl", &["stop", "--no-block", &unit(link)]).map(drop)
+}
+
+/// Faux si le lien n'est pas en marche après ce temps.
+pub fn wait_until_running(link: &str, timeout: Duration) -> bool {
+    let start = Instant::now();
+    while !is_running(link) {
+        if start.elapsed() > timeout {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    true
 }
 
 pub fn host_prefix(address: &IpAddr) -> String {
