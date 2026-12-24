@@ -224,8 +224,17 @@ pub enum Response {
 #[serde(rename_all = "snake_case")]
 pub enum Recipient {
     OwnDevices,
+    /// Un seul des appareils de Mes PC.
+    OwnDevice(String),
     Member(String),
     Group(String),
+}
+
+impl Recipient {
+    /// Vrai pour Mes PC, ou l'un d'eux : une coupure d'urgence ne les coupe pas.
+    pub fn is_own(&self) -> bool {
+        matches!(self, Self::OwnDevices | Self::OwnDevice(_))
+    }
 }
 
 /// Un fichier ou un dossier servi en lecture seule à quelqu'un, pour une durée.

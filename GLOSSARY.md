@@ -87,7 +87,7 @@ _À éviter_ : session, activation
 Du temps ajouté à une **Ouverture** en cours, sans couper ses échanges. Elle ne rouvre jamais ce qui a été fermé ou a expiré.
 
 **Partage** (`Share`):
-Un fichier ou un dossier de ce PC, servi en lecture seule à un **Membre**, un **Groupe** ou **Mes PC**, pour une durée. Il a sa propre **Ouverture**, sur un port que personne d'autre ne joint. Il se prolonge et s'arrête comme elle.
+Un fichier ou un dossier de ce PC, servi en lecture seule à un **Membre**, un **Groupe**, **Mes PC** ou un seul d'entre eux, pour une durée. Il a sa propre **Ouverture**, sur un port que personne d'autre ne joint. Il se prolonge et s'arrête comme elle.
 _À éviter_ : envoi, publication, lien
 
 **Accès sensible** (`Sensitive access`):

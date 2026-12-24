@@ -81,7 +81,7 @@ pub fn name(share: &Share) -> &str {
 pub fn with(with: &Recipient, messages: &Messages) -> String {
     match with {
         Recipient::OwnDevices => messages.tui.own_devices.to_owned(),
-        Recipient::Member(name) => name.clone(),
+        Recipient::Member(name) | Recipient::OwnDevice(name) => name.clone(),
         Recipient::Group(name) => messages.share_group.replace("{}", name),
     }
 }
@@ -193,12 +193,18 @@ fn recipient(status: &Status, with: With, messages: &Messages) -> Result<Recipie
     let is_group = status.groups.iter().any(|group| group.name == name);
     let mut members = status.groups.iter().flat_map(|group| &group.members);
     let is_member = members.any(|member| member.name == name);
-    match (is_member, is_group) {
-        (true, true) => Err(messages.share_ambiguous.replace("{}", &name)),
-        (true, false) => Ok(Recipient::Member(name)),
-        (false, true) => Ok(Recipient::Group(name)),
-        (false, false) if is_own_devices(&name) => Ok(Recipient::OwnDevices),
-        (false, false) => {
+    let mut own = status.own_devices.iter().flatten();
+    let own = own.find(|device| device.name.eq_ignore_ascii_case(&name));
+    match (is_member, is_group, own) {
+        (true, true, _) => Err(messages.share_ambiguous.replace("{}", &name)),
+        (true, ..) | (_, true, _) if own.is_some() => {
+            Err(messages.share_ambiguous_own.replace("{}", &name))
+        }
+        (true, ..) => Ok(Recipient::Member(name)),
+        (_, true, _) => Ok(Recipient::Group(name)),
+        (.., Some(own)) => Ok(Recipient::OwnDevice(own.name.clone())),
+        _ if is_own_devices(&name) => Ok(Recipient::OwnDevices),
+        _ => {
             let name = name.escape_debug().to_string();
             Err(messages.share_unknown.replace("{}", &name))
         }

@@ -156,15 +156,21 @@ fn reached(config: &Config, groups: &[Group], with: &Recipient) -> Reached {
             }
         }
     }
-    if *with == Recipient::OwnDevices {
-        for device in &config.own_devices {
+    if with.is_own() {
+        let is_wanted = |name: &str| match with {
+            Recipient::OwnDevice(wanted) => name.eq_ignore_ascii_case(wanted),
+            _ => true,
+        };
+        let declared = config.own_devices.iter();
+        for device in declared.filter(|device| is_wanted(&device.name)) {
             let via = Via::Wireguard(device.link.clone());
             if let Some((_, own)) = config.interface(&via) {
                 reached.add(own, &device.name, &device.addresses);
             }
         }
         let known = on_tailscale(config);
-        for device in &known.devices {
+        let known_devices = known.devices.iter();
+        for device in known_devices.filter(|device| is_wanted(&device.name)) {
             reached.add(&known.pc, &device.name, &device.addresses);
         }
     }
@@ -185,7 +191,7 @@ fn on_tailscale(config: &Config) -> OwnDevices {
 /// Vrai si ce groupe contient des destinataires.
 fn concerns(group: &Group, with: &Recipient) -> bool {
     match with {
-        Recipient::OwnDevices => false,
+        Recipient::OwnDevices | Recipient::OwnDevice(_) => false,
         Recipient::Member(name) => group.members.iter().any(|member| member.name == *name),
         Recipient::Group(name) => group.name == *name,
     }
@@ -233,7 +239,7 @@ fn port_grants(mut group: Group, port: u16, until: Option<Duration>) -> Vec<Gran
 }
 
 fn exists(groups: &[Group], with: &Recipient) -> bool {
-    *with == Recipient::OwnDevices || groups.iter().any(|group| concerns(group, with))
+    with.is_own() || groups.iter().any(|group| concerns(group, with))
 }
 
 /// La même configuration, comme si ce PC n'avait que ces adresses.
@@ -353,7 +359,7 @@ impl Shares {
                     port: share.port,
                     seconds_left: left.as_secs() + u64::from(left.subsec_nanos() > 0),
                     seconds_given: share.given.as_secs(),
-                    active: !is_cut || share.with == Recipient::OwnDevices,
+                    active: !is_cut || share.with.is_own(),
                     urls: urls.collect(),
                     by_name: host_name().map(|host| url::of(&host, share.port, file)),
                     addresses: served,
@@ -469,7 +475,7 @@ impl Service {
     pub fn share_way(&self, with: &Recipient) -> Response {
         let state = self.state();
         let is_cut = state.locked || *self.is_cut();
-        if is_cut && *with != Recipient::OwnDevices {
+        if is_cut && !with.is_own() {
             return Response::Refused(Refusal::Lockdown);
         }
         let (config, groups) = self.usable(&state.store);
@@ -514,7 +520,7 @@ impl Service {
         }
         let mut number = 0;
         let response = self.update(|state| {
-            if state.locked && asked.with != Recipient::OwnDevices {
+            if state.locked && !asked.with.is_own() {
                 return Err(Refusal::Lockdown);
             }
             if !exists(&self.groups(&state.store), &asked.with) {
@@ -642,7 +648,7 @@ impl Service {
             let opening = state.openings.next_id();
             let is_locked = state.locked;
             let shares = &mut state.openings.shares;
-            if is_locked && shares.get(number)?.with != Recipient::OwnDevices {
+            if is_locked && !shares.get(number)?.with.is_own() {
                 return Err(Refusal::Lockdown);
             }
             shares.extend(number, expected, opening, seconds, now())?;
@@ -662,6 +668,6 @@ fn unknown(with: &Recipient) -> Refusal {
     match with {
         Recipient::Member(name) => Refusal::UnknownMember(name.clone()),
         Recipient::Group(name) => Refusal::UnknownGroup(name.clone()),
-        Recipient::OwnDevices => Refusal::NobodyToShareWith,
+        Recipient::OwnDevices | Recipient::OwnDevice(_) => Refusal::NobodyToShareWith,
     }
 }

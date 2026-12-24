@@ -44,6 +44,7 @@ fn main() -> ExitCode {
 
     let result = match args::parse() {
         Ok(Command::Help) => Ok(messages.usage.to_owned()),
+        Ok(Command::Version) => Ok(concat!("loquet ", env!("CARGO_PKG_VERSION")).to_owned()),
         Ok(Command::Status { json }) => fetch_status(messages).map(|status| {
             if json {
                 serde_json::to_string(&status).expect("a status is always valid JSON")
