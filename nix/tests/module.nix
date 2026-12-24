@@ -76,6 +76,12 @@ let
   results = {
     "une configuration correcte est acceptée" = failures { } == [ ] && acceptsValues { };
 
+    "l'icône de la barre n'est lancée que si on la demande" =
+      let
+        starts = module: (evaluate module).systemd.user.services ? loquet-tray;
+      in
+      !starts { } && starts { services.loquet.tray.enable = true; };
+
     "un lien dans trustedInterfaces est refusé" =
       mentions [ "trustedInterfaces" "wg-friends" ]
         (failures {
