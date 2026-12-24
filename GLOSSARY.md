@@ -41,8 +41,16 @@ _À éviter_ : alias, nom de domaine
 ## Accès
 
 **Lien** (`Link`):
-Le réseau privé par lequel on joint un **Appareil** : WireGuard ou Tailscale. Un **Lien** WireGuard mène à un serveur, ou directement à une autre machine, et peut passer dans un autre.
+Le réseau privé par lequel on joint un **Appareil** : WireGuard ou Tailscale. Un **Lien** WireGuard mène à un serveur, à un **Relais**, ou directement à une autre machine, et peut passer dans un autre.
 _À éviter_ : connexion, tunnel, invitation
+
+**Relais** (`Relay`):
+Un petit programme sur un serveur public, par lequel passe un **Lien** quand aucun des PC n'est joignable d'Internet. Il transmet des paquets chiffrés d'un PC à l'autre sans pouvoir les lire, et n'ouvre jamais un accès.
+_À éviter_ : serveur, proxy, VPN
+
+**Paire** (`Pair`):
+Deux PC que le **Relais** laisse se joindre. Hors de leurs **Paires**, les PC d'un même **Relais** ne se voient pas. Elle ne donne aucune **Autorisation**.
+_À éviter_ : groupe, réseau
 
 **Lien préféré** (`Preferred link`):
 Le **Lien** auquel mène le nom d'un **Appareil** qui en a plusieurs. Il ne change pas ses **Autorisations**, et Loquet n'en change jamais seul.

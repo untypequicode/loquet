@@ -17,6 +17,11 @@ serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 signal-hook = { version = "0.3", default-features = false }
 
+# Le relais est un programme à part, sans rien de l'interface : voir l'ADR 8.
+[workspace]
+members = ["relay"]
+default-members = [".", "relay"]
+
 [profile.release]
 lto = true
 codegen-units = 1

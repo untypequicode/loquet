@@ -124,6 +124,43 @@ services.loquet = {
 
 L'autre bout peut attendre celui-ci : donne à son lien un `listenPort` et pas d'`endpoint`, et ouvre ce port UDP dans son pare-feu. Avec `autoStart = false`, Loquet ne démarre et n'arrête jamais un lien : utilise `loquet-link-<nom>.service`.
 
+### Sans aucune machine joignable : le relais
+
+Si personne n'est joignable d'Internet, un petit relais sur n'importe quel serveur avec une adresse publique transmet les paquets d'un PC à l'autre. WireGuard chiffre toujours d'un PC à l'autre : le relais ne peut rien lire, et chaque PC décide seul de ce qu'il ouvre. Il lui faut Docker, un port UDP et environ 1 Mo de mémoire :
+
+```sh
+git clone https://github.com/untypequicode/loquet
+cd loquet/relay
+docker compose up -d                                    # port UDP 51877
+docker compose exec loquet-relay loquet-relay show      # sa clé publique
+docker compose exec loquet-relay loquet-relay allow <clé d'un PC> <clé de l'autre>
+```
+
+Sur chaque PC, le serveur du lien est un relais, et chaque appareil a sa clé publique :
+
+```nix
+services.loquet = {
+  links.wg-relay = {
+    addresses = [ "10.91.0.2" ];
+    privateKeyFile = config.age.secrets.wg-relay.path;
+    server = {
+      publicKey = "…"; # celle du relais
+      endpoint = "relay.example.org:51877";
+      relay = true;
+    };
+  };
+  groups.web = {
+    link = "wg-relay";
+    members.bob.devices.bob-desktop = {
+      addresses = [ "10.91.0.3" ];
+      publicKey = "…"; # celle de Bob
+    };
+  };
+};
+```
+
+Les PC ne se voient que par paires : un même relais peut servir à plusieurs cercles d'amis. Sauvegarde son volume : avec une nouvelle clé, tous les liens sont à refaire.
+
 ### Une icône dans la barre du bureau
 
 `services.loquet.tray.enable = true;` ajoute une icône StatusNotifierItem qui montre si quelque chose est ouvert. Son menu ouvre un groupe pour 2 h, ferme, coupe tout et lance l'interface.

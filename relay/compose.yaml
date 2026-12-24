@@ -1,0 +1,29 @@
+# Le relais de Loquet : `docker compose up -d`, et rien d'autre à installer.
+services:
+  loquet-relay:
+    image: loquet-relay
+    build:
+      context: ..
+      dockerfile: relay/Dockerfile
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Le seul port à ouvrir, en UDP. Un autre va aussi : change alors celui de gauche.
+    ports:
+      - "51877:51877/udp"
+    # Sa clé et la liste des PC permis. À sauvegarder : une nouvelle clé oblige à tout refaire.
+    volumes:
+      - relay_data:/data
+    deploy:
+      resources:
+        limits:
+          memory: 32M
+
+networks:
+  default:
+    # À retirer si le serveur n'a pas IPv6, ou si Docker est plus ancien que la version 27.
+    enable_ipv6: true
+
+volumes:
+  relay_data:

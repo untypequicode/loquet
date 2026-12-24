@@ -135,6 +135,27 @@ struct Link {
     listen_port: Option<u16>,
     /// Faux si c'est au propriétaire de le démarrer et de l'arrêter.
     auto_start: bool,
+    /// Les appareils joints par un relais, chacun avec sa clé. Absent si le serveur n'en est
+    /// pas un : tout ce qui passe par le lien a alors la sienne.
+    peers: Option<Vec<Peer>>,
+}
+
+#[derive(Clone, Deserialize)]
+struct Peer {
+    public_key: String,
+    addresses: Vec<IpAddr>,
+}
+
+impl Link {
+    /// La clé de celui qui a cette adresse. Rien si le relais ne sait pas y mener.
+    fn key_for(&self, address: &IpAddr) -> Option<&str> {
+        let Some(peers) = &self.peers else {
+            return Some(&self.public_key);
+        };
+        let mut peers = peers.iter();
+        let peer = peers.find(|peer| peer.addresses.contains(address))?;
+        Some(&peer.public_key)
+    }
 }
 
 impl Config {
@@ -284,9 +305,10 @@ fn network_changed(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn 
 }
 
 /// Recopie les adresses reçues, une par ligne, que le réseau actuel laisse à un lien de
-/// NixOS.
+/// NixOS, après la clé de celui qui l'a.
 fn print_usable(config: &Config, store_file: &Path, link: &str) -> Result<(), Box<dyn Error>> {
     let network = Network::read(config, &Store::load_or_empty(store_file));
+    let declared = config.links.get(link).ok_or("unknown link")?;
     for line in io::stdin().lines() {
         let address: IpAddr = line?.parse()?;
         let is_own_device = config.own_devices.iter().any(|own| own.has(link, &address));
@@ -294,8 +316,10 @@ fn print_usable(config: &Config, store_file: &Path, link: &str) -> Result<(), Bo
             true => network.forbids_own_device(link, &address),
             false => network.forbids(Some(link), &address),
         };
-        if conflict.is_none() {
-            println!("{}", links::host_prefix(&address));
+        if conflict.is_none()
+            && let Some(key) = declared.key_for(&address)
+        {
+            println!("{key} {}", links::host_prefix(&address));
         }
     }
     Ok(())
@@ -525,6 +549,7 @@ impl Service {
                     addresses: link.addresses,
                     endpoint: link.endpoint,
                     listen_port: link.listen_port,
+                    relay: link.peers.is_some(),
                     name,
                 })
                 .collect(),

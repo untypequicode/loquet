@@ -60,6 +60,10 @@ pub enum Blocked {
     LinkStopped {
         link: String,
     },
+    /// Le lien passe par un relais, qui ne sait pas à quelle clé mène cette adresse.
+    NoKey {
+        link: String,
+    },
     /// Tailscale ne montre plus cet appareil, ou ne répond pas.
     NotShared {
         device: String,
