@@ -29,6 +29,9 @@ let
   # de 0 à 127, qu'un autre pare-feu n'utilise sans doute pas.
   throughLink = "90";
 
+  # Le début des demandes et des réponses du DHCP.
+  dhcp = "udp sport . udp dport { 67 . 68, 547 . 546 }";
+
   # Les règles des groupes permanents, écrites par le même programme que celles des
   # ouvertures : les deux ne peuvent pas se contredire.
   permanentRules = pkgs.runCommand "loquet-permanent.nft" { } ''
@@ -97,6 +100,13 @@ in
           jump stays_on_link
         }
 
+        # Le trafic chiffré d'un tunnel complet passe à côté de lui, dans les deux sens. Avant
+        # le contrôle du chemin de retour de NixOS (mangle + 10).
+        chain encrypted {
+          type filter hook prerouting priority mangle; policy accept;
+          jump tunnel_mark
+        }
+
         chain output {
           type filter hook output priority filter; policy accept;
           ${ownDevices "oifname" "out"}
@@ -120,25 +130,30 @@ in
 
         # Une machine d'un autre réseau qui utilise l'adresse d'un membre : les réponses
         # iraient au membre, par le lien. Pas Tailscale : avec un nœud de sortie, ses
-        # routes couvrent toutes les adresses.
+        # routes couvrent toutes les adresses. Pendant un tunnel complet, le lien couvre
+        # aussi le reste, sauf ce que la marque du trafic chiffré fait passer à côté.
         chain not_spoofed {
-          fib saddr oifname ${wireguard} drop
+          ${dhcp} return
+          fib saddr . mark oifname ${wireguard} drop
         }
 
         chain from_link {
           jump new_tcp_starts_with_syn
           jump groups_in
+          jump tunnel_in
           drop
         }
 
         chain to_link {
           jump new_tcp_starts_with_syn
           jump groups_out
+          jump tunnel_out
           drop
         }
 
         chain through_link {
           jump groups_forward
+          jump tunnel_forward
           drop
         }
 
@@ -168,6 +183,20 @@ in
         chain groups_forward {
         }
         include "/run/loquetd/groups.nf[t]"
+
+        # Remplies par loquetd pendant un tunnel complet, et à part des groupes : la coupure
+        # d'urgence n'y touche pas. Les trois dernières disent ce qui passe par lui en plus
+        # des membres. Ce qui peut encore passer à côté est dans une autre table, qui reste
+        # quand le pare-feu s'arrête (`src/bin/loquetd/tunnel.rs`).
+        chain tunnel_mark {
+        }
+        chain tunnel_in {
+        }
+        chain tunnel_out {
+        }
+        chain tunnel_forward {
+        }
+        include "/run/loquetd/tunnel.nf[t]"
 
         # Le noyau suit aussi une connexion prise en cours de route. Sans cette
         # règle, une connexion entrante coupée puis oubliée reviendrait comme une

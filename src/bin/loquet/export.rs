@@ -127,6 +127,17 @@ fn link(name: &str, link: &ImportedLink, messages: &Messages) -> Attribute {
         ));
     }
     attributes.push(attribute("server", Value::Set(server)));
+    if link.full_tunnel {
+        let mut tunnel = vec![attribute("allow", Value::True)];
+        if !link.dns.is_empty() {
+            let dns = link
+                .dns
+                .iter()
+                .map(|server| Value::Text(server.to_string()));
+            tunnel.push(attribute("dns", Value::List(dns.collect())));
+        }
+        attributes.push(attribute("fullTunnel", Value::Set(tunnel)));
+    }
     attribute(name, Value::Set(attributes))
 }
 

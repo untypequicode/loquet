@@ -59,6 +59,8 @@ in
             PrivateKey = ${keys.pc.private}
             Address = ${addresses.pc}/24
             MTU = 1360
+            DNS = 192.0.2.53
+
             [Peer]
             PublicKey = ${keys.server.public}
             PresharedKey = ${presharedKey}

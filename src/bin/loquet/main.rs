@@ -12,6 +12,7 @@ mod own_devices;
 mod relay;
 mod tray;
 mod tui;
+mod vpn;
 
 use std::{
     io::{self, IsTerminal, Write},
@@ -104,6 +105,15 @@ fn main() -> ExitCode {
         Ok(Command::Notify) => notify::run(messages).map(|()| String::new()),
         Ok(Command::Tray { terminal }) => tray::run(terminal, messages).map(|()| String::new()),
         Ok(Command::Import { file, name }) => import::import(&file, name.as_deref(), messages),
+        Ok(Command::VpnOn { link }) => apply(Request::VpnOn { link }, messages),
+        Ok(Command::VpnOff) => apply(Request::VpnOff, messages),
+        Ok(Command::VpnList { json }) => fetch_links(messages).map(|links| {
+            if json {
+                vpn::to_json(&links)
+            } else {
+                vpn::describe_links(&links, messages)
+            }
+        }),
         Ok(Command::LinkRemove { link, force }) => {
             apply(Request::LinkRemove { link, force }, messages)
         }
@@ -161,6 +171,7 @@ fn apply(request: Request, messages: &Messages) -> Result<String, String> {
         Response::LockedDown {
             not_saved: Some(error),
         } => Err(messages.lockdown_not_saved.replace("{}", &error)),
+        Response::FullTunnel(tunnel) => Ok(vpn::describe(&tunnel, messages)),
         Response::Refused(refusal) => Err(messages.refusal(&refusal)),
         _ => Err(messages.version_mismatch.to_owned()),
     }
@@ -284,6 +295,13 @@ fn describe(status: &Status, messages: &Messages) -> String {
     if status.lockdown {
         sections.push(messages.lockdown.to_owned());
     }
+    if let Some(tunnel) = &status.full_tunnel {
+        let mut section = vpn::describe(tunnel, messages);
+        if status.lockdown {
+            section += &format!("\n  {}", messages.tunnel_in_lockdown);
+        }
+        sections.push(section);
+    }
     let own_devices = status.own_devices.iter();
     sections.extend(own_devices.map(|devices| own_devices::describe(devices, messages)));
     if status.groups.is_empty() {
@@ -297,6 +315,9 @@ fn describe(status: &Status, messages: &Messages) -> String {
         }
         part
     }));
+    if !status.away_links.is_empty() {
+        sections.push(vpn::describe_away(&status.away_links, messages));
+    }
     if !status.names.is_empty() {
         sections.push(names::describe(&status.names, messages));
     }

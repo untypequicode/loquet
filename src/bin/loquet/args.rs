@@ -62,6 +62,13 @@ pub enum Command {
         link: String,
         force: bool,
     },
+    VpnOn {
+        link: String,
+    },
+    VpnOff,
+    VpnList {
+        json: bool,
+    },
     RelayInvite(Request),
     RelayJoin {
         /// Demandé ensuite s'il manque : les autres comptes voient les arguments.
@@ -116,7 +123,7 @@ pub fn parse() -> Result<Command, UsageError> {
         let command = words.first().map(String::as_str);
         match argument {
             Short('h') | Long("help") => return Ok(Command::Help),
-            Long("json") if matches!(command, Some("status" | "check")) => json = true,
+            Long("json") if matches!(command, Some("status" | "check" | "vpn")) => json = true,
             Long("force") if command == Some("link") => force = true,
             Long("lift") if command == Some("lockdown") => lift = true,
             Long("for")
@@ -183,6 +190,22 @@ pub fn parse() -> Result<Command, UsageError> {
         let file = words.next()?;
         words.end()?;
         return Ok(Command::Import { file, name });
+    }
+    if command == "vpn" {
+        let action = words.0.next();
+        if json && !matches!(action.as_deref(), None | Some("list")) {
+            return Err(UsageError::UnexpectedArgument("--json".to_owned()));
+        }
+        let command = match action.as_deref() {
+            None | Some("list") => Command::VpnList { json },
+            Some("on") => Command::VpnOn {
+                link: words.next()?,
+            },
+            Some("off") => Command::VpnOff,
+            Some(other) => return Err(UsageError::UnknownCommand(format!("vpn {other}"))),
+        };
+        words.end()?;
+        return Ok(command);
     }
     if command == "relay" {
         let action = words.next()?;

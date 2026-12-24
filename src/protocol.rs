@@ -102,6 +102,11 @@ pub enum Request {
         ask: Ask,
         answer: Answer,
     },
+    /// Fait passer tout Internet par ce lien, à la place d'un autre s'il y en a un.
+    VpnOn {
+        link: String,
+    },
+    VpnOff,
     /// Remet le pare-feu et les liens en accord avec les ouvertures.
     Refresh,
     /// Le catalogue des services.
@@ -143,6 +148,8 @@ pub enum Response {
     },
     Services(Vec<CatalogEntry>),
     Links(Vec<LinkInfo>),
+    /// Le tunnel complet est en place.
+    FullTunnel(FullTunnel),
     /// Le changement est possible.
     Preview {
         /// Les services sensibles que contient ce qu'il ajoute.
@@ -255,6 +262,67 @@ pub struct Status {
     /// Les appareils d'autres comptes Tailscale qui ne sont encore à aucun membre.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub shared_devices: Vec<SharedDevice>,
+    /// Le tunnel complet en cours. La coupure d'urgence n'y touche pas.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_tunnel: Option<FullTunnel>,
+    /// Les liens qui peuvent servir de tunnel complet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub full_tunnel_links: Vec<String>,
+    /// Les liens qui ne tournent que loin d'un réseau connu.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub away_links: Vec<AwayLink>,
+}
+
+/// Tout Internet par un lien, en plus de ses membres.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FullTunnel {
+    pub link: String,
+    pub state: TunnelState,
+    /// Les serveurs DNS déclarés. Vide si ce PC garde les siens, joints par le tunnel.
+    pub dns: Vec<IpAddr>,
+    /// Faux si le lien n'a pas d'IPv6 : elle est alors bloquée vers Internet.
+    pub ipv6: bool,
+    /// Le réseau local reste joignable.
+    pub allow_lan: bool,
+    pub on_failure: OnFailure,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TunnelState {
+    Off,
+    /// Le serveur n'a pas encore répondu. Internet est bloqué en attendant.
+    Connecting,
+    Active,
+    /// Le tunnel est tombé, et Internet avec lui.
+    Blocked,
+    /// Le tunnel est tombé, et Internet passe à côté.
+    Direct,
+}
+
+/// Que faire d'Internet quand le tunnel complet tombe.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnFailure {
+    #[default]
+    Block,
+    Direct,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AwayLink {
+    pub link: String,
+    /// Absent sans réseau : rien ne change alors pour le lien.
+    pub place: Option<Place>,
+    pub running: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Place {
+    /// Sur le réseau connu.
+    Home,
+    Away,
 }
 
 /// Le nom simple d'un membre, d'un appareil ou d'une machine de Mes PC, comme dans `http://<nom>:3000`. Il ne dit
@@ -351,6 +419,12 @@ pub struct ImportedLink {
     pub endpoint: Endpoint,
     pub mtu: Option<Mtu>,
     pub has_preshared_key: bool,
+    /// Il peut servir de tunnel complet.
+    #[serde(default)]
+    pub full_tunnel: bool,
+    /// Pour le tunnel complet seulement.
+    #[serde(default)]
+    pub dns: Vec<IpAddr>,
 }
 
 /// L'adresse d'un membre qui sert déjà sur le réseau de ce PC.
@@ -493,6 +567,9 @@ pub struct LinkInfo {
     /// Le port où ce PC l'attend.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub listen_port: Option<u16>,
+    /// S'il peut servir de tunnel complet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub full_tunnel: Option<FullTunnel>,
     /// Le serveur transmet sans pouvoir lire : chaque appareil a sa clé.
     #[serde(default, skip_serializing_if = "is_false")]
     pub relay: bool,
@@ -864,6 +941,21 @@ pub enum Refusal {
     RelayInUse(Vec<String>),
     /// Le groupe n'est joignable que par Tailscale, et ne peut pas aller dans NixOS.
     OnlyTailscale(String),
+    /// NixOS ne permet pas d'en faire un tunnel complet.
+    FullTunnelNotAllowed(String),
+    /// Un relais ne transmet que d'un PC à l'autre : il ne mène pas à Internet.
+    RelayIsNoTunnel(String),
+    /// La config importée ne fait pas passer tout Internet, ou Loquet n'en sait rien.
+    NotWholeInternet(String),
+    /// Le lien n'a pas démarré.
+    LinkNotStarted(String),
+    /// Le pare-feu ou les routes n'ont pas suivi.
+    TunnelFailed(String),
+    NoTunnel,
+    /// Un autre changement du tunnel est en cours.
+    TunnelBusy,
+    /// Le lien à retirer est le tunnel complet en cours.
+    LinkIsTunnel(String),
 }
 
 /// Ce que les autorisations laissent passer dans un sens.

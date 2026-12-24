@@ -96,7 +96,7 @@ pub struct Messages {
     pub dropped: &'static str,
     pub encrypted: &'static str,
     pub members_only: &'static str,
-    pub usual_dns: &'static str,
+    pub dns_domains: &'static str,
     pub never_run: &'static str,
     /// `{}` : le fichier importé.
     pub original_left: &'static str,
@@ -194,6 +194,38 @@ pub struct Messages {
     pub no_tailscale: &'static str,
     /// `{}` : le groupe.
     pub only_tailscale: &'static str,
+    /// `{}` : le lien.
+    pub can_carry_internet: &'static str,
+    pub tunnel_only: &'static str,
+    pub internet_during_tunnel: &'static str,
+    pub full_tunnel: &'static str,
+    pub tunnel_off: &'static str,
+    pub tunnel_connecting: &'static str,
+    pub tunnel_active: &'static str,
+    pub tunnel_blocked: &'static str,
+    pub tunnel_direct: &'static str,
+    /// `{}` : les serveurs.
+    pub tunnel_dns: &'static str,
+    pub tunnel_system_dns: &'static str,
+    pub tunnel_no_ipv6: &'static str,
+    pub tunnel_lan: &'static str,
+    pub tunnel_no_lan: &'static str,
+    pub tunnel_in_lockdown: &'static str,
+    pub no_tunnel_links: &'static str,
+    pub away_links: &'static str,
+    pub at_home: &'static str,
+    pub away: &'static str,
+    pub no_network: &'static str,
+    pub running: &'static str,
+    pub stopped: &'static str,
+    pub full_tunnel_not_allowed: &'static str,
+    pub relay_is_no_tunnel: &'static str,
+    pub not_whole_internet: &'static str,
+    pub link_not_started: &'static str,
+    pub tunnel_failed: &'static str,
+    pub no_tunnel: &'static str,
+    pub tunnel_busy: &'static str,
+    pub link_is_tunnel: &'static str,
     pub enter_code: &'static str,
     pub received_on_local_network: &'static str,
     pub relay_pending: &'static str,
@@ -261,6 +293,12 @@ Utilisation :
                                                       défaut. Demande le mot de passe
   loquet relay cancel <membre>                        Annule ce qui est en attente avec ce membre
   loquet relay list                                   Affiche les relais, leurs membres et les invitations
+
+  loquet vpn on <lien>                                Fait passer tout Internet par ce lien, jusqu'à
+                                                      « vpn off » ou au redémarrage. Demande le mot de
+                                                      passe la première fois, pour un lien importé
+  loquet vpn off
+  loquet vpn [list] [--json]                          Affiche les liens qui peuvent le faire
 
   loquet group add <groupe>                           Crée un groupe, éteint
   loquet group rename <groupe> <nouveau nom>
@@ -403,7 +441,7 @@ chiffres, « - » ou « _ ». Choisis-en un, \
     dropped: "Retiré",
     encrypted: "chiffrée pour cette machine",
     members_only: "seulement les adresses des membres",
-    usual_dns: "ce PC garde son DNS habituel",
+    dns_domains: "seules les adresses de serveurs sont gardées",
     never_run: "commande jamais exécutée",
     original_left: "{} contient toujours la clé en clair.",
     delete_original: "{} contient encore la clé en clair. Le supprimer ? [o/N]",
@@ -520,6 +558,42 @@ Retire-le d'abord avec « loquet device detach ».",
     no_tailscale: "« {} » n'est associé à aucun appareil Tailscale. Rien n'a changé.",
     only_tailscale: "Le groupe « {} » n'est joignable que par Tailscale, et un groupe déclaré dans NixOS \
 ne l'est que par WireGuard. Il ne peut pas être exporté.",
+    can_carry_internet: "Pour y faire passer tout Internet : loquet vpn on {}\nLa première fois, ton mot de passe est demandé.",
+    tunnel_only: "pour le tunnel complet seulement",
+    internet_during_tunnel: ", et tout Internet pendant le tunnel complet",
+    full_tunnel: "Tunnel complet",
+    tunnel_off: "éteint",
+    tunnel_connecting: "en attente : le serveur n'a pas encore répondu, Internet est bloqué",
+    tunnel_active: "actif : tout Internet passe par ce lien",
+    tunnel_blocked: "tombé : Internet est bloqué jusqu'à son retour",
+    tunnel_direct: "tombé : Internet passe en direct jusqu'à son retour",
+    tunnel_dns: "DNS : {}, par le tunnel",
+    tunnel_system_dns: "DNS : aucun n'est déclaré pour ce lien. Ce PC garde le sien, joint par le tunnel : \
+celui d'une box peut ne plus répondre.",
+    tunnel_no_ipv6: "IPv6 : bloquée vers Internet, car le tunnel n'en a pas",
+    tunnel_lan: "Réseau local : joignable",
+    tunnel_no_lan: "Réseau local : injoignable",
+    tunnel_in_lockdown: "La coupure d'urgence n'y touche pas : il ne laisse entrer personne. Pour l'arrêter : loquet vpn off",
+    no_tunnel_links: "Aucun lien ne peut servir de tunnel complet. Importe une config WireGuard qui fait passer tout \
+Internet, ou active fullTunnel.allow dans services.loquet.links.",
+    away_links: "Liens démarrés loin d'un réseau connu",
+    at_home: "sur le réseau connu",
+    away: "ailleurs",
+    no_network: "réseau pas encore reconnu",
+    running: "en marche",
+    stopped: "arrêté",
+    full_tunnel_not_allowed: "Le lien « {} » est déclaré dans la config NixOS sans tunnel complet : active \
+services.loquet.links.<lien>.fullTunnel.allow, puis reconstruis le système.",
+    relay_is_no_tunnel: "« {} » passe par un relais, qui ne transmet que d'un PC à l'autre : il ne peut pas servir de tunnel complet. Rien n'a changé.",
+    not_whole_internet: "Le lien « {} » ne peut pas servir de tunnel complet : sa config ne fait pas passer tout Internet \
+(AllowedIPs = 0.0.0.0/0), ou elle a été importée avant que Loquet ne le retienne. Dans ce cas, retire-le \
+avec « loquet link remove » et importe-la à nouveau.",
+    link_not_started: "Le lien « {} » n'a pas démarré. « systemctl status 'loquet-*link*' » dit pourquoi. \
+Rien n'a changé.",
+    tunnel_failed: "Le tunnel complet n'a pas pu être changé : {}. Rien n'a changé.",
+    no_tunnel: "Aucun tunnel complet n'est en cours.",
+    tunnel_busy: "Un changement du tunnel complet est déjà en cours. Réessaie dans un instant.",
+    link_is_tunnel: "Tout Internet passe en ce moment par « {} ». Arrête d'abord le tunnel complet avec « loquet vpn off ».",
     enter_code: "Code de l'invitation :",
     received_on_local_network: "elle existe aussi sur le réseau local de ce PC",
     relay_pending: "Le relais doit encore oublier des PC retirés : {}. Réessaie quand il répondra, \
@@ -587,6 +661,12 @@ Usage:
                                                     Asks for the password
   loquet relay cancel <member>                      Cancel what is pending with this member
   loquet relay list                                 Show the relays, their members and invitations
+
+  loquet vpn on <link>                              Send all Internet traffic through this link,
+                                                    until \"vpn off\" or a reboot. Asks for the
+                                                    password the first time, for an imported link
+  loquet vpn off
+  loquet vpn [list] [--json]                        Show the links that can do it
 
   loquet group add <group>                          Create a group, turned off
   loquet group rename <group> <new name>
@@ -729,7 +809,7 @@ digits, \"-\" or \"_\". Choose one, \
     dropped: "Removed",
     encrypted: "encrypted for this machine",
     members_only: "only the addresses of the members",
-    usual_dns: "this PC keeps its usual DNS",
+    dns_domains: "only server addresses are kept",
     never_run: "command never run",
     original_left: "{} still contains the key in clear text.",
     delete_original: "{} still contains the key in clear text. Delete it? [y/N]",
@@ -846,6 +926,42 @@ First remove it with \"loquet device detach\".",
     no_tailscale: "\"{}\" is not attached to any Tailscale device. Nothing changed.",
     only_tailscale: "The group \"{}\" can only be reached through Tailscale, and a group declared in NixOS \
 only through WireGuard. It cannot be exported.",
+    can_carry_internet: "To send all Internet traffic through it: loquet vpn on {}\nThe first time, your password is needed.",
+    tunnel_only: "for the full tunnel only",
+    internet_during_tunnel: ", and the whole Internet during the full tunnel",
+    full_tunnel: "Full tunnel",
+    tunnel_off: "off",
+    tunnel_connecting: "waiting: the server has not answered yet, the Internet is blocked",
+    tunnel_active: "active: all Internet traffic goes through this link",
+    tunnel_blocked: "down: the Internet is blocked until it comes back",
+    tunnel_direct: "down: Internet traffic goes direct until it comes back",
+    tunnel_dns: "DNS: {}, through the tunnel",
+    tunnel_system_dns: "DNS: none is declared for this link. This PC keeps its own, reached through the tunnel: \
+the one of a home router may stop answering.",
+    tunnel_no_ipv6: "IPv6: blocked towards the Internet, because the tunnel has none",
+    tunnel_lan: "Local network: reachable",
+    tunnel_no_lan: "Local network: unreachable",
+    tunnel_in_lockdown: "The lockdown does not touch it: it lets nobody in. To stop it: loquet vpn off",
+    no_tunnel_links: "No link can be used as a full tunnel. Import a WireGuard config that carries the whole \
+Internet, or turn on fullTunnel.allow in services.loquet.links.",
+    away_links: "Links started away from a known network",
+    at_home: "on the known network",
+    away: "away",
+    no_network: "network not recognized yet",
+    running: "running",
+    stopped: "stopped",
+    full_tunnel_not_allowed: "The link \"{}\" is declared in the NixOS config without a full tunnel: turn on \
+services.loquet.links.<link>.fullTunnel.allow, then rebuild the system.",
+    relay_is_no_tunnel: "\"{}\" goes through a relay, which only forwards from one PC to another: it cannot be used as a full tunnel. Nothing changed.",
+    not_whole_internet: "The link \"{}\" cannot be used as a full tunnel: its config does not carry the whole Internet \
+(AllowedIPs = 0.0.0.0/0), or it was imported before Loquet kept track of it. In that case, remove it \
+with \"loquet link remove\" and import it again.",
+    link_not_started: "The link \"{}\" did not start. \"systemctl status 'loquet-*link*'\" tells why. \
+Nothing changed.",
+    tunnel_failed: "The full tunnel could not be changed: {}. Nothing changed.",
+    no_tunnel: "No full tunnel is in progress.",
+    tunnel_busy: "A change of the full tunnel is already in progress. Try again in a moment.",
+    link_is_tunnel: "All Internet traffic currently goes through \"{}\". First stop the full tunnel with \"loquet vpn off\".",
     enter_code: "Invitation code:",
     received_on_local_network: "it also exists on the local network of this PC",
     relay_pending: "The relay still has to forget removed PCs: {}. Try again once it responds, \
@@ -964,6 +1080,14 @@ impl Messages {
                 (template, device.clone())
             }
             Refusal::OnlyTailscale(group) => (self.only_tailscale, group.clone()),
+            Refusal::FullTunnelNotAllowed(link) => (self.full_tunnel_not_allowed, link.clone()),
+            Refusal::RelayIsNoTunnel(link) => (self.relay_is_no_tunnel, link.clone()),
+            Refusal::NotWholeInternet(link) => (self.not_whole_internet, link.clone()),
+            Refusal::LinkNotStarted(link) => (self.link_not_started, link.clone()),
+            Refusal::TunnelFailed(error) => (self.tunnel_failed, error.clone()),
+            Refusal::NoTunnel => (self.no_tunnel, String::new()),
+            Refusal::TunnelBusy => (self.tunnel_busy, String::new()),
+            Refusal::LinkIsTunnel(link) => (self.link_is_tunnel, link.clone()),
             Refusal::OnlyRelay(group) => (self.only_relay, group.clone()),
             Refusal::UnreadableInvitation => (self.unreadable_invitation, String::new()),
             Refusal::ExpiredInvitation => (self.expired_invitation, String::new()),

@@ -11,7 +11,7 @@ use std::{
 
 use loquet::{
     protocol::{Request, Response},
-    wireguard::{Endpoint, Key, Mtu, SecretKey, WireguardConfig, link_name},
+    wireguard::{Carries, Endpoint, Key, Mtu, SecretKey, WireguardConfig, link_name},
 };
 
 use crate::{ask, join, messages::Messages};
@@ -21,7 +21,8 @@ const MAX_FILE_BYTES: u64 = 1024 * 1024;
 
 const HOOKS: [&str; 4] = ["PreUp", "PostUp", "PreDown", "PostDown"];
 
-/// Le reste de ce que `wg-quick` connaît, et que Loquet ne garde pas.
+/// Le reste de ce que `wg-quick` connaît, et que Loquet ne garde pas. Du DNS, seulement
+/// les noms de domaine.
 const DROPPED: [&str; 5] = ["DNS", "ListenPort", "FwMark", "Table", "SaveConfig"];
 
 pub enum ConfigError {
@@ -78,12 +79,17 @@ pub fn import(file: &str, name: Option<&str>, messages: &Messages) -> Result<Str
         summary: mut lines,
         request,
     } = read(file, name, messages)?;
+    let carries_internet =
+        matches!(&request, Request::Import { config, .. } if config.carries.ipv4);
     match ask(&request, messages)? {
         Response::Changed { .. } => {}
         Response::Refused(refusal) => return Err(messages.refusal(&refusal)),
         _ => return Err(messages.version_mismatch.to_owned()),
     }
     lines.insert(0, messages.link_created.replace("{}", &link));
+    if carries_internet {
+        lines.insert(1, messages.can_carry_internet.replace("{}", &link));
+    }
     lines.push(String::new());
     if io::stdin().is_terminal() && io::stdout().is_terminal() {
         let mut output = io::stdout();
@@ -124,6 +130,7 @@ fn parse(text: &str) -> Result<(WireguardConfig, Vec<&'static str>), ConfigError
     let (mut in_server, mut servers) = (None, 0);
     let mut addresses: Vec<IpAddr> = Vec::new();
     let (mut private_key, mut mtu) = (None, None);
+    let (mut dns, mut allowed) = (Vec::new(), Vec::new());
     let (mut server_key, mut preshared_key, mut endpoint) = (None, None, None);
     let mut removed = Vec::new();
 
@@ -186,8 +193,21 @@ fn parse(text: &str) -> Result<(WireguardConfig, Vec<&'static str>), ConfigError
                 set(&mut endpoint, Endpoint::try_from(value.to_owned()).ok())
                     .ok_or(invalid("Endpoint"))?;
             }
-            // Remplacés dans tous les cas.
-            true if is("AllowedIPs") || is("PersistentKeepalive") => {}
+            // Remplacé pour les membres. Dit seulement s'il s'agit de tout Internet : une
+            // plage illisible n'y change rien.
+            true if is("AllowedIPs") => {
+                allowed.extend(value.split(',').filter_map(|range| range_of(range.trim())));
+            }
+            true if is("PersistentKeepalive") => {}
+            false if is("DNS") => {
+                for server in value.split(',').map(str::trim) {
+                    match server.parse() {
+                        Ok(server) => dns.push(server),
+                        Err(_) if !removed.contains(&"DNS") => removed.push("DNS"),
+                        Err(_) => {}
+                    }
+                }
+            }
             _ => {
                 let mut known = HOOKS.into_iter().chain(DROPPED);
                 let name = known
@@ -210,6 +230,8 @@ fn parse(text: &str) -> Result<(WireguardConfig, Vec<&'static str>), ConfigError
         server_key: server_key.ok_or(ConfigError::Missing("PublicKey"))?,
         preshared_key,
         endpoint: endpoint.ok_or(ConfigError::Missing("Endpoint"))?,
+        dns,
+        carries: Carries::of(&allowed),
     };
     Ok((config, removed))
 }
@@ -232,6 +254,17 @@ fn own_address(text: &str) -> Option<IpAddr> {
     (length.parse::<u8>().ok()? <= max).then_some(address)
 }
 
+/// Une plage d'`AllowedIPs`. Sans longueur, une seule adresse.
+fn range_of(text: &str) -> Option<(IpAddr, u8)> {
+    let address = own_address(text)?;
+    let length = match text.split_once('/') {
+        Some((_, length)) => length.parse().ok()?,
+        None if address.is_ipv6() => 128,
+        None => 32,
+    };
+    Some((address, length))
+}
+
 fn summary(config: &WireguardConfig, removed: &[&'static str], messages: &Messages) -> Vec<String> {
     let mut lines = vec![
         messages.kept.to_owned(),
@@ -241,19 +274,27 @@ fn summary(config: &WireguardConfig, removed: &[&'static str], messages: &Messag
     if let Some(mtu) = config.mtu {
         lines.push(format!("  MTU : {mtu}"));
     }
+    if !config.dns.is_empty() {
+        let servers = join(&config.dns);
+        lines.push(format!("  DNS : {servers} ({})", messages.tunnel_only));
+    }
     lines.push(format!("  Endpoint : {}", config.endpoint));
     if config.preshared_key.is_some() {
         lines.push(format!("  PresharedKey : {}", messages.encrypted));
     }
     lines.push(messages.replaced.to_owned());
-    lines.push(format!("  AllowedIPs : {}", messages.members_only));
+    let mut allowed = messages.members_only.to_owned();
+    if config.carries.ipv4 {
+        allowed += messages.internet_during_tunnel;
+    }
+    lines.push(format!("  AllowedIPs : {allowed}"));
     lines.push("  PersistentKeepalive : 25 s".to_owned());
     if !removed.is_empty() {
         lines.push(messages.dropped.to_owned());
     }
     for name in removed {
         let why = match *name {
-            "DNS" => format!(" : {}", messages.usual_dns),
+            "DNS" => format!(" : {}", messages.dns_domains),
             name if HOOKS.contains(&name) => format!(" : {}", messages.never_run),
             _ => String::new(),
         };

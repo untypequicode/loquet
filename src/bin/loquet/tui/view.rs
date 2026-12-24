@@ -1,7 +1,9 @@
 //! Le dessin. Seulement les couleurs du terminal : une couleur d'accent, et le rouge
 //! pour ce qui est coupé, sensible ou refusé. Chaque couleur double un mot ou un signe.
 
-use loquet::protocol::{Access, CatalogEntry, Device, Direction, Opening, Origin, Scope};
+use loquet::protocol::{
+    Access, CatalogEntry, Device, Direction, Opening, Origin, Scope, TunnelState,
+};
 use ratatui::{
     Frame,
     buffer::Buffer,
@@ -17,6 +19,7 @@ use super::{
     form::{Form, Input, Kind},
     text::{fill, foreign},
 };
+use crate::vpn;
 
 const MIN: Size = Size::new(40, 12);
 /// En dessous, un seul volet à la fois.
@@ -78,6 +81,15 @@ fn full(frame: &mut Frame, app: &App, area: Rect) {
 
     let mut header = Line::from("Loquet".bold());
     let clock = jiff::ZonedDateTime::now().strftime("%H:%M").to_string();
+    if let Some(tunnel) = &app.board.tunnel {
+        let state = vpn::short_state(tunnel.state, app.messages);
+        let room = width.saturating_sub(16 + text_width(state));
+        let text = format!("  ⇄ {} · {state}", clip(&tunnel.link, room));
+        header.push_span(match tunnel.state {
+            TunnelState::Blocked | TunnelState::Direct => text.fg(ALERT).bold(),
+            _ => text.fg(ACCENT),
+        });
+    }
     push_right(&mut header, clock.into(), width);
     frame.render_widget(header, inset(top));
     if app.board.lockdown {
@@ -338,6 +350,12 @@ fn catalog(frame: &mut Frame, app: &App, area: Rect) {
             let mut details = format!("{} · {}", crate::join(&link.addresses), link.end());
             if link.relay {
                 details += &format!(" · {}", messages.relay);
+            }
+            if let Some(tunnel) = link.full_tunnel.as_ref()
+                && tunnel.state != TunnelState::Off
+            {
+                let state = vpn::short_state(tunnel.state, messages);
+                details = format!("⇄ {state} · {details}");
             }
             let mut line = Line::from(vec![
                 pad(&link.name, names).into(),
@@ -704,6 +722,9 @@ fn footer(app: &App, width: usize, short: bool) -> Vec<Line<'static>> {
         ("s", texts.remove),
         ("t", texts.test),
     ]);
+    if app.board.tunnels().next().is_some() {
+        first.push(("v", texts.tunnel));
+    }
     let movement = if app.in_detail {
         [("↑↓", texts.choose), ("←", texts.to_groups)]
     } else {
