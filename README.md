@@ -128,7 +128,13 @@ The other end can wait for this one: give its link a `listenPort` and no `endpoi
 
 `services.loquet.tray.enable = true;` adds a StatusNotifierItem that shows whether something is open. Its menu opens a group for 2 h, closes, cuts everything and starts the interface.
 
-### Tailscale
+| <img src="icons/loquet-closed.svg" width="32" alt="Closed padlock"> | <img src="icons/loquet-open.svg" width="32" alt="Open yellow padlock"> | <img src="icons/loquet-lockdown.svg" width="32" alt="Red no-entry sign"> | <img src="icons/loquet-unreachable.svg" width="32" alt="Warning triangle"> |
+|:---:|:---:|:---:|:---:|
+| Nothing open | Something open | Emergency cut | Loquet not responding |
+
+### Tailscale (experimental)
+
+This part is tested in virtual machines, but not yet with real Tailscale accounts.
 
 With `services.tailscale.enable`, the devices of your account are recognised by themselves. A device that someone shares with you can be attached to a member with `loquet device attach`, and then follows the same rules as over WireGuard.
 
@@ -147,7 +153,7 @@ The rules live in the kernel, with their end time: once they are set, no Loquet 
 
 ## Good to know
 
-- **NixOS only**, and still young: read the limits below before relying on it.
+- **NixOS only**, and still young: read these limits before relying on it.
 - The password protects you from mistakes, not from malware: an account in the `docker` group already has the equivalent of root.
 - Loquet protects this PC only. It does not know what is blocked on the member's side.
 - `tailscale ssh`, `serve`, `funnel` and Taildrop are handled by Tailscale before the firewall: Loquet does not see them.

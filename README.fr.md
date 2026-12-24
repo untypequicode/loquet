@@ -128,7 +128,13 @@ L'autre bout peut attendre celui-ci : donne à son lien un `listenPort` et pas d
 
 `services.loquet.tray.enable = true;` ajoute une icône StatusNotifierItem qui montre si quelque chose est ouvert. Son menu ouvre un groupe pour 2 h, ferme, coupe tout et lance l'interface.
 
-### Tailscale
+| <img src="icons/loquet-closed.svg" width="32" alt="Cadenas fermé"> | <img src="icons/loquet-open.svg" width="32" alt="Cadenas jaune ouvert"> | <img src="icons/loquet-lockdown.svg" width="32" alt="Sens interdit rouge"> | <img src="icons/loquet-unreachable.svg" width="32" alt="Triangle d'avertissement"> |
+|:---:|:---:|:---:|:---:|
+| Rien d'ouvert | Un accès ouvert | Coupure d'urgence | Loquet ne répond pas |
+
+### Tailscale (expérimental)
+
+Cette partie est testée en machines virtuelles, mais pas encore avec de vrais comptes Tailscale.
 
 Avec `services.tailscale.enable`, les appareils de ton compte sont reconnus tout seuls. Un appareil que quelqu'un partage avec toi s'associe à un membre avec `loquet device attach`, et suit alors les mêmes règles que par WireGuard.
 
