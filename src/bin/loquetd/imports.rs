@@ -76,6 +76,7 @@ impl From<&Imported> for Link {
             endpoint: Some(link.endpoint.to_string()),
             listen_port: None,
             auto_start: true,
+            peers: None,
         }
     }
 }
@@ -171,7 +172,7 @@ pub fn up(config: &Config, store_file: &Path, name: &str) -> Result<(), Box<dyn 
     if let Some(mtu) = link.mtu {
         run("ip", &["link", "set", "dev", name, "mtu", &mtu.to_string()])?;
     }
-    links::start(config, &store, name, &link.server_key.to_string())?;
+    links::start(config, &store, name, &link.into())?;
     Ok(())
 }
 

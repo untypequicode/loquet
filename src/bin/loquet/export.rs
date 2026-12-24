@@ -1,6 +1,8 @@
 //! Un groupe limité, écrit en code Nix pour `services.loquet`, comme le formaterait
 //! `nixfmt`.
 
+use std::net::IpAddr;
+
 use loquet::protocol::{Access, Export, ImportedLink, Member, PortRange, Ports, Service};
 
 use crate::messages::Messages;
@@ -48,10 +50,13 @@ pub fn warnings(export: &Export, messages: &Messages) -> Vec<String> {
         let warning = template.replace("{old}", &imported.name);
         warnings.push(warning.replace("{new}", &export.link));
     }
-    let addresses: Vec<String> = export.unreachable.iter().map(ToString::to_string).collect();
+    let texts = |addresses: &[IpAddr]| addresses.iter().map(ToString::to_string).collect();
+    let addresses: Vec<String> = texts(&export.unreachable);
+    let without_key: Vec<String> = texts(&export.without_key);
     for (template, items) in [
         (messages.export_sensitive, &export.group.sensitive),
         (messages.export_unreachable, &addresses),
+        (messages.export_without_key, &without_key),
         (messages.export_lost_services, &export.lost_services),
         (messages.export_without_tailscale, &export.without_tailscale),
     ] {
@@ -138,9 +143,7 @@ fn group(export: &Export) -> Value {
     let mut attributes = vec![attribute("link", Value::Text(export.link.clone()))];
     if !group.members.is_empty() {
         let members = group.members.iter();
-        let members = members
-            .map(|m| member(m, export.primaries.get(&m.name)))
-            .collect();
+        let members = members.map(|m| member(m, export)).collect();
         attributes.push(attribute("members", Value::Set(members)));
     }
     if let Access::Only(ports) = &group.incoming {
@@ -154,17 +157,22 @@ fn group(export: &Export) -> Value {
     Value::Set(attributes)
 }
 
-fn member(member: &Member, primary: Option<&String>) -> Attribute {
+fn member(member: &Member, export: &Export) -> Attribute {
     let mut attributes = Vec::new();
     if !member.devices.is_empty() {
         let devices = member.devices.iter().map(|device| {
             let addresses = device.addresses.iter();
             let addresses = addresses.map(|address| Value::Text(address.to_string()));
-            let addresses = attribute("addresses", Value::List(addresses.collect()));
-            attribute(&device.name, Value::Set(vec![addresses]))
+            let mut attributes = vec![attribute("addresses", Value::List(addresses.collect()))];
+            let mut addresses = device.addresses.iter();
+            let key = addresses.find_map(|address| export.public_keys.get(address));
+            let key = key.map(|key| Value::Text(key.to_string()));
+            attributes.extend(key.map(|key| attribute("publicKey", key)));
+            attribute(&device.name, Value::Set(attributes))
         });
         attributes.push(attribute("devices", Value::Set(devices.collect())));
     }
+    let primary = export.primaries.get(&member.name);
     let primary = primary.map(|device| Value::Text(device.clone()));
     attributes.extend(primary.map(|device| attribute("primaryDevice", device)));
     attributes.extend(permissions("incoming", &member.incoming));
