@@ -24,7 +24,8 @@ use crate::{
 };
 
 /// Met à jour les liens sans les couper. Un lien arrêté lira ses adresses dans
-/// [`RUNTIME_DIR`] quand il montera. Un lien importé démarre et s'arrête au besoin.
+/// [`RUNTIME_DIR`] quand il montera. Un lien importé démarre et s'arrête au besoin. Celui qui
+/// ne sert qu'à parler à son relais suit [`crate::relays::follow`].
 /// `config` et `groups` : sans les adresses désactivées.
 pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Result<()> {
     let mut grants_now = openings.grants(groups);
@@ -51,14 +52,13 @@ pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Res
         let prefixes: Vec<String> = addresses.iter().map(host_prefix).collect();
         replace_file(&directory().join(name), prefixes.join("\n").as_bytes())?;
         if is_imported(name) {
-            let list = if addresses.is_empty() {
-                &mut unused
-            } else {
-                &mut used
-            };
-            list.push(name.as_str());
+            if !addresses.is_empty() {
+                used.push(name.as_str());
+            } else if !link.is_pending {
+                unused.push(name.as_str());
+            }
         }
-        if is_running(name) && !(is_imported(name) && addresses.is_empty()) {
+        if is_running(name) && !unused.contains(&name.as_str()) {
             running.push((name, link, addresses));
         }
     }
@@ -83,7 +83,7 @@ pub fn update(config: &Config, groups: &[Group], openings: &Openings) -> io::Res
 }
 
 /// Active un lien importé qui vient d'être créé, avec ses adresses du moment.
-pub fn start(config: &Config, store: &Store, name: &str, link: &Link) -> io::Result<()> {
+pub fn start(config: &Config, store: &Store, name: &str, mut link: Link) -> io::Result<()> {
     // [`update`] change les adresses avant de regarder si le lien est actif : avec ce
     // verrou, l'un des deux voit toujours les dernières.
     let lock = File::open(lock_file())?;
@@ -96,7 +96,9 @@ pub fn start(config: &Config, store: &Store, name: &str, link: &Link) -> io::Res
         .filter_map(|prefix| prefix.split('/').next()?.parse().ok())
         .filter(|address| network.forbids(Some(name), address).is_none())
         .collect();
-    route(name, link, &addresses)
+    link.control
+        .take_if(|_| network.forbids_relay(name).is_some());
+    route(name, &link, &addresses)
 }
 
 fn directory() -> PathBuf {
@@ -116,20 +118,25 @@ pub fn is_running(name: &str) -> bool {
 }
 
 fn route(name: &str, link: &Link, addresses: &BTreeSet<IpAddr>) -> io::Result<()> {
-    // Un relais ne reçoit aucune adresse : seuls les appareils au-delà en ont.
-    let mut allowed: BTreeMap<&str, Vec<String>> = match &link.peers {
-        None => [(link.public_key.as_str(), Vec::new())].into(),
-        Some(peers) => {
-            let keys = peers.iter().map(|peer| peer.public_key.as_str());
-            keys.map(|key| (key, Vec::new())).collect()
-        }
-    };
+    // Un relais ne reçoit aucune adresse, sinon la sienne : seuls les appareils au-delà en ont.
+    let peers = link.peers.iter().flatten();
+    let keys = peers.map(|peer| peer.public_key.as_str());
+    let keys = keys.chain([link.public_key.as_str()]);
+    let mut allowed: BTreeMap<&str, Vec<String>> = keys.map(|key| (key, Vec::new())).collect();
     let mut prefixes = Vec::new();
+    if let Some(control) = &link.control {
+        let relay = allowed.entry(&link.public_key).or_default();
+        relay.push(host_prefix(control));
+        prefixes.push(host_prefix(control));
+    }
     for address in addresses {
         if let Some(key) = link.key_for(address) {
             allowed.entry(key).or_default().push(host_prefix(address));
             prefixes.push(host_prefix(address));
         }
+    }
+    if is_imported(name) && link.peers.is_some() {
+        follow_peers(name, &link.public_key, allowed.keys().copied().collect())?;
     }
     for (key, allowed) in allowed {
         let allowed = allowed.join(",");
@@ -152,13 +159,37 @@ fn route(name: &str, link: &Link, addresses: &BTreeSet<IpAddr>) -> io::Result<()
                 continue;
             };
             let address = prefix.split('/').next().unwrap_or(prefix);
-            if !address
+            let is_kept = address
                 .parse()
-                .is_ok_and(|address| addresses.contains(&address))
-            {
+                .is_ok_and(|address| prefixes.contains(&host_prefix(&address)));
+            if !is_kept {
                 run("ip", &[family, "route", "del", prefix, "dev", name])?;
             }
         }
+    }
+    Ok(())
+}
+
+/// Ajoute au lien les appareils arrivés par le relais, et en retire les autres. NixOS connaît
+/// ceux des siens dès le démarrage du lien.
+fn follow_peers(name: &str, relay: &str, wanted: BTreeSet<&str>) -> io::Result<()> {
+    let shown = run("wg", &["show", name, "endpoints"])?;
+    let shown = String::from_utf8_lossy(&shown.stdout);
+    let known: BTreeMap<&str, &str> = shown
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .collect();
+    // L'adresse que le noyau a trouvée, et non un nom à chercher encore.
+    let endpoint = known.get(relay).filter(|endpoint| **endpoint != "(none)");
+    for key in &wanted {
+        if let Some(endpoint) = endpoint
+            && known.get(key) != Some(endpoint)
+        {
+            run("wg", &["set", name, "peer", key, "endpoint", endpoint])?;
+        }
+    }
+    for key in known.keys().filter(|key| !wanted.contains(*key)) {
+        run("wg", &["set", name, "peer", key, "remove"])?;
     }
     Ok(())
 }

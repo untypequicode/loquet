@@ -2,7 +2,6 @@
 //! PC. Aucune clé privée d'un PC n'y passe jamais.
 
 use std::{
-    collections::BTreeSet,
     fs::{self, File, OpenOptions, TryLockError},
     io::{self, Write as _},
     net::SocketAddr,
@@ -12,13 +11,10 @@ use std::{
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use loquet_control::Key;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
-use crate::{admin::Refusal, key::Key, relay::Memory};
-
-/// De quoi tenir dans la mémoire annoncée.
-const MAX_KEYS: usize = 500;
-const MAX_FRIENDS: usize = 100;
+use crate::{relay::Memory, state::State};
 
 pub struct Store {
     directory: PathBuf,
@@ -26,71 +22,11 @@ pub struct Store {
     _lock: File,
 }
 
-/// Les seules paires de clés qui se voient. Il n'y a pas de groupes ici.
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct State {
-    pub keys: BTreeSet<Key>,
-    /// Chacune dans l'ordre des clés.
-    pub pairs: BTreeSet<(Key, Key)>,
-}
-
 /// [`Memory`], avec des heures qui valent encore après un redémarrage.
 #[derive(Serialize, Deserialize)]
 struct Saved {
     addresses: Vec<(Key, SocketAddr)>,
     routes: Vec<(Key, u32, Key, u64)>,
-}
-
-impl State {
-    pub fn allow(&mut self, a: Key, b: Key) -> Result<(), Refusal> {
-        if a == b {
-            return Err(Refusal::SameKey);
-        }
-        for (key, other) in [(a, b), (b, a)] {
-            if self.friends(&key).filter(|friend| *friend != other).count() >= MAX_FRIENDS {
-                return Err(Refusal::Full);
-            }
-            self.keys.insert(key);
-        }
-        if self.keys.len() > MAX_KEYS {
-            return Err(Refusal::Full);
-        }
-        self.pairs.insert((a.min(b), a.max(b)));
-        Ok(())
-    }
-
-    /// Retire une clé et toutes ses paires.
-    pub fn remove(&mut self, key: &Key) -> Result<(), Refusal> {
-        if !self.keys.remove(key) {
-            return Err(Refusal::UnknownKey);
-        }
-        self.pairs.retain(|(a, b)| a != key && b != key);
-        self.forget_alone();
-        Ok(())
-    }
-
-    pub fn separate(&mut self, a: Key, b: Key) -> Result<(), Refusal> {
-        if !self.pairs.remove(&(a.min(b), a.max(b))) {
-            return Err(Refusal::UnknownPair);
-        }
-        self.forget_alone();
-        Ok(())
-    }
-
-    pub fn friends<'a>(&'a self, key: &'a Key) -> impl Iterator<Item = Key> + 'a {
-        self.pairs.iter().filter_map(move |(a, b)| match key {
-            key if key == a => Some(*b),
-            key if key == b => Some(*a),
-            _ => None,
-        })
-    }
-
-    /// Une clé sans aucune paire ne sert à rien.
-    fn forget_alone(&mut self) {
-        let pairs = &self.pairs;
-        self.keys
-            .retain(|key| pairs.iter().any(|(a, b)| a == key || b == key));
-    }
 }
 
 impl Store {

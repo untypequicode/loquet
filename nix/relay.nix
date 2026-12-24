@@ -11,6 +11,7 @@ rustPlatform.buildRustPackage {
       ../Cargo.toml
       ../Cargo.lock
       ../relay/Cargo.toml
+      ../relay/control
       ../relay/src
     ];
   };

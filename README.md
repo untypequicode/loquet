@@ -126,40 +126,30 @@ The other end can wait for this one: give its link a `listenPort` and no `endpoi
 
 ### Without any reachable machine: the relay
 
-If nobody can be reached from the Internet, a small relay on any server with a public address passes the packets from one PC to the other. WireGuard still encrypts from PC to PC: the relay cannot read anything, and each PC alone decides what it opens. It needs Docker, one UDP port and about 1 MB of memory:
+If nobody can be reached from the Internet, a small relay on any server with a public address passes the packets from one PC to the other. WireGuard still encrypts from PC to PC: the relay cannot read anything, and each PC alone decides what it opens. It needs Docker, one UDP port and about 1 MB of memory. On the server:
 
 ```sh
 git clone https://github.com/untypequicode/loquet
 cd loquet/relay
-docker compose up -d                                    # UDP port 51877
-docker compose exec loquet-relay loquet-relay show      # its public key
-docker compose exec loquet-relay loquet-relay allow <key of one PC> <key of the other>
+echo LOQUET_RELAY_ENDPOINT=relay.example.org > .env  # the name or address of this server
+docker compose up -d                                 # UDP port 51877
+docker compose exec loquet-relay loquet-relay invite # a code for your PC
 ```
 
-On each PC, the server of the link is a relay, and each device has its own public key:
+Then on the PCs, with no file to edit:
 
-```nix
-services.loquet = {
-  links.wg-relay = {
-    addresses = [ "10.91.0.2" ];
-    privateKeyFile = config.age.secrets.wg-relay.path;
-    server = {
-      publicKey = "…"; # the relay's
-      endpoint = "relay.example.org:51877";
-      relay = true;
-    };
-  };
-  groups.web = {
-    link = "wg-relay";
-    members.bob.devices.bob-desktop = {
-      addresses = [ "10.91.0.3" ];
-      publicKey = "…"; # Bob's
-    };
-  };
-};
+```sh
+loquet relay join               # on your PC, then paste the code of the server
+loquet relay invite bob         # asks for your password, gives a code for Bob
+
+loquet relay join               # on Bob's PC, then the code
 ```
+
+You and Bob are now members on each other's PC, in a group named `relais`, with nothing open: `loquet permission add relais in Minecraft`, then `loquet open relais`. The code works once, for 24 hours. Give it to Bob through a safe channel: whoever uses it first takes his place. The relay itself cannot swap a key. If Bob's PC or yours is off, everything finishes by itself later. `loquet relay list` shows where things stand, and removing Bob also removes him from the relay.
 
 PCs only see each other in pairs, so one relay can serve several circles of friends. Back up its volume: with a new key, every link has to be made again.
+
+A relay also works with links declared in NixOS. Allow the two keys with `loquet-relay allow <key> <key>` on the server, set `server.relay = true` on the link, and give each device its `publicKey`.
 
 ### An icon in the desktop bar
 

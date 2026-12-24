@@ -194,6 +194,42 @@ pub struct Messages {
     pub no_tailscale: &'static str,
     /// `{}` : le groupe.
     pub only_tailscale: &'static str,
+    pub enter_code: &'static str,
+    pub received_on_local_network: &'static str,
+    pub relay_pending: &'static str,
+    pub contacting_relay: &'static str,
+    pub invitation_ready: &'static str,
+    pub only_known: &'static str,
+    pub relay_silent: &'static str,
+    pub relay_silent_join: &'static str,
+    pub waiting_for_inviter: &'static str,
+    pub joined: &'static str,
+    pub joined_relay: &'static str,
+    pub can_invite: &'static str,
+    pub invitation_gone: &'static str,
+    pub only_known_pcs: &'static str,
+    pub not_registered: &'static str,
+    pub relay_full: &'static str,
+    pub tampered: &'static str,
+    pub unsafe_address: &'static str,
+    pub cannot_add: &'static str,
+    pub no_relays: &'static str,
+    pub may_invite: &'static str,
+    pub invited: &'static str,
+    pub joining: &'static str,
+    pub joining_relay: &'static str,
+    pub to_separate: &'static str,
+    pub only_relay: &'static str,
+    pub unreadable_invitation: &'static str,
+    pub expired_invitation: &'static str,
+    pub own_invitation: &'static str,
+    pub no_invitation: &'static str,
+    pub no_relay: &'static str,
+    pub several_relays: &'static str,
+    pub not_relay: &'static str,
+    pub other_link: &'static str,
+    pub relay_in_use: &'static str,
+    pub leaves_relay: &'static str,
     /// Ce que seule l'interface affiche.
     pub tray: tray::text::Texts,
     pub tui: Texts,
@@ -215,7 +251,16 @@ Utilisation :
 
   loquet import <fichier> [--name <nom>]              Crée un lien depuis une config WireGuard
   loquet link list                                    Affiche les liens importés et ceux de NixOS
-  loquet link remove <lien>                           Oublie un lien importé et sa clé
+  loquet link remove <lien> [--force]                 Oublie un lien importé et sa clé
+
+  loquet relay join [--member <membre>] [--group <groupe>] [--name <nom du lien>]
+                                                      Demande le code reçu d'un relais ou d'un ami, et
+                                                      accepte l'invitation
+  loquet relay invite <membre> [--for <durée>] [--group <groupe>] [--relay <lien>]
+                                                      Donne un code à usage unique, valable 24 h par
+                                                      défaut. Demande le mot de passe
+  loquet relay cancel <membre>                        Annule ce qui est en attente avec ce membre
+  loquet relay list                                   Affiche les relais, leurs membres et les invitations
 
   loquet group add <groupe>                           Crée un groupe, éteint
   loquet group rename <groupe> <nouveau nom>
@@ -420,7 +465,7 @@ un appareil partagé avec toi de se connecter à ce PC, sauf si tu partages auss
 Ajoute-la avec « loquet device add ».",
     link_stopped: "Le lien « {} » est arrêté. « systemctl status 'loquet-*link*' » dit pourquoi.",
     no_key: "Le lien « {} » passe par un relais, et rien ne dit à quelle clé mène cette adresse. \
-Déclare l'appareil avec sa publicKey dans la config NixOS.",
+Invite-le avec « loquet relay invite », ou déclare l'appareil avec sa publicKey dans la config NixOS.",
     not_shared: "Tailscale ne montre pas l'appareil associé à « {} ». Son partage a pu être retiré, \
 ou Tailscale est arrêté sur ce PC.",
     group_off: "Le groupe « {} » est éteint, ou ouvert sans cet accès. Ouvre-le avec « loquet open ».",
@@ -475,6 +520,43 @@ Retire-le d'abord avec « loquet device detach ».",
     no_tailscale: "« {} » n'est associé à aucun appareil Tailscale. Rien n'a changé.",
     only_tailscale: "Le groupe « {} » n'est joignable que par Tailscale, et un groupe déclaré dans NixOS \
 ne l'est que par WireGuard. Il ne peut pas être exporté.",
+    enter_code: "Code de l'invitation :",
+    received_on_local_network: "elle existe aussi sur le réseau local de ce PC",
+    relay_pending: "Le relais doit encore oublier des PC retirés : {}. Réessaie quand il répondra, \
+ou ajoute « --force » en ligne de commande s'il n'existe plus.",
+    contacting_relay: "Le relais est contacté...",
+    invitation_ready: "Donne ce code à « {} », et à personne d'autre : il ne sert qu'une fois. De son côté : loquet relay join, puis ce code.\nRien ne lui est ouvert. Ce PC l'ajoutera de lui-même quand il aura répondu.",
+    only_known: "Tu n'administres pas ce relais : ce code ne marche que pour quelqu'un qui y est déjà.",
+    relay_silent: "Le relais ne répond pas. L'invitation est annulée : réessaie plus tard.",
+    relay_silent_join: "Le relais n'a pas encore répondu. Loquet continue d'essayer : « loquet relay list » dit où il en est.",
+    waiting_for_inviter: "Le relais a l'invitation, mais le PC de l'autre côté ne répond pas, sans doute éteint. Tout se terminera seul quand il sera allumé : « loquet relay list » dit où cela en est.",
+    joined: "« {} » est maintenant un membre. Rien ne lui est ouvert : choisis ce qu'il peut joindre avec « loquet permission add ».",
+    joined_relay: "Ce PC est sur le relais, par le lien « {} ».",
+    can_invite: "Tu peux inviter quelqu'un avec « loquet relay invite <membre> ».",
+    invitation_gone: "Cette invitation ne vaut plus rien : elle a expiré, été annulée ou refusée, ou déjà servi. Demandes-en une autre.",
+    only_known_pcs: "Cette invitation ne marche que pour un PC déjà sur ce relais. Demande une invitation à la personne qui l'administre.",
+    not_registered: "Le relais ne connaît plus ce PC. Demande une nouvelle invitation à la personne qui l'administre.",
+    relay_full: "Le relais a trop de PC ou d'invitations en attente.",
+    tampered: "La réponse reçue n'a pas été écrite avec ce code, ou une clé a été changée en chemin. Rien n'a été ajouté, et cette invitation ne vaut plus rien.",
+    unsafe_address: "L'adresse donnée par le relais ou par l'autre PC sert déjà ici, ou ne peut pas servir. Rien n'a été ajouté.",
+    cannot_add: "Le groupe ou le lien de cette invitation a changé entre-temps. Rien n'a été ajouté.",
+    no_relays: "Aucun relais. « loquet relay join » en rejoint un.",
+    may_invite: "tu l'administres",
+    invited: "{}: invité, pas encore de réponse (reste {hours} h)",
+    joining: "{}: t'a invité, en attente de son PC",
+    joining_relay: "en attente du relais",
+    to_separate: "PC retirés que le relais doit encore oublier : {}",
+    only_relay: "Le groupe « {} » est joint par un relais rejoint avec une invitation. La clé de ce lien ne quitte jamais ce PC : le groupe ne peut pas être exporté.",
+    unreadable_invitation: "Ce n'est pas un code d'invitation, ou il en manque un morceau. Il commence par « loquet1- ».",
+    expired_invitation: "Cette invitation a expiré. Demandes-en une autre.",
+    own_invitation: "Cette invitation vient de ce PC : elle est pour quelqu'un d'autre.",
+    no_invitation: "Aucune invitation en attente avec « {} ».",
+    no_relay: "Ce PC n'est sur aucun relais. Rejoins-en un avec « loquet relay join ».",
+    several_relays: "Ce PC est sur plusieurs relais. Choisis-en un avec « --relay <lien> », parmi ceux de « loquet relay list ».",
+    not_relay: "« {} » n'est pas le lien d'un relais rejoint par une invitation. « loquet relay list » les affiche.",
+    other_link: "Le groupe « {} » est joint par un autre lien. Choisis-en un autre avec « --group <groupe> ». Rien n'a changé.",
+    relay_in_use: "Ces membres sont encore joints par ce relais : {}. Retire-les d'abord, pour que le relais les oublie aussi.",
+    leaves_relay: "« {} » sera aussi retiré du relais, dès qu'il répond.",
     tray: tray::text::FRENCH,
     tui: text::FRENCH,
 };
@@ -495,7 +577,16 @@ Usage:
 
   loquet import <file> [--name <name>]              Create a link from a WireGuard config
   loquet link list                                  Show the imported links and those of NixOS
-  loquet link remove <link>                         Forget an imported link and its key
+  loquet link remove <link> [--force]               Forget an imported link and its key
+
+  loquet relay join [--member <member>] [--group <group>] [--name <link name>]
+                                                    Ask for the code received from a relay or a
+                                                    friend, and accept the invitation
+  loquet relay invite <member> [--for <duration>] [--group <group>] [--relay <link>]
+                                                    Give a code that works once, for 24 h by default.
+                                                    Asks for the password
+  loquet relay cancel <member>                      Cancel what is pending with this member
+  loquet relay list                                 Show the relays, their members and invitations
 
   loquet group add <group>                          Create a group, turned off
   loquet group rename <group> <new name>
@@ -700,7 +791,7 @@ shared with you from connecting to this PC, unless you also share this PC with t
 Add it with \"loquet device add\".",
     link_stopped: "The link \"{}\" is stopped. \"systemctl status 'loquet-*link*'\" tells why.",
     no_key: "The link \"{}\" goes through a relay, and nothing tells which key this address leads to. \
-Declare the device with its publicKey in the NixOS config.",
+Invite them with \"loquet relay invite\", or declare the device with its publicKey in the NixOS config.",
     not_shared: "Tailscale does not show the device attached to \"{}\". It may no longer be shared, \
 or Tailscale is stopped on this PC.",
     group_off: "The group \"{}\" is off, or open without this access. Open it with \"loquet open\".",
@@ -755,6 +846,43 @@ First remove it with \"loquet device detach\".",
     no_tailscale: "\"{}\" is not attached to any Tailscale device. Nothing changed.",
     only_tailscale: "The group \"{}\" can only be reached through Tailscale, and a group declared in NixOS \
 only through WireGuard. It cannot be exported.",
+    enter_code: "Invitation code:",
+    received_on_local_network: "it also exists on the local network of this PC",
+    relay_pending: "The relay still has to forget removed PCs: {}. Try again once it responds, \
+or add \"--force\" on the command line if it no longer exists.",
+    contacting_relay: "Contacting the relay...",
+    invitation_ready: "Give this code to \"{}\", and to nobody else: it works only once. On their side: loquet relay join, then this code.\nNothing is open to them. This PC will add them by itself once they answer.",
+    only_known: "You do not run this relay: this code only works for someone who is already on it.",
+    relay_silent: "The relay is not responding. The invitation is cancelled: try again later.",
+    relay_silent_join: "The relay has not answered yet. Loquet keeps trying: \"loquet relay list\" tells how it is going.",
+    waiting_for_inviter: "The relay has the invitation, but the PC on the other side does not answer, it is probably off. Everything will finish by itself once it is on: \"loquet relay list\" tells how it is going.",
+    joined: "\"{}\" is now a member. Nothing is open to them: choose what they can reach with \"loquet permission add\".",
+    joined_relay: "This PC is on the relay, through the link \"{}\".",
+    can_invite: "You can invite someone with \"loquet relay invite <member>\".",
+    invitation_gone: "This invitation is no longer valid: it has expired, been cancelled or refused, or already been used. Ask for another one.",
+    only_known_pcs: "This invitation only works for a PC that is already on this relay. Ask the person who runs it for an invitation.",
+    not_registered: "The relay no longer knows this PC. Ask the person who runs it for a new invitation.",
+    relay_full: "The relay has too many PCs or pending invitations.",
+    tampered: "The answer received was not written with this code, or a key was changed on the way. Nothing was added, and this invitation is no longer valid.",
+    unsafe_address: "The address given by the relay or by the other PC is already used here, or cannot be used. Nothing was added.",
+    cannot_add: "The group or link of this invitation changed in the meantime. Nothing was added.",
+    no_relays: "No relays. \"loquet relay join\" joins one.",
+    may_invite: "you run it",
+    invited: "{}: invited, no answer yet ({hours} h left)",
+    joining: "{}: invited you, waiting for their PC",
+    joining_relay: "waiting for the relay",
+    to_separate: "removed PCs that the relay still has to forget: {}",
+    only_relay: "The group \"{}\" is reached through a relay joined with an invitation. The key of this link never leaves this PC: the group cannot be exported.",
+    unreadable_invitation: "This is not an invitation code, or a part of it is missing. It starts with \"loquet1-\".",
+    expired_invitation: "This invitation has expired. Ask for another one.",
+    own_invitation: "This invitation comes from this PC: it is for someone else.",
+    no_invitation: "No pending invitation with \"{}\".",
+    no_relay: "This PC is not on any relay. Join one with \"loquet relay join\".",
+    several_relays: "This PC is on several relays. Choose one with \"--relay <link>\", among those of \"loquet relay list\".",
+    not_relay: "\"{}\" is not the link of a relay joined with an invitation. \"loquet relay list\" shows them.",
+    other_link: "The group \"{}\" is reached through another link. Choose another one with \"--group <group>\". Nothing changed.",
+    relay_in_use: "These members are still reached through this relay: {}. Remove them first, so that the relay forgets them too.",
+    leaves_relay: "\"{}\" will also be removed from the relay, as soon as it responds.",
     tray: tray::text::ENGLISH,
     tui: text::ENGLISH,
 };
@@ -836,6 +964,19 @@ impl Messages {
                 (template, device.clone())
             }
             Refusal::OnlyTailscale(group) => (self.only_tailscale, group.clone()),
+            Refusal::OnlyRelay(group) => (self.only_relay, group.clone()),
+            Refusal::UnreadableInvitation => (self.unreadable_invitation, String::new()),
+            Refusal::ExpiredInvitation => (self.expired_invitation, String::new()),
+            Refusal::OwnInvitation => (self.own_invitation, String::new()),
+            Refusal::OnlyKnownPcs => (self.only_known_pcs, String::new()),
+            Refusal::NoInvitation(name) => (self.no_invitation, name.escape_debug().to_string()),
+            Refusal::NoRelay => (self.no_relay, String::new()),
+            Refusal::SeveralRelays => (self.several_relays, String::new()),
+            Refusal::NotRelay(name) => (self.not_relay, name.escape_debug().to_string()),
+            Refusal::InvalidLinkName(name) => return self.bad_link_name(name),
+            Refusal::OtherLink(group) => (self.other_link, group.clone()),
+            Refusal::RelayPending(count) => (self.relay_pending, count.to_string()),
+            Refusal::RelayInUse(members) => (self.relay_in_use, members.join(", ")),
             Refusal::AddressConflict(address, kind) => (
                 self.address_refused,
                 format!("{address}, {}", self.conflict_reason(kind)),
@@ -881,6 +1022,7 @@ impl Messages {
     pub fn conflict_reason<'a>(&self, kind: &'a ConflictKind) -> &'a str {
         match kind {
             ConflictKind::LocalNetwork(interface) => interface,
+            ConflictKind::ReceivedOnLocalNetwork(_) => self.received_on_local_network,
             ConflictKind::OwnAddress => self.own_address,
             ConflictKind::OwnDevice => self.own_device_address,
             ConflictKind::Gateway => self.gateway,
@@ -894,7 +1036,11 @@ impl Messages {
     pub fn reminder(&self, member: &RemovedMember) -> String {
         let mut parts = Vec::new();
         // Sans appareil, on ne sait pas : le serveur a pu recevoir sa config d'avance.
-        if member.links.is_empty() || member.links.contains(&LinkKind::Wireguard) {
+        if member.relay {
+            if member.still_in.is_empty() {
+                parts.push(self.leaves_relay.replace("{}", &member.name));
+            }
+        } else if member.links.is_empty() || member.links.contains(&LinkKind::Wireguard) {
             parts.push(self.delete_config.replace("{}", &member.name));
         }
         if member.links.contains(&LinkKind::Tailscale) {
@@ -904,7 +1050,7 @@ impl Messages {
         if !member.still_in.is_empty() {
             reminder += &self.still_in.replace("{}", &member.still_in.join(", "));
         }
-        reminder
+        reminder.trim_start().to_owned()
     }
 
     /// Les textes dans la langue du système.
