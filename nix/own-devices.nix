@@ -5,6 +5,7 @@
 let
   cfg = config.services.loquet;
   address = import ./address.nix { inherit lib; };
+  relayKeys = import ./relay-keys.nix { inherit lib; };
 
   members = lib.concatLists (
     lib.mapAttrsToList (
@@ -36,7 +37,7 @@ in
     '';
     type = lib.types.attrsOf (
       lib.types.submodule {
-        options = {
+        options = relayKeys // {
           link = lib.mkOption {
             type = lib.types.str;
             example = "wg-pair";

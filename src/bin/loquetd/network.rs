@@ -57,6 +57,10 @@ pub struct Network {
     servers: BTreeSet<(String, IpAddr)>,
     /// Les adresses que chaque lien peut prendre, même quand rien n'est ouvert.
     behind: BTreeMap<String, BTreeSet<IpAddr>>,
+    /// Les relais rejoints par une invitation, avec leur adresse dans la session.
+    relays: BTreeMap<String, IpAddr>,
+    /// Les adresses venues d'un autre PC à travers un relais.
+    received: BTreeSet<IpAddr>,
     /// Les appareils de Mes PC que déclare NixOS.
     own_devices: BTreeSet<IpAddr>,
     /// Les liens que le propriétaire démarre lui-même, et qui sont arrêtés.
@@ -150,6 +154,13 @@ impl Network {
         // Un lien arrêté n'est pas dans les réponses de `ip` ni de `wg`.
         for (name, link) in links {
             network.own.extend(link.addresses.iter().map(Prefix::host));
+            if let Some(control) = link.control {
+                network.relays.insert(name.clone(), control);
+                let peers = link.peers.iter().flatten();
+                network
+                    .received
+                    .extend(peers.flat_map(|peer| &peer.addresses));
+            }
             let server = link.endpoint.as_deref().and_then(endpoint_address);
             let server = server.map(|server| (name.clone(), server.ip()));
             network.servers.extend(server);
@@ -240,7 +251,26 @@ impl Network {
         if self.own_devices.contains(address) {
             return Some(ConflictKind::OwnDevice);
         }
+        // Celle d'un relais n'est à personne d'autre.
+        if self.relays.values().any(|control| control == address) {
+            return Some(ConflictKind::OwnAddress);
+        }
+        if self.received.contains(address) {
+            return self.conflict_if_received(link, address);
+        }
         self.conflict_on_network(link, address)
+    }
+
+    /// Le conflit d'une adresse que le propriétaire n'a pas choisie. Celui qui l'envoie
+    /// pourrait prendre la place d'une machine du réseau local, ou du serveur DNS.
+    fn conflict_if_received(&self, link: Option<&str>, address: &IpAddr) -> Option<ConflictKind> {
+        match self.conflict_on_network(link, address) {
+            Some(ConflictKind::LocalNetwork(interface)) => {
+                Some(ConflictKind::ReceivedOnLocalNetwork(interface))
+            }
+            None if self.dns.contains(address) => Some(ConflictKind::DnsServer),
+            conflict => conflict,
+        }
     }
 
     fn conflict_on_network(&self, link: Option<&str>, address: &IpAddr) -> Option<ConflictKind> {
@@ -334,6 +364,24 @@ impl Network {
             .filter(is_blocking)
     }
 
+    /// Pourquoi une adresse qui arrive par un relais est refusée, qu'elle soit pour ce PC, pour un
+    /// autre ou pour le relais lui-même.
+    pub fn forbids_received(&self, link: Option<&str>, address: &IpAddr) -> Option<ConflictKind> {
+        self.conflict(link, address)
+            .or_else(|| self.conflict_if_received(link, address))
+            .map(|conflict| match conflict {
+                ConflictKind::LocalNetwork(interface) => {
+                    ConflictKind::ReceivedOnLocalNetwork(interface)
+                }
+                conflict => conflict,
+            })
+    }
+
+    /// Pourquoi un relais déjà rejoint ne peut pas garder son adresse sur ce réseau.
+    pub fn forbids_relay(&self, link: &str) -> Option<ConflictKind> {
+        self.conflict_if_received(Some(link), self.relays.get(link)?)
+    }
+
     pub fn keep_usable(&self, groups: &mut [Group]) {
         for group in groups {
             let members = group.members.iter_mut();
@@ -369,6 +417,11 @@ impl Network {
                 if let Some(kind) = self.conflict_on_network(Some(&own.link), address) {
                     add(Some(&own.link), &own.name, &own.name, *address, kind);
                 }
+            }
+        }
+        for (link, address) in &self.relays {
+            if let Some(kind) = self.forbids_relay(link) {
+                add(Some(link), link, "loquet-relay", *address, kind);
             }
         }
         for group in groups {
@@ -540,5 +593,56 @@ mod tests {
             let own = Prefix::parse(own).unwrap();
             assert_eq!(own.network().to_string(), network);
         }
+    }
+
+    fn address(text: &str) -> IpAddr {
+        text.parse().unwrap()
+    }
+
+    fn network() -> Network {
+        let link = "lq-relais".to_owned();
+        Network {
+            own: [Prefix::host(&address("10.91.0.5"))].into(),
+            gateways: [address("10.91.77.1")].into(),
+            dns: [address("10.91.88.9")].into(),
+            links: [link.clone()].into(),
+            relays: [(link, address("10.91.0.1"))].into(),
+            received: [address("10.91.77.9"), address("10.91.5.5")].into(),
+            local: [(Prefix::parse("10.91.77.0/24").unwrap(), "eth0".to_owned())].into(),
+            ..Network::default()
+        }
+    }
+
+    /// Une machine du réseau local, un serveur DNS derrière la passerelle, et le reste.
+    #[test]
+    fn a_received_address_takes_nothing_from_the_network() {
+        let network = network();
+        let refused = |text| network.forbids_received(Some("lq-relais"), &address(text));
+        let local = ConflictKind::ReceivedOnLocalNetwork("eth0".to_owned());
+        assert_eq!(refused("10.91.77.8"), Some(local));
+        assert_eq!(refused("10.91.88.9"), Some(ConflictKind::DnsServer));
+        assert_eq!(refused("10.91.77.1"), Some(ConflictKind::Gateway));
+        assert_eq!(refused("10.91.0.1"), Some(ConflictKind::OwnAddress));
+        assert_eq!(refused("10.91.0.5"), Some(ConflictKind::OwnAddress));
+        assert_eq!(refused("10.91.5.6"), None);
+    }
+
+    /// Le réseau a pu changer depuis. Une adresse choisie à la main garde son lien.
+    #[test]
+    fn a_received_address_is_disabled_when_the_network_changes() {
+        let network = network();
+        let forbidden = |text| network.forbids(Some("lq-relais"), &address(text));
+        assert!(forbidden("10.91.77.9").is_some());
+        assert_eq!(forbidden("10.91.5.5"), None);
+        assert_eq!(forbidden("10.91.77.8"), None);
+    }
+
+    #[test]
+    fn a_relay_gives_way_to_the_local_network() {
+        let mut network = network();
+        assert_eq!(network.forbids_relay("lq-relais"), None);
+        let around = Prefix::parse("10.91.0.0/16").unwrap();
+        network.local.insert((around, "eth1".to_owned()));
+        assert!(network.forbids_relay("lq-relais").is_some());
     }
 }

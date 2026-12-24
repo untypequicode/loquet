@@ -20,9 +20,10 @@ use loquet::{
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Config, Link,
+    Config, Link, Peer,
     links::{self, run},
     openings::now,
+    relays::Relay,
     store::{Store, replace_durably},
     tunnel::Options,
 };
@@ -48,9 +49,41 @@ pub struct Imported {
     /// Le mot de passe a été donné pour y faire passer tout Internet.
     #[serde(default)]
     pub approved: bool,
+    /// Le serveur est un relais, rejoint par une invitation.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    relay: Option<Box<Relay>>,
 }
 
 impl Imported {
+    pub fn with_relay(mut self, relay: Relay) -> Self {
+        self.relay = Some(Box::new(relay));
+        self
+    }
+
+    pub fn relay(&self) -> Option<&Relay> {
+        self.relay.as_deref()
+    }
+
+    pub fn relay_mut(&mut self) -> Option<&mut Relay> {
+        self.relay.as_deref_mut()
+    }
+
+    pub fn addresses(&self) -> &[IpAddr] {
+        &self.addresses
+    }
+
+    pub fn set_address(&mut self, address: IpAddr) {
+        self.addresses = vec![address];
+    }
+
+    pub fn server_key(&self) -> &Key {
+        &self.server_key
+    }
+
+    pub fn endpoint(&self) -> String {
+        self.endpoint.to_string()
+    }
+
     pub fn export(&self, name: &str) -> ImportedLink {
         ImportedLink {
             name: name.to_owned(),
@@ -78,6 +111,7 @@ impl From<&WireguardConfig> for Imported {
             dns: config.dns.clone(),
             carries: config.carries,
             approved: false,
+            relay: None,
         }
     }
 }
@@ -91,12 +125,23 @@ impl From<&Imported> for Link {
             listen_port: None,
             auto_start: true,
             full_tunnel: Options {
-                allow: link.carries.ipv4,
+                allow: link.carries.ipv4 && link.relay().is_none(),
                 dns: link.dns.clone(),
                 without_ipv6: !link.carries.ipv6,
                 ..Options::default()
             },
             start_away_from: None,
+            peers: link.relay().map(|relay| {
+                let peers = relay.peers();
+                peers
+                    .map(|(key, address)| Peer {
+                        public_key: key.to_string(),
+                        addresses: vec![(*address).into()],
+                    })
+                    .collect()
+            }),
+            control: link.relay().map(|relay| relay.control().into()),
+            is_pending: link.relay().is_some_and(Relay::is_pending),
         }
     }
 }
@@ -192,7 +237,7 @@ pub fn up(config: &Config, store_file: &Path, name: &str) -> Result<(), Box<dyn 
     if let Some(mtu) = link.mtu {
         run("ip", &["link", "set", "dev", name, "mtu", &mtu.to_string()])?;
     }
-    links::start(config, &store, name, &link.server_key.to_string())?;
+    links::start(config, &store, name, link.into())?;
     Ok(())
 }
 
@@ -229,6 +274,17 @@ pub fn follow(used: &[&str], unused: &[&str], until: Option<Duration>) -> io::Re
         ],
     )?;
     Ok(())
+}
+
+pub fn start(links: &[&str]) -> io::Result<()> {
+    if links::is_firewall_stopping()? {
+        return Ok(());
+    }
+    systemctl("start", links)
+}
+
+pub fn restart(link: &str) -> io::Result<()> {
+    systemctl("restart", &[link])
 }
 
 /// Sans attendre : le serveur d'un lien peut être injoignable.

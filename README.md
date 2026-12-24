@@ -136,7 +136,7 @@ loquet vpn off
 loquet vpn                                     # the links that can do it, and their state
 ```
 
-The members and your own machines keep their connections. The tunnel lets nobody in, lasts until `vpn off` or a reboot, and blocks the Internet if it goes down. IPv6 is blocked too if the link has none. A lockdown does not touch it.
+The first time, an imported link asks for your password. The members and your own machines keep their connections. The tunnel lets nobody in, lasts until `vpn off` or a reboot, and blocks the Internet if it goes down. IPv6 is blocked too if the link has none. A lockdown does not touch it. On a network with a sign-in page, turn it off, sign in, then turn it on again.
 
 In NixOS, a link can also start by itself away from a network you know, recognised by the IP and MAC addresses of its router:
 
@@ -161,6 +161,33 @@ services.loquet.links.wg-home = {
   };
 };
 ```
+
+### Without any reachable machine: the relay
+
+If nobody can be reached from the Internet, a small relay on any server with a public address passes the packets from one PC to the other. WireGuard still encrypts from PC to PC: the relay cannot read anything, and each PC alone decides what it opens. It needs Docker, one UDP port and about 1 MB of memory. On the server:
+
+```sh
+git clone https://github.com/untypequicode/loquet
+cd loquet/relay
+echo LOQUET_RELAY_ENDPOINT=relay.example.org > .env  # the name or address of this server
+docker compose up -d                                 # UDP port 51877
+docker compose exec loquet-relay loquet-relay invite # a code for your PC
+```
+
+Then on the PCs, with no file to edit:
+
+```sh
+loquet relay join               # on your PC, then paste the code of the server
+loquet relay invite bob         # asks for your password, gives a code for Bob
+
+loquet relay join               # on Bob's PC, then the code
+```
+
+You and Bob are now members on each other's PC, in a group named `relais`, with nothing open: `loquet permission add relais in Minecraft`, then `loquet open relais`. The code works once, for 24 hours. Give it to Bob through a safe channel: whoever uses it first takes his place. The relay itself cannot swap a key. If Bob's PC or yours is off, everything finishes by itself later. `loquet relay list` shows where things stand, and removing Bob also removes him from the relay.
+
+PCs only see each other in pairs, so one relay can serve several circles of friends. Back up its volume: with a new key, every link has to be made again.
+
+A relay also works with links declared in NixOS. Allow the two keys with `loquet-relay allow <key> <key>` on the server, set `server.relay = true` on the link, and give each device its `publicKey`.
 
 ### An icon in the desktop bar
 

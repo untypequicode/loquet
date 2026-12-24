@@ -23,6 +23,15 @@ let
           on_failure = link.fullTunnel.onFailure;
         };
         start_away_from = link.startAwayFrom;
+        # Absent si tout ce qui passe par le lien a la clé du serveur.
+        peers =
+          if link.server.relay then
+            map (peer: {
+              inherit (peer) addresses;
+              public_key = peer.publicKey;
+            }) link.peers
+          else
+            null;
       }) cfg.links;
       own_devices = lib.mapAttrsToList (name: device: {
         inherit name;
@@ -64,6 +73,7 @@ in
     ./network.nix
     ./notification.nix
     ./own-devices.nix
+    ./relays.nix
     ./tray.nix
   ];
 

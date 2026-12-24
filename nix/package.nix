@@ -16,9 +16,17 @@ rustPlatform.buildRustPackage {
       ../Cargo.lock
       ../icons
       ../polkit
+      ../relay/Cargo.toml
+      ../relay/control
       ../src
     ];
   };
+  # Cargo lit aussi le relais, sans le compiler.
+  postPatch = ''
+    mkdir -p relay/src && touch relay/src/main.rs
+  '';
+  cargoBuildFlags = [ "--package=loquet" ];
+  cargoTestFlags = [ "--package=loquet" ];
   cargoLock.lockFile = ../Cargo.lock;
 
   nativeBuildInputs = [ pkg-config ];
