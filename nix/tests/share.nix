@@ -350,8 +350,13 @@ in
         # Les adresses d'un même membre comptent ensemble.
         for host in [PC, PC6]:
             bob.succeed(f"for i in $(seq 60); do (sleep 30 | raw {host} 8002 'GET / HT' >/dev/null 2>&1 &) ; done")
-        bob.sleep(2)
-        t.assertTrue(20 <= connections(8002) <= 24)
+        # Le temps que toutes arrivent, et que celles de trop soient refusées. Bien moins que
+        # les 10 s après lesquelles les autres sont coupées.
+        counts = [connections(8002)]
+        while not 20 <= counts[-1] <= 24 and len(counts) < 12:
+            time.sleep(0.5)
+            counts.append(connections(8002))
+        t.assertTrue(20 <= counts[-1] <= 24, counts)
         alice.succeed(curl(base(8002)))
         bob.sleep(12)
         bob.wait_until_succeeds(curl(base(8002)), timeout=30)
@@ -574,6 +579,8 @@ in
         run("share stop")
 
     with subtest("un port déjà pris est évité, et seul le compte qui écoute peut l'ouvrir"):
+        # Le partage précédent rend son port juste après l'arrêt.
+        pc.wait_until_fails("ss -Hlnt sport = :8000 | grep -q .")
         pc.succeed("python3 -m http.server 8000 --bind ${addresses.pc} --directory /root >&2 & disown")
         pc.wait_until_succeeds("ss -Hlnt sport = :8000 | grep -q .")
         current, _ = share("site --with bob")

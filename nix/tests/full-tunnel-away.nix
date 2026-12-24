@@ -240,6 +240,10 @@ in
 
     with subtest("après une mise à jour, le réseau est reconnu et suivi sans redémarrer"):
         base = pc.succeed("readlink -f /run/current-system").strip()
+        # Plusieurs fois : systemd relance le socket pendant que Loquet le relance aussi.
+        for _ in range(5):
+            pc.succeed(f"{base}/specialisation/avant/bin/switch-to-configuration test >&2")
+            pc.succeed(f"{base}/bin/switch-to-configuration test >&2")
         pc.succeed(f"{base}/specialisation/avant/bin/switch-to-configuration test >&2", f"systemctl stop {UNIT}")
         pc.succeed(f"{base}/bin/switch-to-configuration test >&2")
         link_is(True, "away")
