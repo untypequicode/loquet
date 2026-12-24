@@ -42,7 +42,7 @@ use signal_hook::{
 
 use crate::{
     agent::Agent, describe_error, exchange, fetch_links, fetch_services, fetch_status,
-    messages::Messages, notify::Changes,
+    messages::Messages, notify::Changes, share,
 };
 pub use app::now;
 use app::{App, Event};
@@ -308,6 +308,18 @@ impl Service {
     fn change(&self, job: u64, request: Arc<Request>) {
         let service = self.clone();
         thread::spawn(move || {
+            // Un partage commence par un serveur, qui fait lui-même sa demande à `loquetd`.
+            if let Request::Share {
+                with,
+                path,
+                seconds,
+                ..
+            } = &*request
+            {
+                let response = share::launch(with, path, *seconds, service.messages);
+                service.tell(Event::Answer(job, response));
+                return;
+            }
             let response = exchange(&request, |_, stream| {
                 if let Ok(stream) = stream.try_clone() {
                     service.tell(Event::PasswordAsked(job, stream));

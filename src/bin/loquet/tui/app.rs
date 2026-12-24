@@ -36,7 +36,7 @@ const INFO_LASTS: Duration = Duration::from_secs(12);
 pub struct App {
     pub messages: &'static Messages,
     pub board: Board,
-    /// La place du groupe choisi. Les services et les liens viennent après.
+    /// La place du groupe choisi. Les partages, les services et les liens viennent après.
     pub entry: usize,
     /// La ligne choisie dans le détail.
     pub row: usize,
@@ -85,6 +85,7 @@ pub enum Page {
         permanent: bool,
         name: String,
     },
+    Shares,
     Services,
     Links,
 }
@@ -93,6 +94,8 @@ pub enum Page {
 #[derive(Clone, PartialEq)]
 pub enum Row {
     Part(Scope),
+    /// Son numéro.
+    Share(u64),
     Service(String),
     Link(String),
     /// Le numéro d'un appareil Tailscale qui n'est à aucun membre.
@@ -143,6 +146,11 @@ pub enum Purpose {
     Check,
     /// Mettre le tunnel complet, ou l'arrêter si c'est faux.
     Tunnel(bool),
+    /// Faire, prolonger ou arrêter un partage.
+    Share {
+        form: Option<Box<Form>>,
+        done: String,
+    },
     Manage {
         /// Ce qui a été rempli, à rendre en cas de refus.
         form: Option<Box<Form>>,
@@ -154,11 +162,11 @@ pub enum Purpose {
 }
 
 impl Purpose {
-    /// Fermer, couper, tester et arrêter le tunnel ne demandent jamais de mot de passe.
+    /// Fermer, couper, tester, partager et arrêter le tunnel ne demandent jamais de mot de passe.
     fn may_ask_password(&self) -> bool {
         !matches!(
             self,
-            Self::Close { .. } | Self::Cut | Self::Check | Self::Tunnel(false)
+            Self::Close { .. } | Self::Cut | Self::Check | Self::Tunnel(false) | Self::Share { .. }
         )
     }
 }
@@ -244,9 +252,17 @@ impl App {
                 permanent: entry.group.permanent,
                 name: entry.group.name.clone(),
             },
-            None if place == self.board.entries.len() => Page::Services,
-            None => Page::Links,
+            None => match place - self.board.entries.len() {
+                0 => Page::Shares,
+                1 => Page::Services,
+                _ => Page::Links,
+            },
         }
+    }
+
+    /// La place des liens, après les partages et les services.
+    fn last_page(&self) -> usize {
+        self.board.entries.len() + 2
     }
 
     pub fn page(&self) -> Page {
@@ -257,6 +273,7 @@ impl App {
     fn rows(&self) -> usize {
         match self.page() {
             Page::Group { .. } => self.current().map_or(0, Entry::rows),
+            Page::Shares => self.board.shares.len(),
             Page::Services => self.board.services.len(),
             Page::Links => self.board.links.len() + self.board.shared.len(),
         }
@@ -269,6 +286,7 @@ impl App {
                 let entry = self.current().filter(|entry| row < entry.rows())?;
                 Some(Row::Part(entry.scope_at(row)))
             }
+            Page::Shares => Some(Row::Share(self.board.shares.get(row)?.number)),
             Page::Services => Some(Row::Service(services.get(row)?.service.name.clone())),
             Page::Links => Some(match links.get(row) {
                 Some(link) => Row::Link(link.name.clone()),
@@ -404,7 +422,7 @@ impl App {
 
         let created = self.created.take();
         // Le choix reste sur la même chose, même si la liste a changé.
-        let last = self.board.entries.len() + 1;
+        let last = self.last_page();
         let find = |page: &Page| (0..=last).find(|place| self.page_at(*place) == *page);
         if let Some(created) = created
             && find(&created.0).is_some()
@@ -451,6 +469,7 @@ impl App {
             Ok(Response::Changed { removed, .. }) => self.succeed(job.purpose, &removed),
             Ok(Response::Check(check)) => self.show_check(&check),
             Ok(Response::FullTunnel(tunnel)) => self.show_tunnel(&tunnel),
+            Ok(Response::Shared(share)) => self.show_share(&share),
             Ok(Response::LockedDown { not_saved }) => {
                 self.board.cut();
                 if let Some(error) = not_saved {
@@ -517,6 +536,7 @@ impl App {
             Purpose::Cut | Purpose::Check => {}
             Purpose::Lift => self.info(texts.lifted),
             Purpose::Tunnel(_) => self.info(texts.tunnel_stopped),
+            Purpose::Share { done, .. } => self.info(done),
             Purpose::Manage {
                 done,
                 created,
@@ -708,18 +728,23 @@ impl App {
             KeyCode::Char('m') => self.modify(),
             KeyCode::Char('s') | KeyCode::Delete => self.remove(),
             KeyCode::Char('t') => self.test(),
+            KeyCode::Char('p') => self.share(""),
             KeyCode::Char('v') => self.choose_tunnel(),
             _ => {}
         }
     }
 
     fn choose(&mut self, entry: usize) {
-        self.entry = entry.min(self.board.entries.len() + 1);
+        self.entry = entry.min(self.last_page());
         self.row = 0;
     }
 
     fn ask_open(&mut self) {
         self.notice = None;
+        if self.page() == Page::Shares {
+            self.extend_share();
+            return;
+        }
         let scope = self.target();
         let Some(entry) = self.current() else {
             return;
@@ -764,6 +789,10 @@ impl App {
     /// affiché peut dater.
     fn close(&mut self) {
         self.notice = None;
+        if self.page() == Page::Shares {
+            self.stop_share();
+            return;
+        }
         let scope = self.target();
         let Some(entry) = self.current() else {
             return;

@@ -13,6 +13,7 @@ use crate::{
     access::{Extent, Grant, check_scope, grants, incoming_ports},
     ports::{common, is_empty},
     services::Catalog,
+    shares::Shares,
 };
 
 /// Au-delà, un accès sensible est refusé.
@@ -30,6 +31,8 @@ pub struct Openings {
     closed: BTreeSet<String>,
     #[serde(default)]
     last_id: u64,
+    #[serde(default)]
+    pub shares: Shares,
 }
 
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -87,9 +90,9 @@ impl Openings {
         for list in [&mut self.current, &mut self.expired] {
             list.retain(|current| current.group != group.name || current.scope != scope);
         }
-        self.last_id += 1;
+        let id = self.next_id();
         self.current.push(Current {
-            id: self.last_id,
+            id,
             group: group.name.clone(),
             scope,
             until,
@@ -131,6 +134,12 @@ impl Openings {
         current.until = Some(until);
         current.given = Some(until - now);
         Ok(())
+    }
+
+    /// Un numéro qui n'a jamais servi, pour une ouverture ou un partage.
+    pub fn next_id(&mut self) -> u64 {
+        self.last_id += 1;
+        self.last_id
     }
 
     pub fn id(&self, group: &str, scope: &Scope) -> Option<u64> {
@@ -185,9 +194,14 @@ impl Openings {
                     || !closed.contains(&Extent::new(&current.scope, catalog))
             });
         }
-        let mut left = self.for_group(group);
-        if left.any(|scope| closed.overlaps(&Extent::new(scope, catalog))) {
+        let is_left = self
+            .for_group(group)
+            .any(|scope| closed.overlaps(&Extent::new(scope, catalog)));
+        if is_left {
             return Err(Refusal::WiderOpening);
+        }
+        if scope.permission.is_none() {
+            self.shares.close_with(group, scope.member.as_deref())?;
         }
         Ok(())
     }
@@ -196,9 +210,11 @@ impl Openings {
     pub fn forget(&mut self, group: &str) {
         self.current.retain(|current| current.group != group);
         self.expired.retain(|current| current.group != group);
+        self.shares.forget(group);
     }
 
-    /// Les groupes permanents fermés le restent.
+    /// Les groupes permanents fermés le restent. Les partages aussi restent, sans que
+    /// personne ne les joigne : leur serveur tourne encore.
     pub fn close_all(&mut self) {
         self.current.clear();
         self.expired.clear();
@@ -210,6 +226,7 @@ impl Openings {
                 new_name.clone_into(&mut current.group);
             }
         }
+        self.shares.rename(group, new_name);
     }
 
     /// Met à part ce qui a expiré, et oublie ce dont le groupe, le membre ou
@@ -235,6 +252,7 @@ impl Openings {
             .partition(|current| current.until.is_none_or(|until| until > now));
         self.current = current;
         self.expired.extend(expired);
+        self.shares.prune(groups, now);
     }
 
     /// Un accès devenu sensible après son ouverture, par exemple parce que son service

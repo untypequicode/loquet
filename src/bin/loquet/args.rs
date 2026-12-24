@@ -12,6 +12,8 @@ use loquet::{
 };
 use loquet_control::{DEFAULT_LIFETIME, MAX_LIFETIME};
 
+use crate::share;
+
 /// Ce qu'ajoute une prolongation sans durée, dont celle de la notification.
 pub const DEFAULT_EXTENSION: u64 = 30 * 60;
 
@@ -81,6 +83,33 @@ pub enum Command {
         member: String,
     },
     Relays,
+    Share {
+        path: String,
+        with: With,
+        seconds: u64,
+    },
+    Shares {
+        json: bool,
+    },
+    /// Un numéro, un nom ou un chemin. Inutile s'il n'y a qu'un partage.
+    ShareStop {
+        which: Option<String>,
+    },
+    ShareExtend {
+        which: Option<String>,
+        seconds: u64,
+    },
+    /// Lancés par systemd, comme [`Self::Notify`].
+    ShareServer,
+    ShareEnded,
+}
+
+/// Avec qui partager, tel qu'on l'écrit.
+pub enum With {
+    /// Un membre, un groupe ou Mes PC.
+    Name(String),
+    Member(String),
+    Group(String),
 }
 
 pub enum UsageError {
@@ -91,6 +120,8 @@ pub enum UsageError {
     InvalidAddress(String),
     InvalidPort(String),
     InvalidDuration(String),
+    /// Un chemin à partager, sans dire avec qui.
+    ShareWithWhom,
 }
 
 impl From<lexopt::Error> for UsageError {
@@ -117,17 +148,21 @@ pub fn parse() -> Result<Command, UsageError> {
     let (mut group, mut relay) = (None, None);
     let mut force = false;
     let mut except = Vec::new();
+    let mut with = None;
 
     let mut parser = lexopt::Parser::from_env();
     while let Some(argument) = parser.next()? {
         let command = words.first().map(String::as_str);
         match argument {
             Short('h') | Long("help") => return Ok(Command::Help),
-            Long("json") if matches!(command, Some("status" | "check" | "vpn")) => json = true,
+            Long("json") if matches!(command, Some("status" | "check" | "vpn" | "share")) => {
+                json = true
+            }
             Long("force") if command == Some("link") => force = true,
             Long("lift") if command == Some("lockdown") => lift = true,
             Long("for")
-                if matches!(command, Some("open" | "extend" | "relay")) && lasting.is_none() =>
+                if matches!(command, Some("open" | "extend" | "relay" | "share"))
+                    && lasting.is_none() =>
             {
                 lasting = Some(Lasting::Seconds(duration(text(parser.value()?)?)?));
             }
@@ -137,12 +172,15 @@ pub fn parse() -> Result<Command, UsageError> {
             Long("member")
                 if matches!(
                     command,
-                    Some("permission" | "open" | "extend" | "close" | "relay")
+                    Some("permission" | "open" | "extend" | "close" | "relay" | "share")
                 ) =>
             {
                 member = Some(text(parser.value()?)?);
             }
-            Long("group") if command == Some("relay") => group = Some(text(parser.value()?)?),
+            Long("group") if matches!(command, Some("relay" | "share")) => {
+                group = Some(text(parser.value()?)?);
+            }
+            Long("with") if command == Some("share") => with = Some(text(parser.value()?)?),
             Long("relay") if command == Some("relay") => relay = Some(text(parser.value()?)?),
             Long("name") if matches!(command, Some("import" | "relay")) => {
                 name = Some(text(parser.value()?)?)
@@ -170,6 +208,26 @@ pub fn parse() -> Result<Command, UsageError> {
         let group = words.next()?;
         words.end()?;
         return Ok(Command::ExportNix { group });
+    }
+    if command == "share" {
+        let with = [
+            with.map(With::Name),
+            member.map(With::Member),
+            group.map(With::Group),
+        ];
+        let seconds = match lasting {
+            Some(Lasting::Seconds(seconds)) => Some(seconds),
+            _ => None,
+        };
+        return words.share(with, seconds, json);
+    }
+    if [share::SERVER, share::ENDED].contains(&command.as_str()) {
+        words.end()?;
+        return Ok(if command == share::SERVER {
+            Command::ShareServer
+        } else {
+            Command::ShareEnded
+        });
     }
     if command == "notify" {
         words.end()?;
@@ -408,6 +466,52 @@ impl Words {
             Some(word) => Err(UsageError::UnexpectedArgument(word)),
             None => Ok(()),
         }
+    }
+
+    /// `<chemin> --with <qui>`, `list`, `stop` ou `extend`. Un fichier qui a un de ces noms se
+    /// partage quand même : `--with` ne va qu'avec un chemin.
+    fn share(
+        mut self,
+        with: [Option<With>; 3],
+        seconds: Option<u64>,
+        json: bool,
+    ) -> Result<Command, UsageError> {
+        let first = self.next()?;
+        let unexpected = |option: &str| Err(UsageError::UnexpectedArgument(option.to_owned()));
+        let mut with = with.into_iter().flatten();
+        if let Some(chosen) = with.next() {
+            if with.next().is_some() {
+                return unexpected("--with --member --group");
+            }
+            self.end()?;
+            if json {
+                return unexpected("--json");
+            }
+            return Ok(Command::Share {
+                path: first,
+                with: chosen,
+                seconds: seconds.unwrap_or(share::DEFAULT_SECONDS),
+            });
+        }
+        if json && first != "list" {
+            return unexpected("--json");
+        }
+        if seconds.is_some() && first != "extend" && ["list", "stop"].contains(&first.as_str()) {
+            return unexpected("--for");
+        }
+        let command = match first.as_str() {
+            "list" => Command::Shares { json },
+            "stop" => Command::ShareStop {
+                which: self.0.next(),
+            },
+            "extend" => Command::ShareExtend {
+                which: self.0.next(),
+                seconds: seconds.unwrap_or(DEFAULT_EXTENSION),
+            },
+            _ => return Err(UsageError::ShareWithWhom),
+        };
+        self.end()?;
+        Ok(command)
     }
 
     /// `tcp|udp <port>`, autant de fois que voulu.

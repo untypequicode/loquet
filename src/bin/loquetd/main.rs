@@ -23,6 +23,7 @@ mod relay_sync;
 mod relays;
 mod services;
 mod shared;
+mod shares;
 mod store;
 mod tailscale;
 mod tunnel;
@@ -78,6 +79,7 @@ use relays::{Received, Wanted};
 use serde::Deserialize;
 use services::Catalog;
 use shared::Shared;
+use shares::Asked;
 use store::Store;
 use tunnel::Tunnel;
 use watch::DnsManager;
@@ -544,6 +546,30 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
         Ok(Request::Close { group, scope }) => service.close(&group, &scope),
         Ok(Request::Lockdown) => lock_down(service),
         Ok(Request::Export { group }) => service.export(&group),
+        Ok(Request::Shares) => Response::Shares(service.shares()),
+        Ok(Request::ShareWay { with }) => service.share_way(&with),
+        Ok(Request::Share {
+            with,
+            path,
+            is_folder,
+            port,
+            seconds,
+        }) => service.share(
+            &client,
+            &Asked {
+                with,
+                path,
+                is_folder,
+                port,
+                seconds,
+            },
+        ),
+        Ok(Request::ShareExtend {
+            number,
+            seconds,
+            opening,
+        }) => service.share_extend(number, seconds, opening),
+        Ok(Request::ShareStop { number }) => service.share_stop(number),
         Ok(Request::Refresh) => {
             let response = service.update(|_| Ok(Vec::new()));
             // Le réseau a pu changer, et avec lui les conflits d'adresses.
@@ -677,8 +703,15 @@ impl Service {
             eprintln!("cannot list the names: {error}");
             Vec::new()
         });
-        let links = &self.config(store).links;
+        let config = self.config(store);
+        let shares = {
+            let mut usable = groups.clone();
+            network.keep_usable(&mut usable);
+            openings.shares.describe(&config, &usable, now, locked)
+        };
+        let links = &config.links;
         Response::Status(Status {
+            shares,
             full_tunnel,
             full_tunnel_links: links
                 .iter()

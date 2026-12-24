@@ -12,7 +12,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use loquet::protocol::{Group, OPENINGS_CHANGED_PATH, Opening, Request, Scope, Status};
+use loquet::protocol::{OPENINGS_CHANGED_PATH, Request, Status};
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
     fs::inotify,
@@ -24,7 +24,10 @@ use rustix::{
     },
 };
 
-use crate::{apply, args::DEFAULT_EXTENSION, describe_opening, fetch_status, messages::Messages};
+use crate::{
+    apply, args::DEFAULT_EXTENSION, describe_opening, describe_time_left, fetch_status,
+    messages::Messages, share,
+};
 
 /// On prévient quand il reste ce temps, en secondes.
 const NOTICE: u64 = 5 * 60;
@@ -41,11 +44,21 @@ const UNIT: &str = "loquet-notify";
 /// Ce que `notify-send` écrit quand on appuie sur le bouton.
 const EXTEND: &str = "extend";
 
-/// Une ouverture annoncée.
+/// La fin d'une ouverture ou d'un partage.
+struct Ending {
+    /// Celui de l'ouverture. Il change à chaque prolongation.
+    opening: u64,
+    /// Ce qui se ferme, à qui, et dans combien de temps.
+    text: String,
+    left: u64,
+    extension: Request,
+}
+
+/// Une fin annoncée.
 struct Notice {
     opening: u64,
-    group: String,
-    scope: Scope,
+    /// Ce que demande le bouton. Absent une fois demandé.
+    extension: Option<Request>,
     popup: Popup,
 }
 
@@ -66,32 +79,29 @@ pub fn run(messages: &'static Messages) -> Result<(), String> {
     loop {
         watch.changes.forget().map_err(|error| error.to_string())?;
         let status = fetch_status(messages)?;
-        let endings = endings(&status);
+        let endings = endings(&status, messages);
 
         notices.retain_mut(|notice| {
-            let ending = endings.iter().find(|(_, o, _)| o.id == notice.opening);
-            match ending {
-                Some((group, ..)) => notice.group.clone_from(&group.name),
-                None => notice.withdraw(),
+            let is_kept = endings.iter().any(|end| end.opening == notice.opening);
+            if !is_kept {
+                notice.withdraw();
             }
-            ending.is_some()
+            is_kept
         });
-        for (group, opening, left) in &endings {
-            if *left <= NOTICE && notices.iter().all(|notice| notice.opening != opening.id) {
-                notices.push(Notice::new(group, opening));
-            }
-            for notice in &mut notices {
-                if notice.opening == opening.id {
-                    notice.show_if_due(opening, messages);
-                }
-            }
-        }
-
         // La prochaine annonce, ou la prochaine fin de ce qui est annoncé.
         let next = endings
             .iter()
-            .map(|(_, _, left)| if *left > NOTICE { left - NOTICE } else { *left })
+            .map(|Ending { left, .. }| if *left > NOTICE { left - NOTICE } else { *left })
             .min();
+        for ending in endings {
+            let mut known = notices.iter_mut();
+            match known.find(|notice| notice.opening == ending.opening) {
+                Some(notice) => notice.follow(ending, messages),
+                None if ending.left <= NOTICE => notices.push(Notice::new(ending, messages)),
+                None => {}
+            }
+        }
+
         let wait = next.filter(|next| !notices.is_empty() || *next <= SHORT_WAIT);
         let Some(wait) = wait else {
             if !extensions.is_empty() {
@@ -133,34 +143,68 @@ pub fn warn(title: &str, body: &str) {
     }
 }
 
-/// Les ouvertures dont la fin mérite d'être annoncée, et leur temps restant. Annoncer
-/// une ouverture tout de suite après l'avoir demandée ne servirait à rien.
-fn endings(status: &Status) -> Vec<(&Group, &Opening, u64)> {
-    status
-        .groups
-        .iter()
-        .flat_map(|group| group.openings.iter().map(move |opening| (group, opening)))
+/// Ce dont la fin mérite d'être annoncée. L'annoncer tout de suite après l'avoir demandé ne
+/// servirait à rien.
+fn endings(status: &Status, messages: &Messages) -> Vec<Ending> {
+    let groups = status.groups.iter();
+    let openings = groups.flat_map(|group| group.openings.iter().map(move |o| (group, o)));
+    let openings = openings
         .filter(|(_, opening)| opening.seconds_given.is_some_and(|given| given > NOTICE))
-        .filter_map(|(group, opening)| Some((group, opening, opening.seconds_left?)))
-        .collect()
+        .filter_map(|(group, opening)| {
+            Some(Ending {
+                opening: opening.id,
+                text: format!("{}: {}", group.name, describe_opening(opening, messages)),
+                left: opening.seconds_left?,
+                extension: Request::Extend {
+                    group: group.name.clone(),
+                    scope: opening.scope.clone(),
+                    seconds: DEFAULT_EXTENSION,
+                    opening: Some(opening.id),
+                },
+            })
+        });
+    // Pendant une coupure, personne ne joint un partage : rien n'est à prolonger.
+    let shares = status.shares.iter();
+    let shares = shares.filter(|share| share.active && share.seconds_given > NOTICE);
+    let shares = shares.map(|share| {
+        let with = share::with(&share.with, messages);
+        let left = describe_time_left(share.seconds_left, messages);
+        Ending {
+            opening: share.opening,
+            text: format!("{}: {with}, {left}", share::name(share)),
+            left: share.seconds_left,
+            extension: Request::ShareExtend {
+                number: share.number,
+                seconds: DEFAULT_EXTENSION,
+                opening: Some(share.opening),
+            },
+        }
+    });
+    openings.chain(shares).collect()
 }
 
 impl Notice {
-    fn new(group: &Group, opening: &Opening) -> Self {
-        Self {
-            opening: opening.id,
-            group: group.name.clone(),
-            scope: opening.scope.clone(),
+    fn new(ending: Ending, messages: &Messages) -> Self {
+        let mut notice = Self {
+            opening: ending.opening,
+            extension: Some(ending.extension),
             popup: Popup::Due(Instant::now()),
-        }
+        };
+        notice.show_if_due(&ending.text, messages);
+        notice
     }
 
-    fn show_if_due(&mut self, opening: &Opening, messages: &Messages) {
+    /// Un groupe a pu changer de nom.
+    fn follow(&mut self, ending: Ending, messages: &Messages) {
+        self.extension = Some(ending.extension);
+        self.show_if_due(&ending.text, messages);
+    }
+
+    fn show_if_due(&mut self, text: &str, messages: &Messages) {
         if !matches!(self.popup, Popup::Due(time) if time <= Instant::now()) {
             return;
         }
-        let details = describe_opening(opening, messages);
-        let child = notify_send(messages.ending_soon, &format!("{}: {details}", self.group))
+        let child = notify_send(messages.ending_soon, text)
             // Affichée jusqu'à ce qu'on y réponde, ou qu'on la retire.
             .args(["--expire-time=0", "--print-id"])
             .arg(format!("--action={EXTEND}={}", messages.extend_button))
@@ -214,15 +258,6 @@ impl Notice {
             Popup::Due(Instant::now() + RETRY)
         };
         clicked
-    }
-
-    fn extension(&self) -> Request {
-        Request::Extend {
-            group: self.group.clone(),
-            scope: self.scope.clone(),
-            seconds: DEFAULT_EXTENSION,
-            opening: Some(self.opening),
-        }
     }
 }
 
@@ -352,7 +387,8 @@ impl Watch {
             .into_iter()
             .filter_map(|index| {
                 let notice = &mut notices[index];
-                notice.read_answer().then(|| notice.extension())
+                let is_wanted = notice.read_answer();
+                notice.extension.take_if(|_| is_wanted)
             })
             .collect())
     }
