@@ -74,6 +74,7 @@ in
     ./notification.nix
     ./own-devices.nix
     ./relays.nix
+    ./servers.nix
     ./tray.nix
   ];
 

@@ -50,6 +50,6 @@ Rien. Sans clé permise, un paquet n'a pas de réponse, sauf celle que WireGuard
 - Tout passe par le serveur : son débit et sa distance comptent.
 - Un ami peut essayer de saturer un autre de poignées de main, dans la limite d'une par seconde.
 - Quelqu'un qui connaît la clé d'un PC, et l'adresse et le port d'où parle son ami, peut écrire de fausses premières poignées de main à sa place. Le relais ne peut pas les reconnaître, seul le destinataire le peut : tant que cela dure, une nouvelle session entre ces deux PC peut ne pas s'établir. Rien n'est lu, et leurs autres amis n'en souffrent pas.
-- Un nom de domaine n'est cherché qu'au démarrage du lien, comme pour les autres liens. Si le relais change d'adresse, redémarre le lien.
+- Si le relais change d'adresse, ses PC mettent quelques minutes à le suivre par son nom (ADR 11).
 - Un PC oublié par le relais, puis permis à nouveau, garde un moment son ancienne session : il revient en trois minutes au plus, ou dès que son lien redémarre.
 - Perdre le dossier du relais, c'est perdre sa clé : tous les liens sont alors à refaire.

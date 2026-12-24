@@ -24,6 +24,7 @@ use crate::{
     links::{self, run},
     openings::now,
     relays::Relay,
+    servers,
     store::{Store, replace_durably},
     tunnel::Options,
 };
@@ -227,9 +228,12 @@ pub fn up(config: &Config, store_file: &Path, name: &str) -> Result<(), Box<dyn 
         &["get", "element", "inet", "loquet", "links", &element],
     )?;
 
+    // Avant l'interface : chercher le nom du serveur peut prendre du temps, ou échouer.
+    let server = servers::address_at_start(config, &store, name)?;
     run("ip", &["link", "add", "dev", name, "type", "wireguard"])?;
-    let secrets = secrets.to_str().ok_or("unexpected credentials path")?;
-    run("wg", &["setconf", name, secrets])?;
+    set_secrets(name, &fs::read_to_string(secrets)?)?;
+    let key = link.server_key.to_string();
+    run("wg", &["set", name, "peer", &key, "endpoint", &server])?;
     for address in &link.addresses {
         let address = links::host_prefix(address);
         run("ip", &["address", "add", &address, "dev", name])?;
@@ -239,6 +243,23 @@ pub fn up(config: &Config, store_file: &Path, name: &str) -> Result<(), Box<dyn 
     }
     links::start(config, &store, name, link.into())?;
     Ok(())
+}
+
+/// Tout sauf l'adresse du serveur, que `wg` chercherait lui-même.
+fn set_secrets(link: &str, secrets: &str) -> io::Result<()> {
+    let kept = secrets.lines().filter(|line| !line.starts_with("Endpoint"));
+    let kept: String = kept.map(|line| format!("{line}\n")).collect();
+    let mut wg = Command::new("wg")
+        .args(["setconf", link, "/dev/stdin"])
+        .stdin(Stdio::piped())
+        .spawn()?;
+    let mut stdin = wg.stdin.take().expect("stdin is piped");
+    let written = stdin.write_all(kept.as_bytes());
+    drop(stdin);
+    if !wg.wait()?.success() {
+        return Err(io::Error::other("wg setconf failed"));
+    }
+    written
 }
 
 /// Démarre les tunnels qui servent, arrête les autres, et revient à `until`, quand la
