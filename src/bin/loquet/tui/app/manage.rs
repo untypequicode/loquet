@@ -7,7 +7,7 @@ use loquet::{
     check::Check,
     protocol::{
         CatalogEntry, Change, LinkKind, Origin, Permission, Protocol, Reach, Refusal,
-        RemovedMember, Request, Response, Scope,
+        RemovedMember, Request, Response, Scope, TunnelState,
     },
 };
 use ratatui::crossterm::event::KeyCode;
@@ -20,6 +20,7 @@ use crate::{
         form::{Ask, Edit, Field, Form, Kind, Preview, Problem, Wanted, plain_fields},
         text::{fill, foreign},
     },
+    vpn,
 };
 
 pub struct Menu {
@@ -48,6 +49,8 @@ enum Action {
         device: String,
     },
     Do(Change),
+    /// Y faire passer tout Internet, ou arrêter.
+    Tunnel(Option<String>),
     Confirm(Request),
     KeepOriginal(PathBuf),
     DeleteOriginal(PathBuf),
@@ -269,6 +272,41 @@ impl App {
             }
         };
         self.confirm(request);
+    }
+
+    /// Par quel lien passe tout Internet, ou aucun.
+    pub(super) fn choose_tunnel(&mut self) {
+        self.notice = None;
+        let (texts, messages) = (self.texts(), self.messages);
+        let chosen = match self.chosen() {
+            Some(Row::Link(link)) => Some(link),
+            _ => None,
+        };
+        let mut items: Vec<Item> = Vec::new();
+        for link in self.board.tunnels() {
+            let state = link.full_tunnel.as_ref().map(|tunnel| tunnel.state);
+            let state = vpn::state(state.unwrap_or(TunnelState::Off), messages);
+            let action = Action::Tunnel(Some(link.name.clone()));
+            items.push(Item::new(link.name.clone(), action).detail(state.to_owned()));
+        }
+        if items.is_empty() {
+            self.info(messages.no_tunnel_links);
+            return;
+        }
+        let at = items
+            .iter()
+            .position(|item| Some(&item.label) == chosen.as_ref());
+        let mut at = at.unwrap_or(0);
+        if self.board.tunnel.is_some() {
+            items.insert(0, Item::new(texts.stop_tunnel, Action::Tunnel(None)));
+            at += usize::from(chosen.is_some());
+        }
+        self.modals.push(Modal::Menu(Menu {
+            title: messages.full_tunnel.to_owned(),
+            notes: vec![texts.tunnel_note.to_owned()],
+            items,
+            at,
+        }));
     }
 
     pub(super) fn test(&mut self) {
@@ -617,6 +655,17 @@ impl App {
                     let purpose = self.change_purpose(&change, None);
                     self.start(Request::Change(change), purpose);
                 }
+            }
+            Action::Tunnel(link) => {
+                self.info(match &link {
+                    Some(link) => fill(self.texts().tunnel_starting, &[link]),
+                    None => self.texts().tunnel_stopping.to_owned(),
+                });
+                let request = match link {
+                    Some(link) => Request::VpnOn { link },
+                    None => Request::VpnOff,
+                };
+                self.start(request, Purpose::Tunnel);
             }
             Action::Confirm(request) => self.confirm(request),
             Action::KeepOriginal(path) => {

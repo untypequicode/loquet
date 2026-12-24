@@ -14,7 +14,7 @@ use std::{
 
 use loquet::protocol::{Change, Device, Group, LinkKind, Name, NameOwner, NameProblem, Refusal};
 
-use crate::{Config, links::run, network::Network, own_devices, store::Store};
+use crate::{Config, links::run, network::Network, own_devices, store::Store, tunnel::Tunnel};
 
 /// Le même chemin que dans `nix/names.nix`. Tout le monde doit pouvoir le lire.
 const HOSTS_FILE: &str = "/var/lib/loquet-names/hosts";
@@ -229,8 +229,14 @@ pub fn check(
     }
 }
 
-/// Fait suivre le fichier des hôtes : ceux de NixOS, puis les noms de Loquet.
-pub fn write(config: &Config, store: &Store, network: &Network) -> io::Result<()> {
+/// Fait suivre le fichier des hôtes : ceux de NixOS, puis les noms de Loquet. Pendant un
+/// tunnel complet, aussi celui de son serveur : il faut pouvoir le retrouver sans DNS.
+pub fn write(
+    config: &Config,
+    store: &Store,
+    network: &Network,
+    tunnel: Option<&Tunnel>,
+) -> io::Result<()> {
     let mut hosts = fs::read_to_string(&config.hosts)?;
     hosts += "\n# Loquet\n";
     for name in list(config, store, network)? {
@@ -240,6 +246,9 @@ pub fn write(config: &Config, store: &Store, network: &Network) -> io::Result<()
             }
         }
     }
+    for (host, address) in tunnel.iter().flat_map(|tunnel| &tunnel.servers) {
+        _ = writeln!(hosts, "{address} {host}");
+    }
     replace(&hosts)
 }
 
@@ -248,7 +257,8 @@ pub fn write(config: &Config, store: &Store, network: &Network) -> io::Result<()
 pub fn write_at_boot(config: &Config, store_file: &Path) -> Result<(), Box<dyn Error>> {
     let store = Store::load_or_empty(store_file);
     let network = Network::read(config, &store);
-    Ok(write(config, &store, &network)?)
+    let tunnel = Tunnel::load()?;
+    Ok(write(config, &store, &network, tunnel.as_ref())?)
 }
 
 fn replace(hosts: &str) -> io::Result<()> {

@@ -5,7 +5,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    fs, io,
+    fmt, fs, io,
     net::{IpAddr, Ipv4Addr, SocketAddr},
     os::fd::AsFd,
     path::Path,
@@ -26,6 +26,7 @@ use crate::{
     links::{is_running, run},
     own_devices::DeclaredDevice,
     store::Store,
+    tunnel::{TABLE, Tunnel},
 };
 
 /// Le réseau pour lequel les liens sont réglés.
@@ -160,11 +161,17 @@ impl Network {
                 Err(error) => return Err(error),
             }
         }
+        // Celui du tunnel complet passe par lui, même s'il a une adresse du réseau local.
+        if let Some(link) = Tunnel::load()?.and_then(|tunnel| links.get(&tunnel.link)) {
+            network
+                .dns
+                .retain(|dns| !link.full_tunnel.dns.contains(dns));
+        }
         Ok(network)
     }
 
     fn add(&mut self, route: Route, links: &BTreeMap<String, Link>) {
-        if route.table.as_deref() == Some(TAILSCALE_TABLE) {
+        if matches!(route.table.as_deref(), Some(TAILSCALE_TABLE | TABLE)) {
             return;
         }
         let mut has_gateway = false;
@@ -229,14 +236,21 @@ impl Network {
     /// Vrai si le lien a besoin de ce serveur : c'est le sien, ou celui d'un lien dans lequel
     /// il passe. Dans une boucle, chaque lien a besoin de tous les serveurs.
     fn is_server_for(&self, link: &str, address: &IpAddr) -> bool {
+        let needed = self.needed_by(link);
+        let mut servers = self.servers.iter();
+        // D'un tunnel que Loquet ne gère pas, on ne sait pas où il passe.
+        servers.any(|(name, server)| {
+            server == address && (needed.contains(&name.as_str()) || !self.links.contains(name))
+        })
+    }
+
+    /// Ce lien, et ceux dans lesquels passe son trafic chiffré, directement ou non.
+    pub fn needed_by<'a>(&'a self, link: &'a str) -> Vec<&'a str> {
         let mut needed = vec![link];
         let mut index = 0;
         while let Some(link) = needed.get(index).copied() {
             index += 1;
             for (_, server) in self.servers.iter().filter(|(name, _)| name == link) {
-                if server == address {
-                    return true;
-                }
                 for (carrier, behind) in &self.behind {
                     if behind.contains(server) && !needed.contains(&carrier.as_str()) {
                         needed.push(carrier);
@@ -244,9 +258,25 @@ impl Network {
                 }
             }
         }
-        // D'un tunnel que Loquet ne gère pas, on ne sait pas où il passe.
-        let mut servers = self.servers.iter();
-        servers.any(|(name, server)| server == address && !self.links.contains(name))
+        needed
+    }
+
+    /// Les adresses que seuls les groupes décident de laisser joindre, même quand tout
+    /// Internet passe par `link`. Un lien laissé arrêté laisse les siennes au réseau.
+    pub fn members_during(&self, link: &str) -> BTreeSet<IpAddr> {
+        let behind = self.behind.iter();
+        behind
+            .filter(|(name, _)| *name == link || !self.left_stopped.contains(*name))
+            .flat_map(|(_, addresses)| addresses)
+            .copied()
+            .collect()
+    }
+
+    /// Les plages joignables sans passerelle, avec leur interface.
+    pub fn local(&self) -> impl Iterator<Item = (&Prefix, &str)> {
+        self.local
+            .iter()
+            .map(|(range, name)| (range, name.as_str()))
     }
 
     /// Pourquoi un lien ne doit pas prendre l'adresse d'un membre. Rien s'il le peut.
@@ -345,7 +375,22 @@ pub fn wait_until_quiet(messages: impl AsFd) -> io::Result<()> {
     Ok(())
 }
 
+impl fmt::Display for Prefix {
+    fn fmt(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+        write!(formatter, "{}/{}", self.address, self.length)
+    }
+}
+
 impl Prefix {
+    pub fn is_ipv6(&self) -> bool {
+        self.address.is_ipv6()
+    }
+
+    /// Vrai si toute la plage est dans l'autre.
+    pub fn is_in(&self, other: &Self) -> bool {
+        other.length <= self.length && other.contains(&self.address)
+    }
+
     fn host(address: &IpAddr) -> Self {
         Self {
             address: *address,

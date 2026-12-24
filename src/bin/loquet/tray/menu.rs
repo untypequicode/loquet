@@ -3,7 +3,7 @@
 use dbus::arg::{PropMap, RefArg, Variant};
 use loquet::protocol::{Group, Opening, Scope, Status};
 
-use crate::{describe_opening, messages::Messages};
+use crate::{describe_opening, messages::Messages, vpn};
 
 /// Une entrée au format de `dbusmenu` : son numéro, ses propriétés et ce qu'elle contient.
 pub type Layout = (i32, PropMap, Vec<Variant<Box<dyn RefArg>>>);
@@ -24,15 +24,25 @@ pub enum Key {
     Separator(u8),
     OpenMenu,
     CutMenu,
+    TunnelMenu,
     Action(Action),
 }
 
 #[derive(Clone, PartialEq)]
 pub enum Action {
-    Open { group: String },
-    Close { group: String, scope: Scope },
+    Open {
+        group: String,
+    },
+    Close {
+        group: String,
+        scope: Scope,
+    },
     Cut,
     Lift,
+    /// Y faire passer tout Internet, ou arrêter.
+    Tunnel {
+        link: Option<String>,
+    },
     Interface,
     Retry,
 }
@@ -74,6 +84,7 @@ impl Entry {
                     entries.push(Self::submenu(Key::CutMenu, texts.cut, vec![confirm]));
                 }
                 entries.push(Self::new(Key::Separator(2), ""));
+                entries.extend(Self::tunnel(status, messages));
                 entries.push(Self::action(Action::Interface, texts.interface));
             }
         }
@@ -104,6 +115,27 @@ impl Entry {
         }
         let group = group.name.clone();
         Self::action(Action::Open { group }, label)
+    }
+
+    /// Rien si aucun lien ne peut servir de tunnel complet.
+    fn tunnel(status: &Status, messages: &Messages) -> Option<Self> {
+        let texts = &messages.tray;
+        let current = status.full_tunnel.as_ref().map(|tunnel| &tunnel.link);
+        let others = status.full_tunnel_links.iter();
+        let mut choices: Vec<Self> = others
+            .filter(|link| Some(*link) != current)
+            .map(|link| {
+                let label = texts.tunnel_on.replace("{}", link);
+                let link = Some(link.clone());
+                Self::action(Action::Tunnel { link }, label)
+            })
+            .collect();
+        if current.is_some() {
+            let stop = Self::action(Action::Tunnel { link: None }, texts.stop_tunnel);
+            choices.insert(0, stop);
+        }
+        let label = tunnel(status, messages).unwrap_or_else(|| texts.no_tunnel.to_owned());
+        (!choices.is_empty()).then(|| Self::submenu(Key::TunnelMenu, label, choices))
     }
 
     /// L'entrée de cette clé, celle-ci comprise.
@@ -162,6 +194,14 @@ pub fn permanent(status: &Status, messages: &Messages) -> Option<String> {
     let names: Vec<&str> = groups.map(|group| group.name.as_str()).collect();
     let text = messages.tray.permanent;
     (!names.is_empty()).then(|| text.replace("{}", &names.join(", ")))
+}
+
+/// Le tunnel complet en cours. L'icône principale n'en dit rien : il n'ouvre aucun accès.
+pub fn tunnel(status: &Status, messages: &Messages) -> Option<String> {
+    let tunnel = status.full_tunnel.as_ref()?;
+    let state = vpn::short_state(tunnel.state, messages);
+    let text = messages.tray.tunnel.replace("{state}", state);
+    Some(text.replace("{link}", &tunnel.link))
 }
 
 fn is_always_open(group: &Group) -> bool {

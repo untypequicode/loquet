@@ -28,6 +28,10 @@
         # « age.secrets.wg-friends-psk.file = ./wg-friends-psk.age; ».
         presharedKeyFile = "/run/agenix/wg-friends-psk";
       };
+      fullTunnel = {
+        allow = true;
+        dns = [ "192.0.2.53" ];
+      };
     };
     services."Mon \"jeu\" $\${pc} \\" = {
       tcp = [ 8080 ];

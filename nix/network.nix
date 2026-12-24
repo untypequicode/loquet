@@ -19,8 +19,9 @@ in
     systemd.sockets.loquet-network = {
       description = "Changements de réseau suivis par Loquet";
       wantedBy = [ "sockets.target" ];
-      # RTMGRP_IPV4_IFADDR, IPV4_ROUTE, IPV6_IFADDR et IPV6_ROUTE, dans rtnetlink(7).
-      socketConfig.ListenNetlink = "route ${toString (16 + 64 + 256 + 1024)}";
+      # RTMGRP_IPV4_IFADDR, IPV4_ROUTE, IPV6_IFADDR et IPV6_ROUTE, dans rtnetlink(7). Puis
+      # IPV4_RULE et IPV6_RULE : systemd-networkd peut retirer les règles des autres.
+      socketConfig.ListenNetlink = "route ${toString (16 + 64 + 256 + 1024 + 128 + 262144)}";
     };
 
     systemd.services.loquet-network = {

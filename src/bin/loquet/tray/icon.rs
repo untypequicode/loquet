@@ -4,7 +4,7 @@
 //! Les fichiers SVG sont dans `icons/`. Les dessins d'ici servent aux barres qui
 //! ignorent `IconThemePath`.
 
-use loquet::protocol::Status;
+use loquet::protocol::{Status, TunnelState};
 
 use super::menu;
 
@@ -14,6 +14,20 @@ pub enum Icon {
     Open,
     Lockdown,
     Unreachable,
+}
+
+/// Le petit signe ajouté dans un coin pendant un tunnel complet, par les barres qui savent
+/// le faire. Le cadenas garde son sens : il ne parle que des accès.
+pub fn overlay(status: &Result<Status, String>) -> &'static str {
+    let tunnel = status
+        .as_ref()
+        .ok()
+        .and_then(|status| status.full_tunnel.as_ref());
+    match tunnel.map(|tunnel| tunnel.state) {
+        None | Some(TunnelState::Off) => "",
+        Some(TunnelState::Blocked | TunnelState::Direct) => "loquet-tunnel-down",
+        Some(TunnelState::Connecting | TunnelState::Active) => "loquet-tunnel",
+    }
 }
 
 const SIDE: usize = 16;

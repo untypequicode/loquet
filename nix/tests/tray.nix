@@ -137,7 +137,10 @@ in
       in
       {
         imports = [ common.nodes.pc ];
-        services.loquet.tray.enable = true;
+        services.loquet = {
+          tray.enable = true;
+          links.wg-friends.fullTunnel.allow = true;
+        };
 
         # Le terminal du bureau : une fenêtre de tmux.
         environment.systemPackages = [
@@ -274,7 +277,14 @@ in
         shown = menu()
         t.assertEqual(
             labels(shown),
-            ["Aucun accès ouvert", "Permanent : web", "Ouvrir pour 2 h", "Tout couper", "Ouvrir Loquet"],
+            [
+                "Aucun accès ouvert",
+                "Permanent : web",
+                "Ouvrir pour 2 h",
+                "Tout couper",
+                "Tunnel complet : éteint",
+                "Ouvrir Loquet",
+            ],
         )
         t.assertFalse(shown["children"][0]["enabled"])
         t.assertEqual(labels(find(shown, "Ouvrir pour")), ["admin (accès sensible : Flux)", "jeux"])
@@ -366,7 +376,8 @@ in
         bob.fail(http(3600))
         t.assertTrue(status()["lockdown"])
         t.assertEqual(
-            labels(menu()), ["Coupure d'urgence en cours", "Lever la coupure", "Ouvrir Loquet"]
+            labels(menu()),
+            ["Coupure d'urgence en cours", "Lever la coupure", "Tunnel complet : éteint", "Ouvrir Loquet"],
         )
         click("Lever la coupure")
         pc.wait_until_succeeds("grep lift-lockdown /tmp/asked", timeout=15)
@@ -382,7 +393,44 @@ in
         pc.succeed(session("restart loquet-tray"))
         shows("closed")
         sees("GROUPES")
+
+    with subtest("l'interface choisit aussi le tunnel complet"):
+        keys("v")
+        sees("Tunnel complet", "wg-friends", "éteint")
+        keys("Enter")
+        sees("⇄ wg-friends · actif", "Tunnel complet « wg-friends » actif")
+        t.assertEqual(status()["full_tunnel"]["state"], "active")
+        capture("tunnel")
+        keys("v")
+        sees("Arrêter le tunnel complet")
+        keys("Enter")
+        sees("Tunnel complet arrêté")
+        sees_no("⇄ wg-friends")
+        t.assertNotIn("full_tunnel", status())
         keys("q")
+
+    with subtest("le menu met et arrête le tunnel complet, et la barre le montre"):
+        t.assertEqual(shows("closed")["OverlayIconName"], "")
+        click("Tout Internet par wg-friends")
+        pc.wait_until_succeeds("grep '\"OverlayIconName\": \"loquet-tunnel\"' /tmp/items", timeout=15)
+        # Le cadenas ne parle que des accès.
+        item = shows("closed")
+        pc.succeed(f"test -s {item['IconThemePath']}/hicolor/scalable/apps/loquet-tunnel.svg")
+        pc.wait_until_succeeds("grep 'Tunnel complet : wg-friends (actif)' /tmp/items", timeout=15)
+        t.assertIn("Tunnel complet : wg-friends (actif)", labels(menu()))
+        bob.succeed(http(80))
+        server.succeed("ip link set wg0 down")
+        pc.wait_until_succeeds("grep '\"OverlayIconName\": \"loquet-tunnel-down\"' /tmp/items", timeout=90)
+        t.assertIn("Tunnel complet : wg-friends (tombé, Internet bloqué)", labels(menu()))
+        server.succeed("ip link set wg0 up")
+        pc.wait_until_succeeds("grep 'wg-friends (actif)' /tmp/items", timeout=90)
+        click("Arrêter")
+        pc.wait_until_succeeds("grep '\"OverlayIconName\": \"\"' /tmp/items", timeout=15)
+        t.assertNotIn("full_tunnel", status())
+        # L'éteindre lui a fait perdre ses routes.
+        for address in [PC, BOB]:
+            server.succeed(f"ip route replace {address} dev wg0")
+        bob.wait_until_succeeds(http(80), timeout=60)
 
     with subtest("Loquet injoignable se voit, son retour aussi"):
         pc.succeed("systemctl stop loquetd.socket loquetd.service")
@@ -419,7 +467,14 @@ in
         pc.wait_until_succeeds("grep 'No open access' /tmp/items", timeout=10)
         t.assertEqual(
             labels(menu()),
-            ["No open access", "Permanent: web", "Open for 2 h", "Cut everything", "Open Loquet"],
+            [
+                "No open access",
+                "Permanent: web",
+                "Open for 2 h",
+                "Cut everything",
+                "Full tunnel: off",
+                "Open Loquet",
+            ],
         )
 
     with subtest("au repos, rien ne tourne, même avec une ouverture"):
