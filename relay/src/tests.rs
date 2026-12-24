@@ -822,3 +822,61 @@ mod invitations {
         assert!(control.is_private());
     }
 }
+
+#[test]
+fn junk_from_a_friend_does_not_lose_a_pc_that_moves() {
+    let mut world = World::new(2, &[(0, 1)]);
+    world.say(0, 1, b"hello");
+    // L'ami connaît l'index qu'Alice écrit sur ce qu'elle lui envoie.
+    let key = world.key(1);
+    let packet = world.pcs[0].encrypt(key, b"index");
+    let Some(Packet::Data { receiver }) = Packet::parse(&packet) else {
+        panic!("not data");
+    };
+    let mut junk = vec![0; 200];
+    junk[0] = 4;
+    junk[4..8].copy_from_slice(&receiver.to_le_bytes());
+    let elsewhere = address("203.0.113.66:6");
+    for _ in 0..100 {
+        world.now += Duration::from_millis(500);
+        world.arrive(elsewhere, &junk);
+    }
+    world.pcs[0].address = address("198.51.100.1:1");
+    let keepalive = world.pcs[0].keepalive();
+    world.arrive(elsewhere, &junk);
+    world.send(0, keepalive);
+    assert_eq!(world.is_at(0), Some(world.pcs[0].address));
+}
+
+#[test]
+fn numbers_start_again_without_taking_one_in_use() {
+    let mut world = World::new(2, &[(0, 1)]);
+    let keys = [world.key(0), world.key(1)];
+    world.relay.skip_to((1 << 24) - 1);
+    // Le dernier numéro que `boringtun` distingue, puis ceux du début, dont deux sont pris.
+    for number in 10..14 {
+        let newcomer = Pc::new(number, &[]);
+        let mut known = keys.to_vec();
+        known.push(newcomer.key());
+        world.relay.allow(&known, &[(keys[0], keys[1])], world.now);
+        let mut newcomer = newcomer;
+        let hello = newcomer.keepalive();
+        let out = world.arrive(newcomer.address, &hello);
+        let answers = newcomer.receive(&out[0].1);
+        for answer in answers {
+            world.arrive(newcomer.address, &answer);
+        }
+        let keepalive = newcomer.keepalive();
+        world.arrive(newcomer.address, &keepalive);
+        let presence = world.relay.presence(&newcomer.key(), world.now);
+        assert_eq!(presence.map(|p| p.address), Some(newcomer.address));
+        // Les deux premiers PC gardent leur session.
+        for pc in 0..2 {
+            let keepalive = world.pcs[pc].keepalive();
+            world.send(pc, keepalive);
+            assert_eq!(world.is_at(pc), Some(world.pcs[pc].address));
+        }
+        world.say(0, 1, b"unmoved");
+        assert!(world.hears(1, b"unmoved"));
+    }
+}
