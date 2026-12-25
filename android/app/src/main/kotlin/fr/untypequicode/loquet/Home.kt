@@ -107,6 +107,8 @@ class Home(application: Application) : AndroidViewModel(application) {
                 withContext(Dispatchers.IO) { what(pc) }
             } catch (error: CancellationException) {
                 throw error
+            } catch (_: Pcs.AlreadyHere) {
+                say(R.string.already_here)
             } catch (_: Exception) {
                 // `GoBackend` en lève de plusieurs sortes : sans réseau, ou sans accord.
                 say(R.string.cannot_connect)

@@ -1,6 +1,8 @@
 package fr.untypequicode.loquet
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.util.AtomicFile
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
@@ -13,6 +15,7 @@ class Pcs private constructor(context: Context) {
     // Hors des sauvegardes, et lisible par cette application seule.
     private val folder = File(context.noBackupFilesDir, "pcs").apply { mkdirs() }
     private val backend = GoBackend(context)
+    private val networks = context.getSystemService(ConnectivityManager::class.java)
     private val tunnels = mutableMapOf<String, Link>()
 
     private val known = MutableStateFlow(load())
@@ -74,9 +77,24 @@ class Pcs private constructor(context: Context) {
         known.value = load()
     }
 
+    /** Une adresse de ce PC est aussi celle d'une machine du réseau où est ce téléphone. */
+    class AlreadyHere : Exception()
+
+    /** Le Wi-Fi d'ici ne doit pas être détourné vers ce PC. Pas les VPN : celui-ci les remplace. */
+    @Suppress("DEPRECATION")
+    private fun isHere(pc: Pc): Boolean {
+        val targets = pc.config.peers.flatMap { it.allowedIps }.map { it.address }
+        val local = networks.allNetworks.filter {
+            networks.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == false
+        }
+        val routes = local.flatMap { networks.getLinkProperties(it)?.routes.orEmpty() }
+        return routes.any { route -> !route.isDefaultRoute && targets.any(route::matches) }
+    }
+
     /** `VpnService.prepare` doit déjà avoir été accepté. */
     @Synchronized
     fun connect(pc: Pc) {
+        if (isHere(pc)) throw AlreadyHere()
         disconnect()
         backend.setState(tunnels.getOrPut(pc.id) { Link(pc.id) }, Tunnel.State.UP, pc.config)
     }

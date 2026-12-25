@@ -28,6 +28,7 @@
     <string name="takes_everything">This config sends more than one PC through it, perhaps all your Internet. Use the WireGuard app for it.</string>
     <string name="refused_vpn">Android did not allow the connection.</string>
     <string name="cannot_connect">Cannot connect. Check your Internet connection.</string>
+    <string name="already_here">This PC uses the same address as a device on your current network. Connect from another one.</string>
     <string name="no_browser">No app can open this address.</string>
     <string name="one_vpn">Android keeps only one VPN active at a time: connecting stops another one.</string>
 </resources>

@@ -43,6 +43,7 @@ data class Opened(
 
         /** Vient d'une autre machine : une adresse qui ne mène pas à ce PC n'est pas un lien. */
         fun parse(text: String, address: String): List<Opened> = try {
+            if (isTooDeep(text)) throw IOException("too deep")
             val whole = JSONObject(text)
             val shares = whole.getJSONArray("shares")
             val open = whole.getJSONArray("open")
@@ -77,6 +78,16 @@ data class Opened(
             found
         } catch (error: JSONException) {
             throw IOException(error)
+        }
+
+        /** La lecture s'appelle elle-même à chaque niveau, et déborderait. */
+        private fun isTooDeep(text: String): Boolean {
+            var depth = 0
+            return text.any {
+                if (it == '[' || it == '{') depth++ else if (it == ']' || it == '}') depth--
+                // Un nom peut contenir quelques crochets.
+                depth > 1000
+            }
         }
 
         private fun safe(url: String, address: String): String? =
