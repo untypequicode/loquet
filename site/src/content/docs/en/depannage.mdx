@@ -90,11 +90,11 @@ Loquet knows the person, but not their machine. With a relay, they have not answ
 
 ### "This account is not allowed to use Loquet"
 
-Add your account to `services.loquet.users`, rebuild the system, then **log out and back in**.
+Add your account to `services.loquet.users` and rebuild the system. Without NixOS, run `sudo usermod -aG loquet $USER`. Then **log out and back in**.
 
 ### "Loquet is not responding"
 
-Check that `services.loquet.enable` is on, then look at:
+On NixOS, check that `services.loquet.enable` is on. Then look at:
 
 ```sh
 systemctl status loquetd.socket loquetd.service
@@ -103,6 +103,10 @@ systemctl status loquetd.socket loquetd.service
 ### "loquet and loquetd do not understand each other"
 
 An update has just happened. Try again in a minute.
+
+### Without NixOS, nothing gets through although everything is open
+
+ufw, firewalld or your `nftables.conf` blocks Loquet's links. Add [the rule that lets them through](/en/installer/).
 
 ### NixOS refuses to build and mentions `trustedInterfaces`
 

@@ -16,6 +16,7 @@ export const prefixe = (langue: Langue) => (langue === "en" ? "/en" : "");
  */
 export const adressesAnglaises: Record<string, string> = {
   commencer: "get-started",
+  installer: "install",
   "comprendre/idees": "understand/basics",
   "comprendre/sens": "understand/directions",
   "comprendre/liens": "understand/links",

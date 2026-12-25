@@ -90,11 +90,11 @@ Loquet connaît la personne, pas sa machine. Avec un relais, elle n'a pas encore
 
 ### « Ce compte n'a pas le droit d'utiliser Loquet »
 
-Ajoute ton compte à `services.loquet.users`, reconstruis le système, puis **ferme et rouvre ta session**.
+Ajoute ton compte à `services.loquet.users` et reconstruis le système. Hors de NixOS, lance `sudo usermod -aG loquet $USER`. Puis **ferme et rouvre ta session**.
 
 ### « Loquet ne répond pas »
 
-Vérifie que `services.loquet.enable` est actif, puis regarde :
+Sous NixOS, vérifie que `services.loquet.enable` est actif. Puis regarde :
 
 ```sh
 systemctl status loquetd.socket loquetd.service
@@ -103,6 +103,10 @@ systemctl status loquetd.socket loquetd.service
 ### « loquet et loquetd ne se comprennent pas »
 
 Une mise à jour vient d'avoir lieu. Réessaie dans une minute.
+
+### Hors de NixOS, rien ne passe alors que tout est ouvert
+
+ufw, firewalld ou ton `nftables.conf` bloque les liens de Loquet. Ajoute [la règle qui les laisse passer](/installer/).
 
 ### NixOS refuse de construire et parle de `trustedInterfaces`
 

@@ -63,7 +63,7 @@ Loquet turns on nftables. It refuses to build if one of its links is also in `ne
 
 ### Debian, Ubuntu, Fedora, Arch
 
-Debian 13, Ubuntu 24.04, Fedora 45 and Arch are tested. Download the package from the [releases](https://github.com/untypequicode/loquet/releases), after version 1.2.0. With Nix, `nix build github:untypequicode/loquet#linux-packages` builds all three in `result/`. Then:
+Debian 13, Ubuntu 24.04, Fedora 45 and Arch are tested. Download the package from the [releases](https://github.com/untypequicode/loquet/releases), from 1.3.0 on. With Nix, `nix build github:untypequicode/loquet#linux-packages` builds all three in `result/`. Then:
 
 ```sh
 sudo apt install ./loquet_*.deb                # Debian, Ubuntu

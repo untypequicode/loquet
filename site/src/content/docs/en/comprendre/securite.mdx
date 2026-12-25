@@ -19,7 +19,7 @@ moteur:
 
 - **It does not protect the services you open.** If you open a site that has a flaw, Bob can use it. Loquet chooses who knocks at the door, not what happens behind it.
 - **It does not protect you from malware already on your PC.** The password guards against your own mistakes. An account in the `docker` group, for example, already has the same power as root.
-- **It does not manage your local network.** There, the NixOS firewall decides.
+- **It does not manage your local network.** There, your system's firewall decides.
 - **It only protects this PC.** Bob's has its own rules.
 
 ## What to keep secret
@@ -34,7 +34,7 @@ If one of them leaked, [remove the person or the device](/en/cas/retirer-quelquu
 
 ## Known limits
 
-- Loquet is still young, and works **on NixOS only** for now.
+- Loquet is still young, and only works on Linux. Without NixOS, [some things are still missing](/en/installer/#what-does-not-work-yet), including the filtering of Tailscale.
 - `tailscale ssh`, `serve`, `funnel` and Taildrop are handled before the firewall: Loquet does not see them.
 - A PC running Loquet cannot be a Tailscale exit node or subnet router, nor use someone else's.
 - Rootless Docker, Docker Swarm and Podman are not tested.
