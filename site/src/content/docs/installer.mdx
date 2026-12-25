@@ -1,0 +1,108 @@
+---
+title: Installer hors de NixOS
+description: Installer Loquet sur Debian, Ubuntu, Fedora ou Arch, le laisser passer dans ton pare-feu, et ce qui n'y marche pas encore.
+outil: importer
+moteur:
+  titre: "Installer Loquet sur Debian, Ubuntu, Fedora ou Arch"
+  description: "Installe le paquet .deb, .rpm ou Arch de Loquet, puis règle ufw, firewalld ou nftables. Ce qui marche, ce qui ne marche pas encore, et comment le retirer."
+---
+
+import { Steps, Tabs, TabItem } from "@astrojs/starlight/components";
+
+Ces versions sont testées, sur un PC 64 bits (x86-64) : **Debian 13, Ubuntu 24.04, Fedora 45 et Arch**. Sous NixOS, suis plutôt [Commencer](/commencer/).
+
+<Steps>
+
+1. **Télécharge le paquet**
+
+   Prends celui de ta distribution dans les [versions publiées](https://github.com/untypequicode/loquet/releases), à partir de la 1.3.0 : `.deb` pour Debian et Ubuntu, `.rpm` pour Fedora, `.pkg.tar.zst` pour Arch.
+
+2. **Installe-le**, depuis le dossier où il est
+
+   <Tabs syncKey="distribution">
+   <TabItem label="Debian, Ubuntu">
+   ```sh
+   sudo apt install ./loquet_*.deb
+   ```
+   </TabItem>
+   <TabItem label="Fedora">
+   ```sh
+   sudo dnf install --nogpgcheck ./loquet-*.rpm
+   ```
+   </TabItem>
+   <TabItem label="Arch">
+   ```sh
+   sudo pacman -U ./loquet-*.pkg.tar.zst
+   ```
+   </TabItem>
+   </Tabs>
+
+3. **Autorise ton compte**
+
+   ```sh
+   sudo usermod -aG loquet $USER
+   ```
+
+   Puis **ferme et rouvre ta session**. Sans cela, la commande `loquet` te répond que ton compte n'a pas le droit.
+
+4. **Laisse passer les liens dans ton pare-feu**, s'il y en a un
+
+   Loquet décide ensuite de ce qui passe. Fedora active firewalld d'origine.
+
+   <Tabs>
+   <TabItem label="ufw">
+   ```sh
+   sudo ufw allow in on lq-+
+   ```
+   </TabItem>
+   <TabItem label="firewalld">
+   ```sh
+   sudo firewall-cmd --permanent --zone=trusted --add-interface=lq-+
+   sudo firewall-cmd --reload
+   ```
+   </TabItem>
+   <TabItem label="nftables">
+   Dans la chaîne `input` de ton `/etc/nftables.conf`, si elle bloque ce qui entre :
+
+   ```text
+   iifname "lq-*" accept
+   ```
+   </TabItem>
+   </Tabs>
+
+</Steps>
+
+Reprends ensuite [Commencer](/commencer/) à l'étape 2.
+
+## Ce qui ne marche pas encore
+
+- **Le [tunnel complet](/cas/tout-internet/).** `loquet vpn` le dit et ne change rien.
+- **Ce qui s'écrit dans NixOS** : les groupes permanents, tes propres machines, la page des membres et l'icône de la barre.
+- **Tailscale n'est pas filtré.** Ce qui passe par lui dépend de ses propres règles.
+- **Les partages sous Ubuntu.** Ubuntu interdit le bac à sable qui isole un partage du reste de tes fichiers. `loquet share` refuse donc de démarrer.
+
+Debian 12 et Ubuntu 22.04 sont trop anciens.
+
+## Mettre à jour et retirer
+
+Pour mettre à jour, installe le nouveau paquet de la même façon. Les accès ouverts le restent.
+
+<Tabs syncKey="distribution">
+<TabItem label="Debian, Ubuntu">
+```sh
+sudo apt remove loquet
+```
+</TabItem>
+<TabItem label="Fedora">
+```sh
+sudo dnf remove loquet
+```
+</TabItem>
+<TabItem label="Arch">
+```sh
+sudo pacman -R loquet
+```
+</TabItem>
+</Tabs>
+
+Tous les accès se ferment d'abord. Tes groupes et tes clés restent dans `/var/lib/loquet` : supprime ce dossier pour les oublier. Sous Debian et Ubuntu, `sudo apt purge loquet` le fait.

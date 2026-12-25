@@ -19,7 +19,7 @@ moteur:
 
 - **Il ne protège pas les services que tu ouvres.** Si tu ouvres un site qui a une faille, Bob peut s'en servir. Loquet choisit qui frappe à la porte, pas ce qui se passe derrière.
 - **Il ne protège pas d'un programme malveillant déjà sur ton PC.** Le mot de passe évite tes erreurs. Un compte du groupe `docker`, par exemple, a déjà les mêmes pouvoirs que root.
-- **Il ne règle pas ton réseau local.** Là, c'est le pare-feu de NixOS qui décide.
+- **Il ne règle pas ton réseau local.** Là, c'est le pare-feu de ton système qui décide.
 - **Il ne protège que ce PC.** Celui de Bob a ses propres règles.
 
 ## Ce qu'il faut garder secret
@@ -34,7 +34,7 @@ Si l'un d'eux a fuité, [retire la personne ou l'appareil](/cas/retirer-quelquun
 
 ## Les limites connues
 
-- Loquet est encore jeune, et marche **sous NixOS seulement** pour l'instant.
+- Loquet est encore jeune, et ne marche que sous Linux. Hors de NixOS, [il lui manque encore des choses](/installer/#ce-qui-ne-marche-pas-encore), dont le filtrage de Tailscale.
 - `tailscale ssh`, `serve`, `funnel` et Taildrop passent avant le pare-feu : Loquet ne les voit pas.
 - Un PC avec Loquet ne peut servir ni de nœud de sortie, ni de routeur de sous-réseau Tailscale, ni utiliser ceux d'un autre.
 - Docker sans root, Docker Swarm et Podman ne sont pas testés.

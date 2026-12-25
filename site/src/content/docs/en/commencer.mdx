@@ -17,9 +17,9 @@ By the end of this page, your PC and Bob's are connected, and **nothing is open 
 
 ## What you need
 
-- Your PC, running NixOS, with a flake configuration.
+- Your PC, running NixOS with a flake configuration, or [Debian, Ubuntu, Fedora or Arch](/en/installer/).
 - A small server with a public address and Docker, for the relay. If a friend already runs a relay, ask them for an invitation and skip step 2.
-- Bob, with Loquet on his NixOS PC. If he only has a phone or another system, the WireGuard app is enough for him: use `loquet relay phone bob` instead of steps 4 and 5.
+- Bob, with Loquet on his Linux PC. If he only has a phone or another system, the WireGuard app is enough for him: use `loquet relay phone bob` instead of steps 4 and 5.
 
 ## Why a relay
 
@@ -41,7 +41,9 @@ Your router and Bob's turn away whatever arrives from the Internet, so neither P
 
 1. **Install Loquet on your PC**
 
-   Add Loquet to your flake, then replace `alice` with the name of your account:
+   Without NixOS, follow [Install without NixOS](/en/installer/), then go to step 2.
+
+   On NixOS, add Loquet to your flake, then replace `alice` with the name of your account:
 
    ```nix title="flake.nix"
    {

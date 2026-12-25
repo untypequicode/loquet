@@ -63,7 +63,7 @@ Loquet active nftables. Il refuse de compiler si l'un de ses liens est aussi dan
 
 ### Debian, Ubuntu, Fedora, Arch
 
-Debian 13, Ubuntu 24.04, Fedora 45 et Arch sont testés. Télécharge le paquet dans les [versions publiées](https://github.com/untypequicode/loquet/releases), après la 1.2.0. Avec Nix, `nix build github:untypequicode/loquet#linux-packages` construit les trois dans `result/`. Puis :
+Debian 13, Ubuntu 24.04, Fedora 45 et Arch sont testés. Télécharge le paquet dans les [versions publiées](https://github.com/untypequicode/loquet/releases), à partir de la 1.3.0. Avec Nix, `nix build github:untypequicode/loquet#linux-packages` construit les trois dans `result/`. Puis :
 
 ```sh
 sudo apt install ./loquet_*.deb                # Debian, Ubuntu

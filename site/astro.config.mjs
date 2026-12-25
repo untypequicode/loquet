@@ -81,6 +81,7 @@ export default defineConfig({
       },
       sidebar: [
         "commencer",
+        "installer",
         {
           label: "Comprendre",
           translations: { en: "Understand" },

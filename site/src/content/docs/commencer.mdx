@@ -17,9 +17,9 @@ import Etapes from "../../components/Etapes.astro";
 
 ## Ce qu'il te faut
 
-- Ton PC, sous NixOS, avec une configuration en flake.
+- Ton PC, sous NixOS avec une configuration en flake, ou sous [Debian, Ubuntu, Fedora ou Arch](/installer/).
 - Un petit serveur avec une adresse publique et Docker, pour le relais. Si un ami a déjà un relais, demande-lui une invitation et passe l'étape 2.
-- Bob, avec Loquet sur son PC NixOS. S'il n'a qu'un téléphone ou un autre système, l'application WireGuard lui suffit, avec `loquet relay phone bob` à la place des étapes 4 et 5.
+- Bob, avec Loquet sur son PC Linux. S'il n'a qu'un téléphone ou un autre système, l'application WireGuard lui suffit, avec `loquet relay phone bob` à la place des étapes 4 et 5.
 
 ## Pourquoi un relais
 
@@ -41,7 +41,9 @@ Ta box et celle de Bob refusent ce qui arrive d'Internet. Aucun des deux PC ne p
 
 1. **Installe Loquet sur ton PC**
 
-   Ajoute Loquet à ta flake, puis remplace `alice` par le nom de ton compte :
+   Hors de NixOS, suis [Installer hors de NixOS](/installer/), puis passe à l'étape 2.
+
+   Sous NixOS, ajoute Loquet à ta flake, puis remplace `alice` par le nom de ton compte :
 
    ```nix title="flake.nix"
    {

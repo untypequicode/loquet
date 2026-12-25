@@ -291,8 +291,16 @@ run() { # <distribution>
     is_filtered "with its rule"
 
     echo "# Redémarrage"
-    # Celui de Debian vide tout au démarrage. Ailleurs, il bloque aussi toute entrée.
-    case $1 in debian-* | ubuntu-*) on pc "systemctl enable nftables 2> /dev/null" ;; esac
+    # Celui de Debian vide tout au démarrage. Celui d'Arch bloque aussi ce qui entre.
+    case $1 in
+    debian-* | ubuntu-*) on pc 'systemctl enable nftables 2> /dev/null' ;;
+    arch)
+        on pc 'systemctl disable --now firewalld 2> /dev/null; systemctl enable --now nftables 2> /dev/null'
+        ok "the nftables.conf of Arch alone blocks the links" '! get tom 80'
+        on pc "sed -i '/type filter hook input/a iifname \"lq-*\" accept' /etc/nftables.conf; systemctl restart nftables"
+        is_filtered "with its rule"
+        ;;
+    esac
     reboot
     ok "everything is closed" '! get tom 80 && ! is_up'
     ok "no ordering cycle" '! on pc "journalctl -b | grep -i \"ordering cycle\""'

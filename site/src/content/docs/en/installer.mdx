@@ -1,0 +1,108 @@
+---
+title: Install without NixOS
+description: Install Loquet on Debian, Ubuntu, Fedora or Arch, let it through your firewall, and see what does not work there yet.
+outil: importer
+moteur:
+  titre: "Install Loquet on Debian, Ubuntu, Fedora or Arch"
+  description: "Install Loquet's .deb, .rpm or Arch package, then set up ufw, firewalld or nftables. What works, what does not work yet, and how to remove it."
+---
+
+import { Steps, Tabs, TabItem } from "@astrojs/starlight/components";
+
+These versions are tested, on a 64-bit PC (x86-64): **Debian 13, Ubuntu 24.04, Fedora 45 and Arch**. On NixOS, follow [Get started](/en/commencer/) instead.
+
+<Steps>
+
+1. **Download the package**
+
+   Take the one for your distribution from the [releases](https://github.com/untypequicode/loquet/releases), from 1.3.0 on: `.deb` for Debian and Ubuntu, `.rpm` for Fedora, `.pkg.tar.zst` for Arch.
+
+2. **Install it**, from the folder it is in
+
+   <Tabs syncKey="distribution">
+   <TabItem label="Debian, Ubuntu">
+   ```sh
+   sudo apt install ./loquet_*.deb
+   ```
+   </TabItem>
+   <TabItem label="Fedora">
+   ```sh
+   sudo dnf install --nogpgcheck ./loquet-*.rpm
+   ```
+   </TabItem>
+   <TabItem label="Arch">
+   ```sh
+   sudo pacman -U ./loquet-*.pkg.tar.zst
+   ```
+   </TabItem>
+   </Tabs>
+
+3. **Allow your account**
+
+   ```sh
+   sudo usermod -aG loquet $USER
+   ```
+
+   Then **log out and back in**. Until you do, the `loquet` command answers that your account is not allowed to use it.
+
+4. **Let the links through your firewall**, if you have one
+
+   Loquet then decides what gets through. Fedora turns firewalld on by default.
+
+   <Tabs>
+   <TabItem label="ufw">
+   ```sh
+   sudo ufw allow in on lq-+
+   ```
+   </TabItem>
+   <TabItem label="firewalld">
+   ```sh
+   sudo firewall-cmd --permanent --zone=trusted --add-interface=lq-+
+   sudo firewall-cmd --reload
+   ```
+   </TabItem>
+   <TabItem label="nftables">
+   In the `input` chain of your `/etc/nftables.conf`, if it blocks what comes in:
+
+   ```text
+   iifname "lq-*" accept
+   ```
+   </TabItem>
+   </Tabs>
+
+</Steps>
+
+Then go on with [Get started](/en/commencer/), from step 2.
+
+## What does not work yet
+
+- **The [full tunnel](/en/cas/tout-internet/).** `loquet vpn` says so and changes nothing.
+- **What is written in NixOS**: permanent groups, your own machines, the member page and the desktop bar icon.
+- **Tailscale is not filtered.** What goes through it depends on its own rules.
+- **Shares on Ubuntu.** Ubuntu forbids the sandbox that keeps a share away from the rest of your files, so `loquet share` refuses to start.
+
+Debian 12 and Ubuntu 22.04 are too old.
+
+## Update and remove
+
+To update, install the new package the same way. What is open stays open.
+
+<Tabs syncKey="distribution">
+<TabItem label="Debian, Ubuntu">
+```sh
+sudo apt remove loquet
+```
+</TabItem>
+<TabItem label="Fedora">
+```sh
+sudo dnf remove loquet
+```
+</TabItem>
+<TabItem label="Arch">
+```sh
+sudo pacman -R loquet
+```
+</TabItem>
+</Tabs>
+
+Every access closes first. Your groups and keys stay in `/var/lib/loquet`: delete that folder to forget them. On Debian and Ubuntu, `sudo apt purge loquet` does it.
