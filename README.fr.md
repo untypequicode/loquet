@@ -2,7 +2,7 @@
 
 **Décide qui peut joindre quoi sur ta machine NixOS, par WireGuard et Tailscale.**
 
-[English](README.md)
+**[loquet.untypequicode.fr](https://loquet.untypequicode.fr)** : la documentation, avec des schémas et des cas concrets · [English](README.md)
 
 Tu veux montrer à un ami le site que tu développes, héberger une partie pour la soirée ou prêter un accès SSH pendant une heure, sans laisser un port ouvert pendant des mois. Avec Loquet, un groupe de personnes reçoit exactement les ports que tu as choisis, pour la durée que tu as choisie, et l'accès se referme tout seul.
 

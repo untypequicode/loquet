@@ -18,6 +18,9 @@ jobs:
   code:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: read
     outputs:
       shards: ${{ steps.shards.outputs.shards }}
     steps:
@@ -34,7 +37,14 @@ jobs:
         id: shards
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
+          # Après une fusion, main a souvent exactement le contenu que la PR vient de tester.
+          if [ "$GITHUB_EVENT_NAME" = push ] && tested=$(git rev-parse -q --verify HEAD^2) && git diff --quiet HEAD^2 HEAD \
+            && [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tested/check-runs?check_name=ok" --jq '.check_runs[0].conclusion')" = success ]; then
+            echo 'shards=[]' >> "$GITHUB_OUTPUT"
+            exit
+          fi
           # Ni un texte, ni l'application Android, ni le site ne changent ce que les VM testent.
           changed=$([ -z "$BASE" ] || git diff --name-only "$BASE"...HEAD)
           if [ -n "$BASE" ] && ! grep -qvE '^(android|site|docs)/|\.md$|^\.github/workflows/android\.yml$' <<< "$changed"; then
