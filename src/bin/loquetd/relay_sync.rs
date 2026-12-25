@@ -22,17 +22,21 @@ use crate::REFRESH_TIMEOUT;
 /// Le compte du service, dans `nix/relays.nix`.
 const ACCOUNT: &str = "loquet-relay-sync";
 
-/// Le numéro de ce compte. NixOS les met tous dans ce fichier.
 pub fn account() -> io::Result<u32> {
+    account_of(ACCOUNT)
+}
+
+/// Le numéro de ce compte. NixOS les met tous dans ce fichier.
+pub fn account_of(name: &str) -> io::Result<u32> {
     let accounts = fs::read_to_string("/etc/passwd")?;
     let mut accounts = accounts.lines().map(|line| line.split(':'));
     let account = accounts.find_map(|mut fields| {
-        (fields.next() == Some(ACCOUNT)).then(|| fields.nth(1)?.parse().ok())?
+        (fields.next() == Some(name)).then(|| fields.nth(1)?.parse().ok())?
     });
     // Jamais root : il perdrait le droit de demander autre chose.
     account
         .filter(|account| *account != 0)
-        .ok_or_else(|| io::Error::other(format!("no account {ACCOUNT}")))
+        .ok_or_else(|| io::Error::other(format!("no account {name}")))
 }
 
 /// Pour chaque envoi d'une même demande.

@@ -37,8 +37,12 @@ pub fn invite(request: &Request, messages: &Messages) -> Result<String, String> 
         _ => {
             // Un code qui arriverait plus tard, sans personne pour le lire, ne sert à rien.
             let member = member.clone();
-            ask(&Request::RelayCancel { member }, messages)?;
-            Err(messages.relay_silent.to_owned())
+            let only = Some(ticket);
+            match ask(&Request::RelayCancel { member, only }, messages)? {
+                // Quelqu'un vient d'y répondre.
+                Response::Refused(refusal) => Err(messages.refusal(&refusal)),
+                _ => Err(messages.relay_silent.to_owned()),
+            }
         }
     }
 }
@@ -78,7 +82,7 @@ pub fn join(request: &Request, messages: &Messages) -> Result<String, String> {
     }
 }
 
-fn start(request: &Request, messages: &Messages) -> Result<Ticket, String> {
+pub fn start(request: &Request, messages: &Messages) -> Result<Ticket, String> {
     match ask(request, messages)? {
         Response::RelayStarted(ticket) => Ok(ticket),
         Response::Refused(refusal) => Err(messages.refusal(&refusal)),
@@ -87,7 +91,7 @@ fn start(request: &Request, messages: &Messages) -> Result<Ticket, String> {
 }
 
 /// La fin, ou là où on en est quand il ne sert plus à rien d'attendre.
-fn wait(ticket: &Ticket, messages: &Messages) -> Result<Progress, String> {
+pub fn wait(ticket: &Ticket, messages: &Messages) -> Result<Progress, String> {
     let start = Instant::now();
     let mut delivered_at = None;
     loop {
@@ -110,7 +114,7 @@ fn wait(ticket: &Ticket, messages: &Messages) -> Result<Progress, String> {
     }
 }
 
-fn describe_failure(failure: &RelayFailure, messages: &Messages) -> &'static str {
+pub fn describe_failure(failure: &RelayFailure, messages: &Messages) -> &'static str {
     match failure {
         RelayFailure::Refused(RelayRefusal::UnknownInvitation) => messages.invitation_gone,
         RelayFailure::Refused(RelayRefusal::NotAllowed) => messages.only_known_pcs,
@@ -119,6 +123,7 @@ fn describe_failure(failure: &RelayFailure, messages: &Messages) -> &'static str
         RelayFailure::Tampered => messages.tampered,
         RelayFailure::UnsafeAddress => messages.unsafe_address,
         RelayFailure::CannotAdd => messages.cannot_add,
+        RelayFailure::SensitiveOpen => messages.phone_sensitive,
     }
 }
 
