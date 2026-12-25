@@ -260,6 +260,8 @@ nix build .#checks.x86_64-linux.openings   # un test
 
 Chaque fonction est testée par la commande `loquet`, dans des machines virtuelles, avec du vrai trafic : voir [nix/tests](nix/tests). Les termes du projet sont dans [GLOSSARY.md](GLOSSARY.md).
 
+Les pull requests sont les bienvenues : voir [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## Licence
 
 [GPL-3.0](LICENSE)
