@@ -1,0 +1,305 @@
+/* Les couleurs viennent des icônes de Loquet : encre, gris clair, jaune ouvert, rouge coupé.
+   Le vert ne dit qu'une chose : ça passe. */
+:root {
+  --sl-font: "Atkinson Hyperlegible Next Variable";
+  --sl-font-mono: "Atkinson Hyperlegible Mono Variable";
+  --sl-text-body: 1.0625rem;
+  --sl-line-height: 1.65;
+  --sl-content-width: 46rem;
+
+  --jaune: #ffc23d;
+  --encre: #1c1c1e;
+  --passe: #4cc38a;
+  --coupe: #ff8f8f;
+  --panneau: #26262a;
+  --scene-a: #34343b;
+  --scene-b: #222226;
+  --scene-panneau: #19191b;
+  --scene-logo: #ffc23d;
+  --scene-ombre: #000000b3;
+  --fond-passe: #17301f;
+  --trait: #6f6f78;
+
+  --sl-color-white: #fafafa;
+  --sl-color-gray-1: #ededf0;
+  --sl-color-gray-2: #d3d3d8;
+  --sl-color-gray-3: #a3a3ac;
+  --sl-color-gray-4: #6f6f78;
+  --sl-color-gray-5: #3a3a40;
+  --sl-color-gray-6: #29292d;
+  --sl-color-black: #19191b;
+  --sl-color-bg-nav: #19191b;
+  --sl-color-bg-sidebar: #19191b;
+  --sl-color-accent-low: #3d2f0c;
+  --sl-color-accent: #ffc23d;
+  --sl-color-accent-high: #ffdc92;
+  --sl-color-text-accent: #ffdc92;
+  --sl-color-text-invert: #1c1c1e;
+  --sl-color-bg-accent: #ffc23d;
+}
+
+:root[data-theme="light"] {
+  --passe: #0f6b3f;
+  --coupe: #b4232a;
+  --panneau: #efeff2;
+  --scene-a: #fff3d1;
+  --scene-b: #ffe09a;
+  --scene-panneau: #ffffff;
+  --scene-logo: #1c1c1e;
+  --scene-ombre: #6b420080;
+  --fond-passe: #d9f2e2;
+  --trait: #85858f;
+
+  --sl-color-white: #1c1c1e;
+  --sl-color-gray-1: #26262a;
+  --sl-color-gray-2: #36363b;
+  --sl-color-gray-3: #5b5b64;
+  --sl-color-gray-4: #85858f;
+  --sl-color-gray-5: #c9c9cf;
+  --sl-color-gray-6: #ebebee;
+  --sl-color-gray-7: #f6f6f7;
+  --sl-color-black: #ffffff;
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #ffffff;
+  --sl-color-accent-low: #ffe9bd;
+  --sl-color-accent: #ffc23d;
+  --sl-color-accent-high: #1c1c1e;
+  --sl-color-text-accent: #1c1c1e;
+  --sl-color-text-invert: #1c1c1e;
+  --sl-color-bg-accent: #ffc23d;
+}
+
+::selection {
+  background: var(--jaune);
+  color: var(--encre);
+}
+
+:root {
+  accent-color: var(--jaune);
+  scrollbar-color: var(--sl-color-gray-4) transparent;
+}
+
+:focus-visible {
+  outline: 3px solid var(--sl-color-white);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.sl-markdown-content a:not(:where(.not-content *)),
+.accueil p a,
+.accueil li a {
+  color: var(--sl-color-white);
+  text-decoration-color: var(--jaune);
+  text-decoration-thickness: 0.15em;
+  text-underline-offset: 0.2em;
+}
+
+.sl-markdown-content :is(h2, h3):not(:where(.not-content *)) {
+  margin-top: 2.4em;
+}
+
+.sl-markdown-content :is(figure.passage, figure.relais, figure.demo) {
+  margin-block: 1.75rem;
+}
+
+/* Un cadre entier plutôt qu'une barre sur le côté. */
+.starlight-aside {
+  border: 2px solid var(--sl-color-asides-border);
+  border-radius: 0.75rem;
+}
+
+.sl-anchor-link {
+  color: var(--sl-color-gray-4);
+  font-size: 0.7em;
+}
+
+.sidebar-content a[aria-current="page"],
+.sidebar-content a[aria-current="page"]:is(:hover, :focus) {
+  background: var(--jaune);
+  color: var(--encre);
+}
+
+/* Toujours sombre, quel que soit le thème choisi. */
+.nuit {
+  --passe: #4cc38a;
+  --panneau: #2b2b30;
+  --trait: #85858f;
+  --sl-color-white: #fafafa;
+  --sl-color-gray-2: #d3d3d8;
+  --sl-color-gray-3: #b0b0b9;
+  --sl-color-gray-5: #4b4b53;
+}
+
+/* L'accueil occupe toute la largeur, et finit sur « Commencer ». */
+[data-has-hero] {
+  --sl-content-width: none;
+  --sl-content-pad-x: 0rem;
+  --sl-main-pad: 0;
+  --sl-nav-gap: 0.75rem;
+}
+[data-has-hero] .content-panel {
+  padding: 0;
+  overflow-x: clip;
+}
+[data-has-hero] :is(footer:not(.nuit), .content-panel .sl-markdown-content) {
+  display: none;
+}
+[data-has-hero] .page > .header {
+  transition: background 0.25s;
+}
+[data-has-hero][data-sur-scene] .page > .header {
+  background: transparent;
+  border-color: transparent;
+}
+/* Sur ces éléments seulement : la fenêtre de recherche est aussi dans l'en-tête, et garde les
+   couleurs du thème. */
+[data-has-hero][data-sur-scene]
+  .page
+  > .header
+  :is(.site-title, .autre-langue, button[data-open-modal], .social-icons, .right-group) {
+  --sl-color-white: #1c1c1e;
+  --sl-color-text-accent: #1c1c1e;
+  --sl-color-gray-1: #1c1c1e;
+  --sl-color-gray-2: #1c1c1e;
+  --sl-color-gray-3: #1c1c1e;
+  --sl-color-gray-5: #1c1c1e59;
+  --sl-color-gray-6: #1c1c1e1f;
+  --sl-color-black: transparent;
+}
+
+/* Le titre de chaque page. */
+html:not([data-has-hero]) .content-panel:has(#_top) {
+  padding-block: clamp(2.5rem, 6vw, 4.5rem) 2rem;
+  background: radial-gradient(40rem 20rem at 30% 0%, #ffd672, transparent) #ffbb2b;
+  border: 0;
+}
+html:not([data-has-hero]) .content-panel #_top {
+  color: #1c1c1e;
+  font-size: clamp(2.2rem, 1.4rem + 2.6vw, 3.5rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+}
+
+/* Sur le jaune de la scène, le logo est à l'encre dans les deux thèmes. */
+[data-sur-scene][data-theme="dark"] .site-title img {
+  filter: brightness(0);
+}
+
+/* D'une page à l'autre, la tuile voyage jusqu'au titre. */
+@view-transition {
+  navigation: auto;
+}
+::view-transition-group(tuile-ouverte) {
+  animation-duration: 0.5s;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
+}
+
+/* Les tuiles, en petit, dans le menu. */
+.sidebar-content a.avec-tuile {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding-block: 0.3rem;
+}
+.sidebar-content a.avec-tuile::before {
+  content: "";
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 27%;
+  background:
+    var(--dessin) center / 62% no-repeat,
+    var(--c);
+}
+.content-panel:has(#_top):not([data-has-hero] *) {
+  position: relative;
+  overflow: hidden;
+}
+
+/* Les couleurs des démos de terminal. */
+:root .asciinema-player-theme-loquet {
+  --term-color-foreground: #dcdce0;
+  --term-color-background: #19191b;
+  --term-color-0: #2b2b2f;
+  --term-color-1: #ff8f8f;
+  --term-color-2: #4cc38a;
+  --term-color-3: #ffc23d;
+  --term-color-4: #8ab4ff;
+  --term-color-5: #d0a8ff;
+  --term-color-6: #6fd3dd;
+  --term-color-7: #dcdce0;
+  --term-color-8: #8d8d97;
+  --term-color-9: #ffb0b0;
+  --term-color-10: #7fdcae;
+  --term-color-11: #ffdc92;
+  --term-color-12: #b3ceff;
+  --term-color-13: #e2c9ff;
+  --term-color-14: #a4e6ec;
+  --term-color-15: #ffffff;
+}
+.asciinema-player-theme-loquet {
+  --term-color-foreground: #dcdce0;
+  --term-color-background: #19191b;
+  --term-color-0: #2b2b2f;
+  --term-color-1: #ff8f8f;
+  --term-color-2: #4cc38a;
+  --term-color-3: #ffc23d;
+  --term-color-4: #8ab4ff;
+  --term-color-5: #d0a8ff;
+  --term-color-6: #6fd3dd;
+  --term-color-7: #dcdce0;
+  --term-color-8: #8d8d97;
+  --term-color-9: #ffb0b0;
+  --term-color-10: #7fdcae;
+  --term-color-11: #ffdc92;
+  --term-color-12: #b3ceff;
+  --term-color-13: #e2c9ff;
+  --term-color-14: #a4e6ec;
+  --term-color-15: #ffffff;
+}
+
+/* Sur l'accueil, le schéma est la même scène jaune que l'ouverture. */
+.nuit .passage {
+  --scene-a: #ffdc85;
+  --scene-b: #ffbb2b;
+  --scene-panneau: #ffffff;
+  --scene-logo: #1c1c1e;
+  --scene-ombre: #6b4200a6;
+  --passe: #0a5c32;
+  --sl-color-white: #1c1c1e;
+  --sl-color-gray-3: #4d4636;
+}
+
+.sl-markdown-content :is(h2, h3):not(:where(.not-content *)) {
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+.sl-markdown-content h2:not(:where(.not-content *)) {
+  font-size: clamp(1.75rem, 1.4rem + 1.2vw, 2.4rem);
+  line-height: 1.1;
+}
+.pagination-links a {
+  border: 0;
+  border-radius: 1.25rem;
+  background: var(--panneau);
+  box-shadow: none;
+}
+.pagination-links a:hover {
+  background: var(--jaune);
+  color: var(--encre);
+}
+.pagination-links a:hover * {
+  color: var(--encre);
+}

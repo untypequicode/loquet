@@ -1,0 +1,42 @@
+---
+title: What Loquet protects
+description: What you can count on, and what Loquet does not do.
+outil: bouclier
+moteur:
+  titre: "Loquet security: what it protects, and its limits"
+  description: "Everything is blocked by default and the relay reads nothing. But Loquet protects neither a badly configured service nor your local network."
+---
+
+## What you can count on
+
+- **Everything is blocked by default** on your links, in both directions, even if Loquet fails.
+- **The end time is held by the Linux kernel.** No program needs to be running for access to close.
+- **The relay reads nothing** and decides nothing. Each PC alone chooses what it opens.
+- **A member does not see your local network.** They reach your PC, not the printer or the NAS behind it.
+- **A friend does not see your other friends**, unless they connected with each other.
+
+## What Loquet does not do
+
+- **It does not protect the services you open.** If you open a site that has a flaw, Bob can use it. Loquet chooses who knocks at the door, not what happens behind it.
+- **It does not protect you from malware already on your PC.** The password guards against your own mistakes. An account in the `docker` group, for example, already has the same power as root.
+- **It does not manage your local network.** There, the NixOS firewall decides.
+- **It only protects this PC.** Bob's has its own rules.
+
+## What to keep secret
+
+| | Why |
+| --- | --- |
+| An invitation code, `loquet1-...` | The first person to use it takes your friend's place |
+| A phone's QR code | It contains the phone's key: anyone who reads it can pass for that phone |
+| A WireGuard `.conf` file | Same reason |
+
+If one of them leaked, [remove the person or the device](/en/cas/retirer-quelquun/), then start again.
+
+## Known limits
+
+- Loquet is still young, and works **on NixOS only** for now.
+- `tailscale ssh`, `serve`, `funnel` and Taildrop are handled before the firewall: Loquet does not see them.
+- A PC running Loquet cannot be a Tailscale exit node or subnet router, nor use someone else's.
+- Rootless Docker, Docker Swarm and Podman are not tested.
+
+The reasons behind each choice are in the [design notes](https://github.com/untypequicode/loquet/tree/main/docs/adr), written in French.

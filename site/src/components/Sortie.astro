@@ -1,0 +1,25 @@
+---
+/** Ce qu'une commande a vraiment répondu dans nix/tests/docs.nix. */
+import { Code } from "@astrojs/starlight/components";
+import anglaises from "../data/sorties.en.json";
+import francaises from "../data/sorties.json";
+import { langueDe } from "../langue";
+
+interface Props {
+  nom: keyof typeof francaises;
+  titre?: string;
+  /** Seulement les parties qui commencent ainsi, parmi celles que sépare une ligne vide. */
+  parties?: string[];
+}
+const { nom, titre, parties } = Astro.props;
+const anglais = langueDe(Astro) === "en";
+const sorties = anglais ? anglaises : francaises;
+let texte = sorties[nom].reponse;
+if (parties) {
+  const gardees = texte.split("\n\n").filter((t) => parties.some((p) => t.startsWith(p)));
+  if (gardees.length !== parties.length) throw new Error(`${nom} n'a pas toutes ces parties : ${parties}`);
+  texte = gardees.join("\n\n");
+}
+---
+
+<Code code={texte} lang="text" title={titre ?? (anglais ? "Result" : "Résultat")} />

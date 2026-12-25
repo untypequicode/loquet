@@ -1,0 +1,151 @@
+---
+title: Ça ne marche pas
+description: Pars de ce que tu vois. Loquet donne presque toujours la raison.
+outil: question
+moteur:
+  titre: "Loquet ne marche pas : trouver la cause"
+  description: "Un ami n’arrive pas à joindre ton PC ? Pars du message de loquet check : groupe éteint, port fermé, service sur 127.0.0.1, relais muet, VPN permanent."
+---
+
+import Sortie from "../../components/Sortie.astro";
+
+## Commence par cette commande
+
+Quelqu'un n'arrive pas à joindre quelque chose sur ton PC ? Demande à Loquet, avec le nom de la personne et le port :
+
+```sh
+loquet check bob 5173
+loquet check bob udp 19132     # pour un port UDP
+```
+
+Trouve ensuite la réponse ci-dessous.
+
+### « Oui : bob peut joindre… »
+
+Ton PC laisse passer. Le blocage est **chez Bob** :
+
+- s'il a Loquet, son groupe est sans doute éteint : `loquet open relais` ;
+- s'il utilise WireGuard, le tunnel n'est peut-être pas activé ;
+- il a peut-être tapé une autre adresse : la bonne est la première de `loquet link list`, chez toi.
+
+### « Le groupe est éteint, ou ouvert sans cet accès »
+
+<Sortie nom="site-ferme" />
+
+Ouvre-le avec `loquet open`. Si tu n'as ouvert qu'une personne ou un port, celui-ci n'en fait pas partie.
+
+### « L'ouverture a expiré »
+
+<Sortie nom="expire" />
+
+L'heure est passée. Un nouveau `loquet open` suffit.
+
+### « Aucune autorisation d'un groupe ouvert ne donne ce port »
+
+<Sortie nom="pas-autorise" />
+
+Le groupe est ouvert, mais il ne parle pas de ce port. Ajoute-le avec `loquet permission add`. Vérifie aussi TCP ou UDP : ce sont deux ports différents.
+
+### « Aucun service n'écoute sur ce port »
+
+<Sortie nom="rien-n-ecoute" />
+
+La porte est ouverte, mais personne n'est derrière. Lance ton programme, ou vérifie son numéro de port.
+
+### « Le service n'écoute que sur ce PC (127.0.0.1) »
+
+Ton programme tourne, mais ne répond qu'à ta propre machine. Dis-lui d'écouter partout, souvent avec `--host` ou `0.0.0.0`. L'exemple complet : [Montrer mon site](/cas/montrer-mon-site/).
+
+### « Impossible à dire »
+
+<Sortie nom="docker-check" />
+
+L'accès est ouvert, mais c'est un [conteneur](/cas/conteneur-docker/) qui répond. Essaie toi-même `curl http://localhost:8080`.
+
+### « La coupure d'urgence est en cours »
+
+Tout est coupé, exprès. Pour la lever : `loquet lockdown --lift`. [En savoir plus](/cas/tout-couper/)
+
+### « Le lien est arrêté »
+
+Regarde pourquoi :
+
+```sh
+systemctl status 'loquet-*link*'
+```
+
+### « Ce membre n'a aucune adresse que le lien peut joindre »
+
+Loquet connaît la personne, pas sa machine. Avec un relais, elle n'a pas encore répondu à ton invitation. Avec une config importée, ajoute son adresse : `loquet device add`.
+
+## C'est moi qui n'arrive pas à joindre quelqu'un
+
+`loquet check` ne répond pas à cette question : il ne voit que ce qui entre chez toi. Vérifie dans l'ordre :
+
+1. ton groupe est ouvert : `loquet status` ;
+2. ce qui sort n'est pas limité : la partie « Sortant » dit `tout`, ou contient le bon port ;
+3. chez l'autre : son groupe est ouvert, et il t'a autorisé ce port.
+
+## Loquet refuse de répondre
+
+### « Ce compte n'a pas le droit d'utiliser Loquet »
+
+Ajoute ton compte à `services.loquet.users`, reconstruis le système, puis **ferme et rouvre ta session**.
+
+### « Loquet ne répond pas »
+
+Vérifie que `services.loquet.enable` est actif, puis regarde :
+
+```sh
+systemctl status loquetd.socket loquetd.service
+```
+
+### « loquet et loquetd ne se comprennent pas »
+
+Une mise à jour vient d'avoir lieu. Réessaie dans une minute.
+
+### NixOS refuse de construire et parle de `trustedInterfaces`
+
+Une même interface ne peut pas être ouverte par ton pare-feu et surveillée par Loquet. Retire-la de `networking.firewall.trustedInterfaces`.
+
+## Internet
+
+### Plus d'Internet sur le PC
+
+Un tunnel complet est peut-être tombé : il bloque tout, exprès. `loquet vpn` le dit, `loquet vpn off` l'arrête.
+
+### Plus d'Internet sur le téléphone
+
+Le système a mis WireGuard en « VPN permanent ». La solution est dans [Relier un téléphone](/cas/relier-un-telephone/).
+
+### La page de connexion du Wi-Fi ne s'affiche pas
+
+Fais `loquet vpn off`, connecte-toi, puis rallume.
+
+## Les noms
+
+### `http://bob:3000` ne mène nulle part
+
+Ces noms n'existent que sur un PC avec Loquet. `loquet status` les liste en bas, et dit pourquoi l'un d'eux manque. Un navigateur déjà ouvert peut garder l'ancien nom une minute. S'il utilise un DNS chiffré strict, relance-le.
+
+### Un nom est refusé
+
+Il sert déjà à une autre machine. Choisis-en un autre.
+
+## Le relais
+
+### « Le relais ne répond pas »
+
+Sur le serveur, vérifie qu'il tourne avec `docker compose ps`, et que son port UDP 51877 est ouvert, y compris chez ton hébergeur.
+
+### L'invitation reste en attente
+
+`loquet relay list` dit où elle en est. Il faut que les deux PC aient été allumés en même temps que le relais, même à des moments différents.
+
+### Tous les liens sont morts depuis que j'ai réinstallé le serveur
+
+Le relais a perdu sa clé. Restaure son volume Docker `relay_data`, ou refais les invitations.
+
+## Toujours bloqué ?
+
+[Ouvre un ticket sur GitHub](https://github.com/untypequicode/loquet/issues), avec la réponse de `loquet check` et de `loquet --version`. Enlève les adresses et les noms que tu veux garder pour toi. **N'y mets jamais un code `loquet1-` ni un fichier `.conf`.**

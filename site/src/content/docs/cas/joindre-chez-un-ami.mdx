@@ -1,0 +1,81 @@
+---
+title: Joindre un ami
+description: Utilise ce que Bob t'ouvre, et choisis ce qui a le droit de sortir de ton PC.
+outil: sortie
+moteur:
+  titre: "Joindre un service sur le PC d’un ami"
+  description: "Ouvre le site ou le serveur qu’un ami te prête, par son nom plutôt que son adresse. Et choisis les ports qui ont le droit de sortir de ton PC."
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+
+Cette fois, c'est toi qui vas chez Bob. Il a un site au port 8080 de son PC, et tu veux l'ouvrir dans ton navigateur.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Son site", port: "8080", passe: true, mot: "tu l'appelles", sens: "sortant" },
+    { quoi: "Ton PC", passe: false, mot: "rien d'autorisé" },
+  ]}
+/>
+
+<EnBref
+  qui="Personne : ouvrir ce groupe n'autorise rien chez toi"
+  quoi="Rien, si le groupe n'a aucune autorisation entrante"
+  moi="Ce que Bob a autorisé de son côté"
+  duree="Deux heures si tu ne dis rien"
+  annuler="loquet close relais"
+/>
+
+## Il faut deux accords
+
+**Bob**, sur son PC, autorise et ouvre :
+
+```sh title="Chez Bob"
+loquet permission add relais in tcp 8080
+loquet open relais
+```
+
+**Toi**, tu ouvres ton groupe pour avoir le droit de sortir :
+
+```sh
+loquet open relais
+```
+
+Ouvre ensuite `http://bob:8080`.
+
+## D'où vient ce nom ?
+
+Loquet donne à chaque membre et à chaque appareil un nom simple, **sur ton PC seulement**. `loquet status` les affiche en bas :
+
+<Sortie nom="sortant-limite" titre="loquet status" parties={["Noms simples"]} />
+
+Si Bob a plusieurs machines, choisis celle où mène son nom :
+
+```sh
+loquet member primary bob bob-pc-bob
+```
+
+## Limiter ce qui sort
+
+Au départ, tout peut sortir vers les membres d'un groupe ouvert. Pour ne laisser passer que le port 8080 :
+
+```sh
+loquet permission add relais out tcp 8080
+```
+
+Un programme de ton PC ne peut alors plus joindre autre chose chez Bob. Pour revenir en arrière :
+
+```sh
+loquet permission add relais out all
+```
+
+## Ça ne marche pas ?
+
+`loquet check` répond seulement pour ce qui entre **chez toi**. Pour ce sens-ci, demande à Bob de lancer `loquet check` avec ton nom chez lui : c'est lui qui voit s'il te bloque.
+
+- **Le nom ne mène nulle part dans ton navigateur** : essaie avec l'adresse en chiffres. Un navigateur ouvert depuis longtemps garde les anciens noms.
+- **Rien ne répond** : vérifie que ton groupe est ouvert, puis que celui de Bob l'est aussi.

@@ -1,0 +1,88 @@
+---
+title: Remove someone
+description: A person or a lost device can no longer get in, and its key is worth nothing.
+outil: retirer
+moteur:
+  titre: "Revoke WireGuard access for a person or a lost phone"
+  description: "Lost phone, or a friend to remove? Take away their WireGuard access to your PC for good, without touching the others. What is left to do for each link."
+---
+
+import Demo from "../../../../components/Demo.astro";
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+Closing a group is enough for tonight. But Bob is still a member, and will get in at the next opening. To shut him out for good, you have to remove him.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Your whole PC", passe: false, mot: "removed" },
+    { quoi: "His machine", passe: false, mot: "removed", sens: "sortant" },
+  ]}
+/>
+
+<EnBref
+  qui="Not him anymore. Nothing changes for the other members"
+  quoi="Nothing anymore, right away"
+  moi="Nothing anymore either"
+  duree="Forever, unless you invite him again"
+  annuler="loquet relay invite bob"
+/>
+
+## A lost or stolen device
+
+Remove only that machine. The person's other devices keep their access:
+
+```sh
+loquet device remove chloe chloe-telephone
+```
+
+This command prints nothing when all goes well. The relay forgets the key of that phone too.
+
+## A person, from one group
+
+```sh
+loquet member remove games bob
+```
+
+<Sortie nom="retirer-un-groupe" />
+
+Read the answer carefully: Loquet tells you if he is still somewhere else.
+
+## A person, everywhere
+
+Remove them from each of their groups, which `loquet status` shows. Here, the last one is `relais`, the group Loquet creates when you accept an invitation ("relais" is French for relay):
+
+```sh
+loquet member remove relais bob
+```
+
+<Sortie nom="retirer-partout" />
+
+With a relay, Loquet also asks the server to separate your two PCs. If the server is off, Loquet will try again by itself. Your PC already blocks everything in the meantime.
+
+## Depending on the link
+
+| Bob reached you through | What is left to do |
+| --- | --- |
+| The relay | nothing |
+| An imported WireGuard config | also delete his config on the WireGuard server: only the server can cut off his key |
+| Tailscale | also stop sharing in your Tailscale account |
+| A group written in NixOS | remove him from `services.loquet.groups`, then rebuild the system |
+
+## Remove a whole group
+
+```sh
+loquet group remove games
+```
+
+Access is cut right away. People who were in no other group are forgotten.
+
+## Leave a relay
+
+First remove the members you reach through it, then forget the link and its key:
+
+```sh
+loquet link remove lq-relais
+```

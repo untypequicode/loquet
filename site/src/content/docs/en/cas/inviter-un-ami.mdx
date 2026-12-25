@@ -1,0 +1,86 @@
+---
+title: Invite a friend
+description: A single-use code connects your two PCs, without opening anything.
+outil: ami
+moteur:
+  titre: "Connect two PCs with an invitation code"
+  description: "A single-use code connects your PC to a friend's over WireGuard, with no keys to exchange and no router setup. Nothing is open until you say so."
+---
+
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+An invitation makes each of you a member on the other's PC. Your machines can then talk to each other, but **everything stays closed** on both sides.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Your PC", passe: false, mot: "not permitted" },
+    { quoi: "His PC", passe: false, mot: "not permitted", sens: "sortant" },
+  ]}
+/>
+
+<EnBref
+  qui="Nobody yet: an invitation opens nothing"
+  quoi="Nothing, until you permit something"
+  moi="Nothing, until Bob permits something"
+  duree="The code works once, within 24 hours"
+  annuler="loquet relay cancel bob"
+/>
+
+## Invite
+
+```sh
+loquet relay invite bob
+```
+
+Loquet asks for your password, then shows a code that starts with `loquet1-`. Send it to Bob through a safe channel, such as an encrypted messaging app. **The first person who uses it takes his place.**
+
+Some variations:
+
+```sh
+loquet relay invite bob --for 1h          # a code that expires soon
+loquet relay invite bob --group games     # straight into another group
+```
+
+## Accept
+
+Bob needs Loquet on his PC. He runs:
+
+```sh title="On Bob's PC"
+loquet relay join
+```
+
+He pastes the code and types his password. You become a member on his PC, under the name `relais-` followed by the name of your PC ("relais" is French for relay). If he prefers another name:
+
+```sh title="On Bob's PC"
+loquet relay join --member alice
+```
+
+If Bob does not have Loquet, use a [QR code or a file](/en/cas/relier-un-telephone/).
+
+## See where things stand
+
+```sh
+loquet relay list
+```
+
+<Sortie nom="invitation-attente" />
+
+Is your PC or Bob's turned off? Nothing is lost: everything finishes by itself once both are on.
+
+## Who can invite whom?
+
+The first PC to join the relay, with the code from the server, runs it. Only that PC can bring in someone new. The others can connect to each other, with their own `loquet relay invite`.
+
+Your friends do not see each other: each link connects two PCs, not the whole group of friends.
+
+## Not working?
+
+| Message | What to do |
+| --- | --- |
+| "This invitation is no longer valid" | It was used, expired or cancelled. Make a new one. If Bob says he did not use it, someone else did: [remove this member](/en/cas/retirer-quelquun/) right away. |
+| "This is not an invitation code, or a part of it is missing" | Copy the whole code. |
+| "The relay is not responding" | Check that the server is running, and that its UDP port 51877 is open. |
+| "This invitation only works for a PC that is already on this relay" | The person inviting you does not run the relay. Ask the person who runs it for a code. |

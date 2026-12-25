@@ -18,6 +18,9 @@ jobs:
   code:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: read
     outputs:
       shards: ${{ steps.shards.outputs.shards }}
     steps:
@@ -34,10 +37,23 @@ jobs:
         id: shards
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # Ni un texte, ni l'application Android, ni le site ne changent ce que les VM testent.
-          if [ -n "$BASE" ] && ! git diff --name-only "$BASE"...HEAD | grep -qvE '^(android|site|docs)/|\.md$|^\.github/workflows/android\.yml$'; then
+          # Après une fusion, main a souvent exactement le contenu que la PR vient de tester.
+          if [ "$GITHUB_EVENT_NAME" = push ] && tested=$(git rev-parse -q --verify HEAD^2) && git diff --quiet HEAD^2 HEAD \
+            && [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tested/check-runs?check_name=ok" --jq '.check_runs[0].conclusion')" = success ]; then
             echo 'shards=[]' >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          # Ni un texte, ni l'application Android, ni le site ne changent ce que les VM testent.
+          changed=$([ -z "$BASE" ] || git diff --name-only "$BASE"...HEAD)
+          if [ -n "$BASE" ] && ! grep -qvE '^(android|site|docs)/|\.md$|^\.github/workflows/android\.yml$' <<< "$changed"; then
+            # Sauf ces deux fichiers du site, comparés à ce que répond Loquet.
+            if grep -qE '^site/src/(content/docs/(en/)?commandes\.mdx|data/simulateur\.json)$' <<< "$changed"; then
+              echo 'shards=["docs docs-en"]' >> "$GITHUB_OUTPUT"
+            else
+              echo 'shards=[]' >> "$GITHUB_OUTPUT"
+            fi
             exit
           fi
           # Une machine pour cinq tests : chacune recompile Loquet.
@@ -75,7 +91,7 @@ jobs:
   # Les paquets dans de vraies distributions. Pas exigé pour fusionner : il dépend de leurs serveurs.
   packages:
     needs: code
-    if: needs.code.outputs.shards != '[]'
+    if: contains(needs.code.outputs.shards, 'linux-packages')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
@@ -89,24 +105,40 @@ jobs:
       - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
       - run: nix run .#test-linux-packages -- ${{ matrix.distribution }}
 
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Vérifie aussi les types. Rien n'est publié.
+      - run: docker build site
+
   # Le seul nom exigé pour fusionner : la liste des tests peut changer sans toucher aux réglages.
   ok:
-    needs: [code, vm]
+    needs: [code, vm, site]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - env:
           CODE: ${{ needs.code.result }}
+          SITE: ${{ needs.site.result }}
           VM: ${{ needs.vm.result }}
           SHARDS: ${{ needs.code.outputs.shards }}
         run: |
           [ "$CODE" = success ]
+          [ "$SITE" = success ]
           [ "$VM" = success ] || { [ "$VM" = skipped ] && [ "$SHARDS" = "[]" ]; }
 
   release:
-    needs: ok
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    needs: [ok, packages]
+    # Les paquets joints doivent marcher dans leur distribution, ou avoir été essayés dans la PR.
+    if: >-
+      always() && github.ref == 'refs/heads/main' && github.event_name == 'push'
+      && needs.ok.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.packages.result)
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     permissions:
       contents: write
       pull-requests: read
@@ -115,18 +147,35 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - name: Publier la version de Cargo.toml, si elle est nouvelle
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Voir si la version de Cargo.toml est nouvelle
+        id: version
         run: |
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
           [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           if git rev-parse -q --verify "refs/tags/v$version" > /dev/null; then
             echo "v$version est déjà publiée."
-            exit
+          else
+            echo "new=$version" >> "$GITHUB_OUTPUT"
           fi
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+        if: steps.version.outputs.new
+      - name: Construire les paquets Linux
+        if: steps.version.outputs.new
+        run: |
+          nix build .#linux-packages
+          mkdir packages
+          cp result/* packages/
+          cd packages
+          [ "$(ls | wc -l)" = 3 ]
+          sha256sum -- * > SHA256SUMS
+      - name: Publier
+        if: steps.version.outputs.new
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.new }}
+        run: |
           previous=$(git tag --list 'v*' --sort=-v:refname | head -1)
           # Le texte de la PR, puis la liste des PR depuis la version précédente.
           gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].body // ""' | sed '/Generated with \[Claude Code\]/d' > notes.md
-          gh release create "v$version" --target "$GITHUB_SHA" --title "Loquet $version" \
+          gh release create "v$VERSION" packages/* --target "$GITHUB_SHA" --title "Loquet $VERSION" \
             --notes-file notes.md --generate-notes --notes-start-tag "$previous"

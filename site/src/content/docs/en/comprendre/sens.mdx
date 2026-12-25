@@ -1,0 +1,63 @@
+---
+title: Incoming and outgoing
+description: Who reaches whom. The question that prevents most mistakes.
+outil: sens
+moteur:
+  titre: "Incoming vs outgoing traffic: who reaches whom?"
+  description: "The difference between what a friend can reach on your PC and what you can reach on theirs, with a diagram. And how to limit outgoing ports."
+---
+
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+When you open access, the first question is: **who is calling?**
+
+<Passage
+  chez="Your PC"
+  qui="Bob"
+  acces={[
+    { quoi: "Your site", port: "5173", passe: true, mot: "incoming: in" },
+    { quoi: "His server", port: "8080", passe: true, mot: "outgoing: out", sens: "sortant" },
+  ]}
+/>
+
+- **Incoming**, written `in`: what Bob can reach **on your PC**.
+- **Outgoing**, written `out`: what your PC can reach **on Bob's**.
+
+Replies always get through. If Bob opens your site, your page reaches him without any outgoing permission.
+
+## What is permitted at the start
+
+In a new group:
+
+- incoming, **nothing** is permitted;
+- outgoing, **everything** is permitted, but only while the group is open.
+
+Here is `relais`, the group Loquet creates when you accept an invitation. The word is French for relay.
+
+<Sortie nom="statut-debut" titre="loquet status" parties={["relais"]} />
+
+## Each side decides for itself
+
+Loquet only protects the PC it is installed on. So for you to reach a service on Bob's PC, both sides must agree:
+
+1. **on your PC**, the group is open, and going out is permitted;
+2. **on Bob's PC**, his own Loquet, or his firewall, lets you in.
+
+That is why `loquet check` always ends with "This test does not see what is blocked on the member's machine."
+
+## Limit what goes out
+
+As soon as you add a first outgoing port, it becomes the only one permitted:
+
+```sh
+loquet permission add relais out tcp 8080
+```
+
+To permit everything again:
+
+```sh
+loquet permission add relais out all
+```
+
+There is a complete example in [Reach a friend's PC](/en/cas/joindre-chez-un-ami/).

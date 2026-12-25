@@ -1,0 +1,81 @@
+---
+title: You were given access
+description: A friend uses Loquet and is opening something to you. Here is what that means for you.
+outil: cadeau
+tableOfContents:
+  maxHeadingLevel: 2
+moteur:
+  titre: "A friend gave you access with Loquet: what to do"
+  description: "QR code, .conf file, loquet1- code or plain address: what to do to reach your friend's PC, and what they can and cannot see of your own device."
+---
+
+import Passage from "../../../components/Passage.astro";
+
+A friend sent you an address, a QR code or a code that starts with `loquet1-`. You do not need to know anything about networks.
+
+<Passage
+  chez="Your friend's PC"
+  qui="You"
+  acces={[
+    { quoi: "What they open to you", passe: true, mot: "for a time" },
+    { quoi: "Everything else", passe: false, mot: "closed" },
+  ]}
+/>
+
+## You received a QR code
+
+1. Install the free **WireGuard** app from your phone's app store.
+2. Open it, tap "+", then "Scan from QR code".
+3. Turn on the tunnel that appears.
+
+Keep this code to yourself: it is a key. Someone else could use it to pass for your phone.
+
+## You received a `.conf` file
+
+On Windows, macOS or Linux, install [WireGuard](https://www.wireguard.com/install/), import the file, then turn on the tunnel. Delete the file afterwards: it contains your key.
+
+## You received a `loquet1-` code
+
+This one needs Loquet, so a PC running NixOS. Follow step 1 of [Get started](/en/commencer/), then run:
+
+```sh
+loquet relay join
+```
+
+Paste the code and type your password. Then, to be allowed to call your friend's PC:
+
+```sh
+loquet open relais
+```
+
+`relais` is the group Loquet created when you accepted the invitation. The word is French for relay.
+
+No NixOS? Ask your friend for a QR code or a file instead.
+
+## You received an address
+
+It looks like `http://10.20.0.2:8000`. Turn on the tunnel first, then open the whole address in your browser, including the digits after the colon.
+
+Your friend may have turned on a page that shows everything open to you. Try the same address with `7070` at the end: `http://10.20.0.2:7070`.
+
+## Your questions
+
+### Can my friend see what I do on the Internet?
+
+No. Only what you exchange with their PC goes through this tunnel. The rest of your Internet traffic does not change.
+
+### Can they get into my device?
+
+Their PC can call yours, like any machine on the same network. Your firewall decides whether to answer. A phone usually has nothing to reach. If you have Loquet, everything is closed until you open something.
+
+### Why did it work yesterday, and not today?
+
+Access has an end. Ask your friend to open it again.
+
+### My phone has no Internet anymore!
+
+Your system has probably made this VPN "always-on", as GrapheneOS does. In the VPN settings, turn off "Always-on VPN" and "Block connections without VPN".
+
+### I do not need it anymore.
+
+Turn off the tunnel, or delete it from the app. Tell your friend, so that they remove you on their side too.

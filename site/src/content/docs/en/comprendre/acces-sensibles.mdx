@@ -1,0 +1,62 @@
+---
+title: Sensitive access
+description: Why Loquet sometimes asks for your password, and when.
+outil: cle
+moteur:
+  titre: "SSH, databases, remote desktop: sensitive access"
+  description: "Why Loquet asks for your password to open SSH, MySQL or a remote desktop, and limits them to 8 hours. The list of the ports concerned."
+---
+
+import Sortie from "../../../../components/Sortie.astro";
+
+Some ports give a lot of power. With SSH, someone can control your PC. With a database, they can read everything in it. Loquet calls these **sensitive access**, and treats them differently:
+
+- your **password** is asked for at every opening and every extension;
+- they open for **8 hours at most**, extensions included.
+
+## Which ones?
+
+<Sortie nom="services" titre="loquet service list" />
+
+Some built-in services have French names: "API Docker" is the Docker API, "Bureau à distance" is remote desktop, "Site de dev" is a site in development, and "Site web" is a website.
+
+Loquet recognizes them **by their port**, not by their name. If you permit the range 3000-4000, it sees that MySQL, on port 3306, is in it, and warns you.
+
+To keep a range without its sensitive ports, take them out by name:
+
+```sh
+loquet permission add work in tcp 3000-3999 --except MySQL --except "Bureau à distance" --except "T3 Code"
+```
+
+"T3 Code" is the coding tool of that name.
+
+The "Site de dev" service, built into Loquet for sites in development, already leaves them out:
+
+```sh
+loquet permission add work in "Site de dev"
+```
+
+Only what comes into your PC can be sensitive. What you reach on other people's machines never is.
+
+## Mark your own
+
+```sh
+loquet service add Blog tcp 4000
+loquet service mark Blog       # will ask for the password
+loquet service unmark Blog     # asks for it one last time
+```
+
+## When is the password asked for?
+
+| What you do | Password |
+| --- | --- |
+| Open or extend ordinary access | no |
+| Open or extend sensitive access | **yes, every time** |
+| Add a member, invite, accept an invitation, connect a phone | **yes** |
+| Lift the lockdown | **yes** |
+| The first `loquet vpn on` with an imported link | **yes** |
+| Close, remove, cut everything | no |
+
+The rule is simple: **closing is always easy, opening wide takes proof.**
+
+On a graphical desktop, you see your system's usual password window. Otherwise, the question is asked in the terminal.

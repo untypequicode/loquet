@@ -1,0 +1,51 @@
+name: Image du site
+
+# Publie le site sur GHCR à chaque changement sur main : latest et sha-<commit>. Il est déjà
+# vérifié par la CI. Le serveur la récupère avec `docker compose pull`.
+on:
+  push:
+    branches: [main]
+    paths: [site/**, .github/workflows/site-image.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: site-image
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/metadata-action@v6
+        id: meta
+        with:
+          images: ghcr.io/untypequicode/loquet-site
+          tags: |
+            type=raw,value=latest
+            type=sha,prefix=sha-,format=short
+      - uses: docker/build-push-action@v7
+        with:
+          context: site
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          # Rien de secret : ces valeurs sont dans chaque page. Les mêmes que dans .env.example.
+          build-args: |
+            PUBLIC_UMAMI_URL=https://umami.untypequicode.fr
+            PUBLIC_UMAMI_ID=48475138-97b0-406f-9ba4-3e60c856cd1a
+            PUBLIC_UMAMI_DOMAINS=loquet.untypequicode.fr
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

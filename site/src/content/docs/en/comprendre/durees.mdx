@@ -1,0 +1,70 @@
+---
+title: When access opens and closes
+description: How long access lasts, and what ends it.
+outil: duree
+moteur:
+  titre: "Open a port for a limited time"
+  description: "Loquet access lasts 2 hours, then closes by itself, even if the PC sleeps or the program crashes. How to extend it, end it early or keep it open."
+---
+
+import Duree from "../../../../components/Duree.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+An opening always has an end. If you do not say otherwise, it lasts **2 hours**.
+
+<Duree
+  moments={[
+    { quand: "Before", quoi: "The group is off. Nothing gets through.", ouvert: false },
+    { quand: "8:00 pm", quoi: "loquet open games. What is permitted gets through.", ouvert: true },
+    { quand: "9:55 pm", quoi: "A notification offers 30 more minutes.", ouvert: true },
+    { quand: "10:00 pm", quoi: "Everything closes. Games in progress are cut.", ouvert: false },
+  ]}
+/>
+
+## Choose how long
+
+```sh
+loquet open games                  # 2 hours
+loquet open games --for 30min
+loquet open games --for 1h30
+loquet open games --until-reboot   # until the next reboot
+```
+
+## Give more time
+
+`extend` adds time to an opening in progress, without cutting anything. With no duration, it adds 30 minutes:
+
+```sh
+loquet extend games --for 1h
+```
+
+An opening that has ended cannot be extended: run `loquet open` again. On a graphical desktop, a notification arrives 5 minutes before the end, with a button to extend.
+
+## Close earlier
+
+```sh
+loquet close games
+```
+
+Closing never asks for a password.
+
+## What if...
+
+- **I put my PC to sleep?** Time keeps counting. On wake-up, an opening whose time has passed is closed.
+- **I reboot?** All openings are lost. Only [permanent groups](/en/cas/acces-permanent/) come back.
+- **Loquet crashes?** Access still closes on time. The end time is held by the Linux kernel, not by a program.
+- **I change the PC's clock?** Loquet counts the time that has passed, and corrects the end time.
+
+## What does not depend on an opening
+
+| | Lasts until | Survives a reboot |
+| --- | --- | --- |
+| An opening | the time set | no |
+| A [file share](/en/cas/donner-un-fichier/) | the time set, or when you log out | no |
+| A [permanent group](/en/cas/acces-permanent/) | you close it | yes |
+| [Own devices](/en/cas/relier-mes-pc/) | always open | yes |
+| The [lockdown](/en/cas/tout-couper/) | you lift it | yes |
+
+`loquet status` shows the time left:
+
+<Sortie nom="minecraft-prolonge" titre="loquet status" parties={["games"]} />

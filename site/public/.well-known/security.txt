@@ -1,0 +1,5 @@
+Contact: https://github.com/untypequicode/loquet/security/advisories/new
+Expires: 2027-12-25T00:00:00.000Z
+Preferred-Languages: fr, en
+Canonical: https://loquet.untypequicode.fr/.well-known/security.txt
+Policy: https://github.com/untypequicode/loquet/blob/main/SECURITY.md

@@ -1,0 +1,153 @@
+---
+/** Le mur des cas concrets : une carte par situation, de la couleur de sa tuile. */
+import { langueDe, prefixe } from "../langue";
+import { outils } from "../outils";
+import { situations } from "../situations";
+
+interface Props {
+  niveau?: "h2" | "h3";
+}
+const { niveau: Nom = "h2" } = Astro.props;
+const langue = langueDe(Astro);
+---
+
+<ul class="situations not-content">
+  {
+    situations.map(({ adresse, outil, [langue]: { nom, texte } }, i) => (
+      <li style={`--c:${outils[outil][0]};--penche:${[-7, 5, -4, 8][i % 4]}deg`}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d={outils[outil][1]} />
+        </svg>
+        <Nom>
+          <a href={`${prefixe(langue)}/cas/${adresse}/`}>{nom}</a>
+        </Nom>
+        <p>{texte}</p>
+      </li>
+    ))
+  }
+</ul>
+
+<script>
+  // La carte choisie devient la tuile du titre de sa page, là où le navigateur sait le faire.
+  for (const lien of document.querySelectorAll<HTMLAnchorElement>(".situations a")) {
+    lien.addEventListener("click", () => {
+      // Un seul élément par page peut porter ce nom.
+      document.querySelector<HTMLElement>(".tuile-titre")?.style.setProperty("view-transition-name", "none");
+      lien.closest("li")!.querySelector("svg")!.style.setProperty("view-transition-name", "tuile-ouverte");
+    });
+  }
+</script>
+
+<style>
+  .situations {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 13.75rem), 1fr));
+    gap: 1rem;
+    margin: 2rem 0;
+    padding: 0;
+    list-style: none;
+    perspective: 80rem;
+  }
+  li {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    min-height: 18rem;
+    margin: 0 !important;
+    padding: 1.4rem;
+    overflow: hidden;
+    border-radius: 1.6rem;
+    background: linear-gradient(165deg, color-mix(in oklab, var(--c), #fff 14%), color-mix(in oklab, var(--c), #000 14%) 75%);
+    color: #fff;
+    box-shadow:
+      inset 0 1.5px 0 #ffffff47,
+      0 1.6rem 2.2rem -1.4rem color-mix(in oklab, var(--c), #000 35%);
+    transition: box-shadow 0.35s;
+  }
+  svg {
+    position: absolute;
+    top: -1.2rem;
+    right: -1.5rem;
+    width: 10rem;
+    rotate: var(--penche);
+    fill: none;
+    stroke: #fff;
+    stroke-width: 1.35;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.92;
+    transition:
+      transform 0.6s cubic-bezier(0.16, 1, 0.3, 1),
+      rotate 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  li:hover {
+    box-shadow:
+      inset 0 1.5px 0 #ffffff47,
+      0 2.2rem 2.8rem -1.2rem color-mix(in oklab, var(--c), #000 25%);
+  }
+  li:hover svg {
+    transform: translate(-1.3rem, 0.9rem) scale(1.08);
+    rotate: 0deg;
+  }
+  :is(h2, h3) {
+    position: relative;
+    margin: 0;
+    font-size: 1.45rem;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    line-height: 1.1;
+    color: #fff;
+    text-wrap: balance;
+  }
+  a {
+    color: #fff !important;
+    text-decoration: none;
+  }
+  /* Toute la carte mène à la page. */
+  a::after {
+    content: "";
+    position: absolute;
+    inset: -15rem -1.4rem -8rem;
+  }
+  li:has(a:focus-visible) {
+    outline: 3px solid var(--sl-color-white);
+    outline-offset: 3px;
+  }
+  a:focus-visible {
+    outline: none;
+  }
+  p {
+    position: relative;
+    margin: 0.45rem 0 0;
+    font-size: 0.975rem;
+    line-height: 1.4;
+    color: #fff;
+    text-wrap: pretty;
+    pointer-events: none;
+  }
+  @media (max-width: 30rem) {
+    li {
+      min-height: 13rem;
+    }
+    svg {
+      top: -1.6rem;
+      width: 8.5rem;
+    }
+  }
+  /* Les cartes se posent une à une, comme distribuées. */
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      li {
+        animation: poser linear both;
+        animation-timeline: view();
+        animation-range: entry -10% entry 95%;
+      }
+      @keyframes poser {
+        from {
+          transform: translateY(7rem) rotateX(-28deg) rotate(var(--penche)) scale(0.86);
+        }
+      }
+    }
+  }
+</style>

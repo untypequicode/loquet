@@ -316,6 +316,8 @@ in
             "systemctl stop docker.socket docker nftables",
             "nft flush ruleset",
             "systemctl start nftables",
+            # Pare-feu arrêté, un changement de réseau échoue puis réessaie : NixOS y verrait une panne.
+            "systemctl start loquet-network",
             "/run/booted-system/specialisation/nftables-backend/bin/switch-to-configuration test >&2",
             "systemctl start docker",
             "docker info -f '{{.FirewallBackend.Driver}}' | grep nftables",

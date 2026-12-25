@@ -1,0 +1,86 @@
+---
+title: Prêter un accès SSH
+description: Quelqu'un te dépanne pendant une heure. Ensuite, il ne peut plus entrer.
+outil: ssh
+moteur:
+  titre: "Donner un accès SSH temporaire à quelqu’un"
+  description: "Laisse un ami te dépanner en SSH pendant une heure, puis son accès se coupe tout seul. Réglage de NixOS, commandes et précautions à prendre avant."
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+import DonnerAdresse from "../../../partages/donner-adresse.mdx";
+
+Avec SSH, Bob tape des commandes sur ton PC, depuis chez lui. C'est pratique pour se faire aider, et c'est l'accès le plus puissant que tu puisses donner. Loquet le traite donc comme un [accès sensible](/comprendre/acces-sensibles/).
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "SSH", port: "22", passe: true, mot: "pendant 1 h" },
+    { quoi: "Tout le reste", passe: false, mot: "fermé" },
+  ]}
+/>
+
+<EnBref
+  qui="Bob seulement"
+  quoi="SSH, donc tout ce que permet le compte que tu lui donnes"
+  moi="Rien de plus"
+  duree="Une heure. Huit heures au maximum, prolongations comprises"
+  annuler="loquet close relais --member bob in SSH"
+/>
+
+:::caution[Loquet ouvre la porte, pas le compte]
+Pour entrer, Bob a aussi besoin d'un compte sur ton PC, avec sa clé SSH. Donne-lui un compte à part, sans droits d'administration si possible. Une fois entré, il peut ouvrir d'autres accès vers l'extérieur depuis ce compte.
+:::
+
+## Préparer SSH
+
+Dans ta configuration NixOS, active SSH et ajoute la clé publique de Bob :
+
+```nix
+services.openssh = {
+  enable = true;
+  # Par défaut, NixOS ouvre SSH à tout ton réseau local. Loquet n'en a pas besoin.
+  openFirewall = false;
+  settings.PasswordAuthentication = false;
+};
+users.users.depannage = {
+  isNormalUser = true;
+  openssh.authorizedKeys.keys = [ "ssh-ed25519 AAAA… bob" ];
+};
+```
+
+## Ouvrir pour une heure
+
+```sh
+loquet permission add relais --member bob in SSH
+loquet open relais --member bob in SSH --for 1h    # demande ton mot de passe
+```
+
+<Demo scene="ssh" titre="Loquet prévient que l'accès est sensible, puis demande le mot de passe" affiche={7} />
+
+## Donner l'adresse
+
+<DonnerAdresse adresse="ssh depannage@10.20.0.2" />
+
+## Arrêter
+
+```sh
+loquet close relais --member bob in SSH
+```
+
+La session de Bob est coupée tout de suite. Si tu n'en auras plus besoin, retire aussi l'autorisation :
+
+```sh
+loquet permission remove relais --member bob in SSH
+```
+
+## Pourquoi pas toute la journée ?
+
+Au-delà de 8 heures, Loquet refuse :
+
+<Sortie nom="ssh-trop-long" titre="loquet open … in SSH --for 9h" />
+
+Pour un accès qui dure, déclare-le dans [un groupe permanent](/cas/acces-permanent/) : c'est un choix que tu écris dans ta configuration.

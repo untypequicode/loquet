@@ -1,0 +1,17 @@
+# Les autres réglages sont dans le Dockerfile.
+[general]
+health = true
+
+[advanced]
+
+# Leur nom change avec leur contenu.
+[[advanced.headers]]
+source = "/_astro/**"
+[advanced.headers.headers]
+Cache-Control = "public, max-age=31536000, immutable"
+
+# Une nouvelle version de la doc se voit tout de suite.
+[[advanced.headers]]
+source = "**/*.{html,cast}"
+[advanced.headers.headers]
+Cache-Control = "public, max-age=0, must-revalidate"

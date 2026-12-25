@@ -1,8 +1,10 @@
 # Loquet
 
+[![Le logo de Loquet : ouvre ton PC à un ami, pas à tout Internet](docs/images/banner.fr.png)](https://loquet.untypequicode.fr)
+
 **Décide qui peut joindre quoi sur ta machine Linux, par WireGuard et Tailscale.**
 
-[English](README.md)
+**[loquet.untypequicode.fr](https://loquet.untypequicode.fr)** : la documentation, avec des schémas et des cas concrets · [English](README.md)
 
 Tu veux montrer à un ami le site que tu développes, héberger une partie pour la soirée ou prêter un accès SSH pendant une heure, sans laisser un port ouvert pendant des mois. Avec Loquet, un groupe de personnes reçoit exactement les ports que tu as choisis, pour la durée que tu as choisie, et l'accès se referme tout seul.
 
@@ -24,9 +26,9 @@ Tu veux montrer à un ami le site que tu développes, héberger une partie pour 
 
 Il filtre aussi les ports publiés par Docker, te prévient par une notification 5 minutes avant la fin d'une ouverture, importe une config WireGuard existante et exporte un groupe en code Nix.
 
-| Ouvrir un accès sensible | La coupure d'urgence |
+| Ouvrir un groupe | La coupure d'urgence |
 |---|---|
-| ![La fenêtre d'ouverture prévient que SSH est sensible](docs/images/open.fr.png) | ![Tous les groupes sont affichés comme coupés](docs/images/lockdown.fr.png) |
+| ![La fenêtre d'ouverture dit qui pourra joindre quoi, et jusqu'à quand](docs/images/open.fr.png) | ![Tous les groupes sont affichés comme coupés](docs/images/lockdown.fr.png) |
 
 ## Installer
 
@@ -61,7 +63,7 @@ Loquet active nftables. Il refuse de compiler si l'un de ses liens est aussi dan
 
 ### Debian, Ubuntu, Fedora, Arch
 
-Debian 13, Ubuntu 24.04, Fedora 45 et Arch sont testés. Les paquets ne sont pas encore publiés : sur une machine avec Nix, `nix build github:untypequicode/loquet#linux-packages` met le `.deb`, le `.rpm` et le paquet Arch dans `result/`. Puis, sur le PC :
+Debian 13, Ubuntu 24.04, Fedora 45 et Arch sont testés. Télécharge le paquet dans les [versions publiées](https://github.com/untypequicode/loquet/releases), après la 1.2.0. Avec Nix, `nix build github:untypequicode/loquet#linux-packages` construit les trois dans `result/`. Puis :
 
 ```sh
 sudo apt install ./loquet_*.deb                # Debian, Ubuntu
@@ -240,9 +242,9 @@ Un relais marche aussi avec des liens déclarés dans NixOS. Permets les deux cl
 
 ### Une icône dans la barre du bureau
 
-`services.loquet.tray.enable = true;` ajoute une icône StatusNotifierItem qui montre si quelque chose est ouvert. Son menu ouvre un groupe pour 2 h, ferme, coupe tout, choisit le tunnel complet et lance l'interface. Le cadenas ne parle que des accès : le tunnel est dans le menu et l'infobulle, et en petit signe dans les barres qui savent le montrer.
+`services.loquet.tray.enable = true;` ajoute une icône StatusNotifierItem qui montre si quelque chose est ouvert. Son menu ouvre un groupe pour 2 h, ferme, coupe tout, choisit le tunnel complet et lance l'interface. Le logo ne parle que des accès : le tunnel est dans le menu et l'infobulle, et en petit signe dans les barres qui savent le montrer.
 
-| <img src="icons/loquet-closed.svg" width="32" alt="Cadenas fermé"> | <img src="icons/loquet-open.svg" width="32" alt="Cadenas jaune ouvert"> | <img src="icons/loquet-lockdown.svg" width="32" alt="Sens interdit rouge"> | <img src="icons/loquet-unreachable.svg" width="32" alt="Triangle d'avertissement"> |
+| <img src="icons/loquet-closed.svg" width="32" alt="Logo gris, fentes décalées"> | <img src="icons/loquet-open.svg" width="32" alt="Logo ambre, fentes alignées"> | <img src="icons/loquet-lockdown.svg" width="32" alt="Logo rouge, sans fente"> | <img src="icons/loquet-unreachable.svg" width="32" alt="Anneau gris vide"> |
 |:---:|:---:|:---:|:---:|
 | Rien d'ouvert | Un accès ouvert | Coupure d'urgence | Loquet ne répond pas |
 

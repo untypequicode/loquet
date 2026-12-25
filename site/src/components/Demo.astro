@@ -1,0 +1,64 @@
+---
+/** Un vrai terminal, filmé par nix/tests/docs.nix. La page doit rester complète sans lui. */
+import "asciinema-player/dist/bundle/asciinema-player.css";
+import { langueDe } from "../langue";
+
+interface Props {
+  /** Le nom du fichier dans public/demos/, sans `.cast`. */
+  scene: string;
+  /** Ce qu'on y voit. */
+  titre: string;
+  /** L'image affichée avant la lecture, en secondes. */
+  affiche?: number;
+}
+const { scene, titre, affiche = 3 } = Astro.props;
+const dossier = langueDe(Astro) === "en" ? "/demos/en" : "/demos";
+---
+
+<figure class="demo not-content">
+  <div class="ecran" role="group" aria-label={titre} data-scene={`${dossier}/${scene}.cast`} data-affiche={affiche}></div>
+  <figcaption>{titre}</figcaption>
+</figure>
+
+<script>
+  // Le lecteur pèse plus que la page : il n'arrive que quand la démo approche.
+  const arrivee = new IntersectionObserver(
+    async (entrees) => {
+      for (const { isIntersecting, target } of entrees) {
+        if (!isIntersecting) continue;
+        arrivee.unobserve(target);
+        const { create } = await import("asciinema-player");
+        const { scene, affiche } = (target as HTMLElement).dataset;
+        create(scene!, target as HTMLElement, {
+          poster: `npt:${affiche}`,
+          fit: "width",
+          idleTimeLimit: 3,
+          theme: "loquet",
+          terminalFontFamily: '"Atkinson Hyperlegible Mono Variable", monospace',
+          controls: true,
+        });
+      }
+    },
+    { rootMargin: "400px" },
+  );
+  for (const ecran of document.querySelectorAll(".ecran")) arrivee.observe(ecran);
+</script>
+
+<style>
+  .demo {
+    min-width: 0;
+    margin: 0;
+  }
+  .ecran {
+    min-height: 12rem;
+    border-radius: 0.75rem;
+    overflow: hidden;
+    background: #19191b;
+    border: 1px solid var(--sl-color-gray-5);
+  }
+  figcaption {
+    margin-top: 0.8rem;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+</style>

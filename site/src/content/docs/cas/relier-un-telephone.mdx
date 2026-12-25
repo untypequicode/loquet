@@ -1,0 +1,107 @@
+---
+title: Relier un téléphone
+description: Le tien ou celui d'un ami. Un QR code, l'application WireGuard, et c'est tout.
+outil: telephone
+moteur:
+  titre: "Accéder à son PC depuis un téléphone, avec WireGuard"
+  description: "Relie un téléphone à ton PC avec un QR code et l’application WireGuard. Ce qu’il peut joindre, et que faire si GrapheneOS coupe son accès à Internet."
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+import DonnerAdresse from "../../../partages/donner-adresse.mdx";
+
+Un téléphone n'a pas besoin de Loquet. Il devient un appareil d'un membre, avec exactement les mêmes droits que lui.
+
+<Passage
+  qui="Téléphone"
+  acces={[
+    { quoi: "Ce que tu ouvres à Chloé", passe: true, mot: "si c'est ouvert" },
+    { quoi: "Tout le reste", passe: false, mot: "fermé" },
+  ]}
+/>
+
+<EnBref
+  qui="Ce téléphone, au nom de Chloé"
+  quoi="Ce que le groupe de Chloé autorise, rien de plus"
+  moi="Ton PC peut appeler ce téléphone quand le groupe est ouvert"
+  duree="Le téléphone reste relié. Les accès suivent les ouvertures"
+  annuler="loquet device remove chloé chloé-telephone"
+/>
+
+**Avant de commencer**, il te faut un relais que tu administres : c'est la page [Commencer](/commencer/).
+
+## « Ça me permet de me connecter à quoi ? »
+
+**À ce PC seulement, et à rien tant que tu n'as rien ouvert.** Le téléphone n'accède ni à tes autres machines, ni à ton réseau local. Le reste de son Internet continue de passer comme d'habitude, à côté.
+
+## Montrer le QR code
+
+1. Installe l'application **WireGuard** sur le téléphone.
+2. Sur ton PC, lance cette commande avec le nom de la personne. Elle demande ton mot de passe, puis affiche un grand QR code :
+
+   ```sh
+   loquet relay phone chloé
+   ```
+
+3. Dans l'application, touche « + », puis « Scanner un QR code ».
+4. Active le tunnel qui vient d'apparaître.
+
+<Sortie nom="telephone" titre="Une fois le code lu" />
+
+:::danger[Ce QR code est une clé]
+Celui qui le photographie peut se faire passer pour ce téléphone. Ne l'envoie pas dans une discussion, et ne le partage pas à l'écran.
+:::
+
+## Ouvrir quelque chose
+
+Rien n'est encore ouvert. Fais comme pour n'importe quel membre :
+
+```sh
+loquet permission add relais in tcp 5173
+loquet open relais --for 1h
+```
+
+Le téléphone ouvre ensuite `http://10.20.0.2:5173`, avec ton adresse donnée par `loquet link list`. Les noms comme `mon-pc` ne marchent pas sur un téléphone : prends l'adresse en chiffres.
+
+## Lui montrer ce qui est ouvert
+
+Avec cette option, ton PC sert une petite page à chaque membre :
+
+```nix
+services.loquet.memberPage.enable = true;
+```
+
+Le téléphone va sur `http://10.20.0.2:7070` et voit ce qui lui est ouvert, avec le temps qui reste. Quand plus rien n'est ouvert, la page ne répond plus : c'est normal.
+
+## GrapheneOS : plus d'Internet sur le téléphone ?
+
+GrapheneOS met d'office un nouveau VPN en « permanent », et bloque tout ce qui passe à côté. Or ce tunnel ne mène qu'à ton PC : le téléphone n'a donc plus Internet.
+
+Dans **Paramètres → Réseau et Internet → VPN**, touche la roue à côté de WireGuard, puis désactive :
+
+- « VPN permanent » ;
+- « Bloquer les connexions sans VPN ».
+
+## L'application Loquet pour Android
+
+Elle lit le même QR code et montre ce qui est ouvert. Elle n'a pas le piège de GrapheneOS. Elle est encore en essai : l'[APK signé](https://github.com/untypequicode/loquet/releases/tag/android-v0.1.1) est sur GitHub.
+
+## Un PC sous Windows, une tablette
+
+Écris la configuration dans un fichier, au lieu du QR code :
+
+```sh
+umask 077; loquet relay phone chloé > chloe.conf
+```
+
+Importe ce fichier dans l'application WireGuard de la machine, puis efface-le : il contient sa clé.
+
+## Bon à savoir
+
+- Android n'active qu'un VPN à la fois : pas de Tailscale en même temps.
+- Pour joindre deux PC, le téléphone a besoin de deux QR codes.
+- Si un accès sensible est ouvert dans ce groupe, Loquet refuse d'ajouter le téléphone. Ferme-le d'abord.
+- Le relais doit être à jour. Sinon, Loquet répond qu'il est trop ancien.

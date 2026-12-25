@@ -339,7 +339,7 @@ failed=()
 for distribution; do
     work=$(mktemp -d)
     # shellcheck disable=SC2064
-    trap "kill \$(jobs -p) 2> /dev/null; rm -rf '$work'" EXIT
+    trap "kill \$(jobs -p) 2> /dev/null || true; rm -rf '$work'" EXIT
     ssh-keygen -q -t ed25519 -N "" -C test -f "$work/key"
     failures=0
     set +e
@@ -356,5 +356,6 @@ for distribution; do
     kill $(jobs -p) 2> /dev/null || true
     wait || true
     rm -rf "$work"
+    trap - EXIT
 done
 [ ${#failed[@]} = 0 ] || { echo "failed: ${failed[*]}"; exit 1; }

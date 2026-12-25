@@ -1,0 +1,59 @@
+---
+title: Les idées de base
+description: Six mots suffisent pour comprendre toutes les commandes.
+outil: idees
+moteur:
+  titre: "Comprendre Loquet en six mots"
+  description: "Lien, membre, appareil, groupe, autorisation, ouverture : les six idées à connaître pour savoir qui peut joindre ton PC, sur quel port, et jusqu’à quand."
+---
+
+import Passage from "../../../components/Passage.astro";
+
+Loquet se pose entre ton PC et les gens que tu y relies. Par défaut, **tout est fermé**. Tu choisis ensuite qui passe, vers quoi, et jusqu'à quand.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Minecraft", port: "25565", passe: true, mot: "ouvert 2 h" },
+    { quoi: "Tout le reste", passe: false, mot: "fermé" },
+  ]}
+/>
+
+## Un lien : par où l'on passe
+
+Un **lien** est un réseau privé et chiffré entre ton PC et d'autres machines. Personne d'autre ne peut y entrer. Loquet en connaît deux sortes : WireGuard et Tailscale.
+
+Un lien ne donne aucun droit. Il rend seulement les machines capables de se parler, comme un couloir entre deux portes fermées. [Quel lien choisir ?](/comprendre/liens/)
+
+## Un membre et ses appareils : qui
+
+Un **membre** est une personne, comme Bob. Ses **appareils** sont ses machines : son PC, son téléphone. Tous ses appareils ont les mêmes droits que lui.
+
+## Un groupe : ensemble
+
+Un **groupe** réunit des membres qui ont droit aux mêmes choses, comme « jeux » ou « travail ». Une personne peut être dans plusieurs groupes.
+
+## Une autorisation : quoi
+
+Une **autorisation** dit ce qu'on peut joindre : un port, comme TCP 5173, ou un service que Loquet connaît par son nom, comme Minecraft.
+
+Un **port** est un numéro de porte. Chaque programme qui attend des visites a le sien : 25565 pour Minecraft, 22 pour SSH, souvent 5173 ou 3000 pour un site en développement.
+
+## Une ouverture : quand
+
+Une **ouverture** rend un groupe actif pour une durée. Tant qu'il est éteint, ses autorisations ne servent à rien. À la fin, tout se referme et les échanges en cours sont coupés.
+
+## En une minute
+
+```sh
+loquet group add jeux                 # un groupe, éteint
+loquet member add jeux bob            # un membre
+loquet permission add jeux in Minecraft   # une autorisation
+loquet open jeux --for 2h             # une ouverture
+```
+
+Il faut toujours les deux dernières : **sans autorisation, il n'y a rien à ouvrir. Sans ouverture, rien ne passe.**
+
+## Et Mes PC ?
+
+**Mes PC** est un groupe à part, toujours ouvert, pour tes propres machines. Tout passe entre elles, dans les deux sens. Il ne contient que ce que tu as toi-même déclaré, ou les machines de ton compte Tailscale. [Relier mes propres PC](/cas/relier-mes-pc/)

@@ -1,0 +1,93 @@
+---
+title: Give a file
+description: A file or a folder opens in your friend's browser. No server to start.
+outil: dossier
+moteur:
+  titre: "Send large files from PC to PC, without the cloud"
+  description: "Share a file or a folder from your PC: your friend opens it in their browser, with no account and no cloud. Read-only, and for two hours."
+---
+
+import Demo from "../../../../components/Demo.astro";
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+One command is enough. It serves the file, opens the access to the right person, and gives you the address to send.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Your file", port: "8000", passe: true, mot: "for 2 h" },
+    { quoi: "Your other files", passe: false, mot: "closed" },
+  ]}
+/>
+
+<EnBref
+  qui="The people you name after --with"
+  quoi="This file or folder, read-only"
+  moi="Nothing more"
+  duree="Two hours. It also stops when you log out"
+  annuler="loquet share stop"
+/>
+
+## Share
+
+```sh
+loquet share ./mockup.html --with bob
+```
+
+<Sortie nom="partage" />
+
+Send Bob the first address: it always works. He needs nothing but a browser, as long as your machines are connected. If he has Loquet, he must also have run `loquet open relais`. `relais` is the group Loquet creates when you accept an invitation ("relais" is French for relay).
+
+A folder works the same way:
+
+```sh
+loquet share ./photos --with bob --for 1d
+```
+
+Bob sees the list of files, or the `index.html` page if there is one.
+
+<Demo scene="partage" titre="Share, see your shares, then stop" affiche={5} />
+
+In the interface, press `p`, or drop the file into the terminal window.
+
+## With whom?
+
+| After `--with` | Who can open it |
+| --- | --- |
+| `bob` | Bob, on all his devices |
+| `games` | All the members of the `games` group |
+| `own-devices` | All your machines |
+| `laptop` | Just one of your machines |
+
+The group does not need to be open: a share has its own opening. But closing that group, or removing Bob, also stops their shares.
+
+## Follow and stop
+
+```sh
+loquet share list
+```
+
+<Sortie nom="partage-liste" />
+
+```sh
+loquet share extend photos --for 1h
+loquet share stop photos        # or its number
+```
+
+If there is only one share, `loquet share stop` is enough. Downloads in progress are cut.
+
+## What is never shared
+
+- Hidden files, such as `.env` or `.git`.
+- Anything outside the folder, even through a symbolic link.
+- A whole home folder. Loquet refuses, because it contains your keys:
+
+<Sortie nom="partage-perso" titre="loquet share ~ --with bob" />
+
+## Good to know
+
+- **Editing a file you shared on its own?** Many editors replace it with a new one: Bob will no longer see it. Share its folder instead.
+- **A page without its images?** A file shared on its own comes alone. Here too, share the folder.
+- **Bob has already downloaded everything?** Stopping the share does not delete anything on his side.

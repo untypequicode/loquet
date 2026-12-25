@@ -1,0 +1,83 @@
+---
+title: Utiliser Tailscale
+description: Tes machines se trouvent seules, et un appareil partagé suit les mêmes règles.
+outil: reseau
+moteur:
+  titre: "Limiter les ports ouverts avec Tailscale sur NixOS"
+  description: "Un appareil partagé par Tailscale n’accède qu’aux ports que tu ouvres, pour la durée que tu choisis. Mise en place sur NixOS, encore expérimentale."
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+
+:::caution[Expérimental]
+Cette partie est testée dans des machines virtuelles, avec un serveur compatible. Elle ne l'est pas encore avec de vrais comptes Tailscale.
+:::
+
+Avec `services.tailscale.enable` dans NixOS, Loquet lit la liste de tes machines Tailscale et la coupe en deux.
+
+<Passage
+  qui="Tes machines"
+  acces={[{ quoi: "Tout ton PC", passe: true, mot: "toujours : Mes PC" }]}
+/>
+<Passage
+  qui="Appareil partagé"
+  acces={[{ quoi: "Tout ton PC", passe: false, mot: "rien par défaut" }]}
+/>
+
+<EnBref
+  qui="Ton compte, puis les appareils que tu associes à un membre"
+  quoi="Tout pour tes machines, ce que tu ouvres pour les autres"
+  moi="La même chose dans l'autre sens"
+  duree="Toujours pour tes machines, sinon l'heure prévue"
+  annuler="loquet device detach bob portable"
+/>
+
+## Tes propres machines
+
+Il n'y a rien à faire. Elles entrent dans **Mes PC**, où tout est ouvert. La sécurité de cet ensemble est donc celle de ton compte Tailscale : protège-le bien.
+
+## L'appareil d'un ami
+
+1. Bob partage son appareil avec toi, dans la console de Tailscale.
+2. Partage aussi **ton PC** avec lui. Sinon, Tailscale l'empêche de se connecter chez toi.
+3. `loquet status` montre l'appareil, encore à aucun membre :
+
+   ```text title="loquet status"
+   Appareils partagés par Tailscale, encore à aucun membre
+     bob (100.64.0.2)
+   ```
+
+4. Associe-le à un membre. Le premier mot est la personne, le deuxième le nom que tu donnes à l'appareil, le troisième son nom chez Tailscale :
+
+   ```sh
+   loquet group add amis
+   loquet member add amis bob
+   loquet device attach bob portable bob
+   ```
+
+5. Autorise et ouvre, comme d'habitude :
+
+   ```sh
+   loquet permission add amis in tcp 80
+   loquet open amis
+   ```
+
+## Deux liens pour un même appareil
+
+Si Bob te joint déjà par WireGuard, donne le même nom à son appareil : il aura les deux. Choisis lequel suit son nom :
+
+```sh
+loquet device prefer bob portable tailscale
+```
+
+Ses droits ne changent pas. Pour retirer seulement Tailscale : `loquet device detach bob portable`.
+
+## Ce que Loquet ne voit pas
+
+- `tailscale ssh`, `serve`, `funnel` et Taildrop sont traités par Tailscale avant le pare-feu.
+- Les règles de ton compte Tailscale s'ajoutent à celles de Loquet : les deux doivent accepter.
+- Ton PC ne peut pas servir de nœud de sortie ni de routeur de sous-réseau, ni utiliser ceux d'un autre.
+- Si Tailscale s'arrête, les appareils de tes amis sont bloqués par prudence.

@@ -1,0 +1,60 @@
+---
+title: Entrant et sortant
+description: Qui joint qui. La question qui évite la plupart des erreurs.
+outil: sens
+moteur:
+  titre: "Trafic entrant et sortant : qui joint qui ?"
+  description: "La différence entre ce qu’un ami peut joindre sur ton PC et ce que tu peux joindre chez lui, avec un schéma. Et comment limiter les ports qui sortent."
+---
+
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+
+Quand tu ouvres un accès, la première question est : **qui appelle ?**
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Ton site", port: "5173", passe: true, mot: "entrant : in" },
+    { quoi: "Son serveur", port: "8080", passe: true, mot: "sortant : out", sens: "sortant" },
+  ]}
+/>
+
+- **Entrant**, écrit `in` : ce que Bob peut joindre **sur ton PC**.
+- **Sortant**, écrit `out` : ce que ton PC peut joindre **chez Bob**.
+
+Les réponses passent toujours. Si Bob ouvre ton site, ta page lui parvient sans rien autoriser en sortie.
+
+## Ce qui est permis au départ
+
+Dans un nouveau groupe :
+
+- en entrée, **rien** n'est permis ;
+- en sortie, **tout** est permis, mais seulement quand le groupe est ouvert.
+
+<Sortie nom="statut-debut" titre="loquet status" parties={["relais"]} />
+
+## Chacun décide chez soi
+
+Loquet ne protège que le PC où il est installé. Pour que tu joignes un service chez Bob, il faut donc deux accords :
+
+1. **chez toi**, le groupe est ouvert, et la sortie est permise ;
+2. **chez Bob**, son propre Loquet, ou son pare-feu, te laisse entrer.
+
+C'est pour cela que `loquet check` finit toujours par « Ce test ne voit pas les blocages sur la machine du membre ».
+
+## Limiter la sortie
+
+Dès que tu ajoutes un premier port sortant, il devient le seul permis :
+
+```sh
+loquet permission add relais out tcp 8080
+```
+
+Pour tout permettre à nouveau :
+
+```sh
+loquet permission add relais out all
+```
+
+Un exemple complet est dans [Joindre un ami](/cas/joindre-chez-un-ami/).

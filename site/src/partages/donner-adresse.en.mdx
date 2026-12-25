@@ -1,0 +1,15 @@
+Show your address on the link:
+
+```sh
+loquet link list
+```
+
+The first address is yours, the one after the comma is the relay's. So give Bob: <code>{props.adresse}</code>
+
+**If Bob has Loquet**, his PC also blocks what goes out. He has to open the group you are in on his side. If he accepted your invitation, that is `relais`, the group Loquet creates for it ("relais" is French for relay):
+
+```sh title="On Bob's PC"
+loquet open relais
+```
+
+This lets him reach you, without opening anything to you on his side. With the WireGuard app, he only has to turn it on.

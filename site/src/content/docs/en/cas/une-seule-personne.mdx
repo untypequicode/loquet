@@ -1,0 +1,89 @@
+---
+title: Open to just one person
+description: Just one member, or just one port, without opening the whole group.
+outil: cible
+moteur:
+  titre: "Open a port to just one person"
+  description: "Open only one port, or only one person in a group, without giving access to the others. The commands, what they show, and how to close the right part."
+---
+
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+Your `games` group contains Bob and Chloe, and permits Minecraft and your site. Tonight, you only want to open part of all that.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Minecraft", port: "25565", passe: true, mot: "open for him" },
+    { quoi: "Your site", port: "8080", passe: true, mot: "open for him" },
+  ]}
+/>
+<Passage
+  qui="Chloe"
+  acces={[
+    { quoi: "Minecraft", port: "25565", passe: false, mot: "not for her" },
+    { quoi: "Your site", port: "8080", passe: false, mot: "not for her" },
+  ]}
+/>
+
+<EnBref
+  qui="The person named after --member, or the whole group"
+  quoi="The permission you name, or all of them"
+  moi="Everything on their side, unless you only open an incoming port"
+  duree="Like any opening: 2 hours if you do not say"
+  annuler="the same command, with close instead of open"
+/>
+
+## Just one person
+
+```sh
+loquet open games --member bob --for 30min
+```
+
+<Sortie nom="seul-membre" titre="loquet status" parties={["games"]} />
+
+## Just one thing
+
+Write the permission as in `permission add`:
+
+```sh
+loquet open games in tcp 8080 --for 30min
+```
+
+<Sortie nom="seul-port" titre="loquet status" parties={["games"]} />
+
+Minecraft is permitted in the group, but it is not open. `loquet check bob 25565` says so:
+
+<Sortie nom="seul-port-check" />
+
+## Both at once
+
+```sh
+loquet open games --member bob in tcp 8080
+```
+
+## Permit for just one person
+
+Above, the permission covers the whole group, and you only open part of it. You can also give a permission to just one person, for good:
+
+```sh
+loquet permission add games --member bob in tcp 5173
+```
+
+When you open the whole group, only Bob can then reach this port. His own permissions add to those of the group.
+
+## Close a part
+
+Close what you opened, the way you opened it:
+
+```sh
+loquet close games --member bob
+loquet close games in tcp 8080
+loquet close games             # everything, whatever you opened
+```
+
+If you opened the whole group, you cannot close just a piece of it:
+
+<Sortie nom="partie-plus-large" titre="loquet close games in tcp 8080" />

@@ -1,0 +1,284 @@
+---
+/**
+ * La vraie démo, menée par le défilement : le terminal reste à l'écran, et chaque touche joue son
+ * passage. Les moments sont relus dans l'enregistrement, donc une nouvelle récolte les déplace.
+ */
+import { readFileSync } from "node:fs";
+import "asciinema-player/dist/bundle/asciinema-player.css";
+import { langueDe } from "../langue";
+
+const langue = langueDe(Astro);
+const scene = langue === "en" ? "en/accueil" : "accueil";
+const lignes = readFileSync(`public/demos/${scene}.cast`, "utf8").trim().split("\n");
+const evenements = lignes.slice(1).map((ligne) => JSON.parse(ligne) as [number, string, string]);
+/** Le lecteur raccourcit les attentes, comme l'enregistrement le demande : ses temps ne sont pas les nôtres. */
+const limite: number = JSON.parse(lignes[0]!).idle_time_limit ?? Infinity;
+let [avant, ecoule] = [0, 0];
+const temps = evenements.map(([quand]) => {
+  ecoule += Math.min(quand - avant, limite);
+  avant = quand;
+  return ecoule;
+});
+const instant = (texte: string) => {
+  const i = evenements.findIndex(([, , sortie]) => sortie.includes(texte));
+  if (i < 0) throw new Error(`« ${texte} » n'est pas dans la démo ${scene}`);
+  return temps[i]!;
+};
+const [ouvrir, ferme] = langue === "en" ? [instant("Open: "), instant("Closed:")] : [instant("Ouvrir : "), instant("Fermé")];
+const fin = temps.at(-1)!;
+const textes = {
+  fr: {
+    titre: "Trois touches suffisent",
+    avant: "Tape",
+    apres: "dans ton terminal. Tout existe aussi en une commande, comme",
+    commande: "loquet open soirée",
+    demo: "L’interface de Loquet : ouvrir un groupe, le fermer, puis tout couper",
+    gestes: [
+      ["Ouvre", "Choisis à qui, quoi, et pour combien de temps. Deux heures, si tu ne dis rien."],
+      ["Ferme", "Tout de suite, sans mot de passe. Ce qui passait est coupé."],
+      ["Coupe tout", "Un doute ? Une touche ferme tous les accès, même après un redémarrage."],
+    ],
+  },
+  en: {
+    titre: "Three keys are enough",
+    avant: "Type",
+    apres: "in your terminal. Everything also exists as a command, such as",
+    commande: "loquet open party",
+    demo: "The Loquet interface: opening a group, closing it, then cutting everything",
+    gestes: [
+      ["Open", "Choose who, what, and for how long. Two hours, if you do not say."],
+      ["Close", "Right away, with no password. Whatever was going through is cut."],
+      ["Cut everything", "In doubt? One key closes all access, even after a reboot."],
+    ],
+  },
+}[langue];
+const gestes = [
+  { touche: "o", de: ouvrir - 0.4, a: ferme - 0.3, couleur: "#14804a" },
+  { touche: "f", de: ferme - 0.6, a: ferme + 1.6, couleur: "#1c1c1e" },
+  { touche: "!", de: ferme + 1.8, a: fin, couleur: "#c02634" },
+].map((geste, i) => ({ ...geste, nom: textes.gestes[i]![0]!, texte: textes.gestes[i]![1]! }));
+---
+
+<section class="visite">
+  <div class="tete">
+    <h2>{textes.titre}</h2>
+    <p>
+      {textes.avant} <code>loquet</code> {textes.apres} <code>{textes.commande}</code>.
+    </p>
+  </div>
+  <div class="colonnes">
+    <figure class="cadre">
+      <div class="ecran-visite" role="group" aria-label={textes.demo} data-scene={`/demos/${scene}.cast`} data-affiche={ferme - 0.5}></div>
+    </figure>
+    <ol>
+      {
+        gestes.map(({ touche, nom, texte, de, a, couleur }) => (
+          <li data-de={de} data-a={a} style={`--c:${couleur}`}>
+            <kbd>{touche}</kbd>
+            <div>
+              <h3>{nom}</h3>
+              <p>{texte}</p>
+            </div>
+          </li>
+        ))
+      }
+    </ol>
+  </div>
+</section>
+
+<script>
+  const visite = document.querySelector<HTMLElement>(".visite");
+  if (visite) {
+    const calme = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const ecran = visite.querySelector<HTMLElement>(".ecran-visite")!;
+    const gestes = [...visite.querySelectorAll<HTMLElement>("li")];
+    if (!calme) visite.classList.add("guidee");
+
+    const arrivee = new IntersectionObserver(
+      async ([e]) => {
+        if (!e!.isIntersecting) return;
+        arrivee.disconnect();
+        const { create } = await import("asciinema-player");
+        const lecteur = create(ecran.dataset.scene!, ecran, {
+          poster: `npt:${ecran.dataset.affiche}`,
+          fit: "width",
+          theme: "loquet",
+          terminalFontFamily: '"Atkinson Hyperlegible Mono Variable", monospace',
+          controls: calme,
+        });
+        if (calme) return;
+
+        let garde = 0;
+        let actif: HTMLElement | undefined;
+        async function jouer(geste: HTMLElement) {
+          if (geste === actif) return;
+          actif = geste;
+          for (const g of gestes) g.toggleAttribute("data-actif", g === geste);
+          const [de, a] = [Number(geste.dataset.de), Number(geste.dataset.a)];
+          clearInterval(garde);
+          await lecteur.seek(de);
+          await lecteur.play();
+          // Le passage finit là où commence le suivant.
+          garde = window.setInterval(() => {
+            if (actif !== geste || lecteur.getCurrentTime() < a) return;
+            clearInterval(garde);
+            lecteur.pause();
+          }, 80);
+        }
+        const milieu = new IntersectionObserver(
+          (entrees) => entrees.forEach(({ isIntersecting, target }) => isIntersecting && jouer(target as HTMLElement)),
+          { rootMargin: "-55% 0px -40% 0px" },
+        );
+        gestes.forEach((g) => milieu.observe(g));
+      },
+      { rootMargin: "600px" },
+    );
+    arrivee.observe(ecran);
+  }
+</script>
+
+<style>
+  .visite {
+    max-width: 82rem;
+    margin-inline: auto;
+    padding: clamp(5rem, 11vw, 9rem) clamp(1rem, 4vw, 3rem) 0;
+  }
+  h2 {
+    margin: 0;
+    max-width: 16ch;
+    color: var(--sl-color-white);
+    font-size: clamp(2.4rem, 1.2rem + 4.4vw, 4.8rem);
+    font-weight: 800;
+    line-height: 1;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+  }
+  .tete p {
+    max-width: 36rem;
+    margin: 1.2rem 0 0;
+    font-size: 1.25rem;
+    text-wrap: pretty;
+  }
+  code {
+    padding: 0.1em 0.35em;
+    border-radius: 0.3rem;
+    background: var(--sl-color-gray-6);
+    color: var(--sl-color-white);
+    font-size: 0.92em;
+  }
+  .colonnes {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2rem clamp(2rem, 4vw, 4rem);
+    margin-top: 3rem;
+  }
+  .cadre {
+    min-width: 0;
+    margin: 0;
+  }
+  .ecran-visite {
+    min-height: 12rem;
+    overflow: hidden;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 1.25rem;
+    background: #19191b;
+    box-shadow: 0 3rem 5rem -2rem #000000a6;
+  }
+  ol {
+    display: grid;
+    min-width: 0;
+    gap: 2.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: flex;
+    gap: 1.5rem;
+    align-items: center;
+  }
+  kbd {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 6rem;
+    height: 6rem;
+    border-radius: 1.6rem;
+    background: linear-gradient(165deg, color-mix(in oklab, var(--c), #fff 22%), var(--c) 70%);
+    color: #fff;
+    font: 700 3.2rem / 1 var(--__sl-font-mono);
+    box-shadow:
+      inset 0 2px 0 #ffffff59,
+      inset 0 -0.5rem 0 #00000047,
+      0 1.4rem 1.8rem -0.9rem color-mix(in oklab, var(--c), #000 30%);
+    transition:
+      transform 0.4s cubic-bezier(0.16, 1, 0.3, 1),
+      box-shadow 0.2s;
+  }
+  h3 {
+    margin: 0;
+    font-size: clamp(1.6rem, 1.2rem + 1.4vw, 2.3rem);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    line-height: 1.1;
+    color: var(--sl-color-white);
+  }
+  li p {
+    margin: 0.4rem 0 0;
+    font-size: 1.1rem;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+  .guidee li {
+    transition: opacity 0.4s;
+    opacity: 0.7;
+  }
+  .guidee li[data-actif] {
+    opacity: 1;
+  }
+  /* La touche s'enfonce quand son passage commence. */
+  .guidee li[data-actif] kbd {
+    animation: enfoncer 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.25s;
+  }
+  @keyframes enfoncer {
+    20% {
+      transform: translateY(0.45rem) scale(0.95);
+      box-shadow:
+        inset 0 2px 0 #ffffff59,
+        inset 0 -0.05rem 0 #00000047,
+        0 0.3rem 0.5rem -0.3rem #000;
+    }
+  }
+  .guidee .cadre {
+    position: sticky;
+    z-index: 2;
+    top: calc(var(--sl-nav-height) + 0.75rem);
+    align-self: start;
+  }
+  .guidee ol {
+    gap: 0;
+    padding-bottom: 12vh;
+  }
+  .guidee li {
+    min-height: 52vh;
+  }
+  @media (min-width: 60rem) {
+    .colonnes {
+      grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr);
+      align-items: center;
+    }
+    .guidee .cadre {
+      top: calc(50vh - 15rem);
+      align-self: start;
+      margin-top: 8vh;
+    }
+    .guidee li {
+      min-height: 72vh;
+    }
+    li {
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+    }
+  }
+</style>

@@ -1,0 +1,94 @@
+---
+title: Play tonight
+description: Your friends join your Minecraft server for the evening, then everything closes again.
+outil: jeu
+moteur:
+  titre: "Minecraft server with friends, without port forwarding"
+  description: "Host a Minecraft game on your NixOS PC and open it to your friends for the evening only. No port to forward on your router, and it all closes at the end."
+---
+
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+import DonnerAdresse from "../../../../partages/donner-adresse.en.mdx";
+
+You host the game on your PC. Your friends connect to it, and your server is not visible on the Internet.
+
+<Passage
+  qui="Your friends"
+  acces={[
+    { quoi: "Minecraft", port: "25565", passe: true, mot: "for 3 h" },
+    { quoi: "Everything else", passe: false, mot: "closed" },
+  ]}
+/>
+
+<EnBref
+  qui="All the members of the games group"
+  quoi="Minecraft: TCP 25565 and UDP 19132"
+  moi="Everything, if their own PC lets you in"
+  duree="Three hours, or until your PC restarts"
+  annuler="loquet close games"
+/>
+
+## Prepare the group, just once
+
+A separate group keeps the game closed to people who have no business there:
+
+```sh
+loquet group add games
+loquet member add games bob             # asks for your password
+loquet permission add games in Minecraft
+```
+
+Bob is already connected to your PC: Loquet recognizes his devices. If a friend is not connected yet, invite them straight into this group:
+
+```sh
+loquet relay invite chloe --group games
+```
+
+`Minecraft` is a service that Loquet knows. `loquet service list` shows the others.
+
+## Open for the evening
+
+Start your Minecraft server, then:
+
+```sh
+loquet open games --for 3h
+loquet check bob 25565
+```
+
+<Sortie nom="minecraft-check" />
+
+`loquet status` shows the open group and the time left:
+
+<Sortie nom="minecraft-statut" titre="loquet status" parties={["games"]} />
+
+## Give the address
+
+<DonnerAdresse adresse="10.20.0.2:25565" />
+
+Each player types it in "Direct Connection" or "Add Server".
+
+## Extend or stop
+
+```sh
+loquet extend games --for 1h
+loquet close games
+```
+
+At the end, players who are still connected are cut off. Warn them, or extend.
+
+## Another game?
+
+Look up its port in its documentation, then give it a name:
+
+```sh
+loquet service add Factorio udp 34197
+loquet permission add games in Factorio
+```
+
+## Not working?
+
+- **"no service listens on this port"**: the server is not running, or it uses another port.
+- **"the service only listens on…"**: in `server.properties`, leave `server-ip=` empty, then restart the server.
+- **`check` says yes, but Bob cannot connect**: his group is off on his side, or he does not have the same version of the game.

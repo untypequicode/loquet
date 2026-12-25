@@ -1,0 +1,110 @@
+---
+title: NixOS options
+description: Everything you can write under services.loquet.
+outil: reglages
+moteur:
+  titre: "Loquet NixOS options: services.loquet"
+  description: "Every option of the services.loquet NixOS module: WireGuard links, permanent groups, your own devices, services, full tunnel and member page."
+---
+
+Only the first two lines are required. The rest can be done with the `loquet` command.
+
+```nix
+services.loquet = {
+  enable = true;
+  users = [ "alice" ];
+};
+```
+
+## General
+
+| Option | Purpose | Default |
+| --- | --- | --- |
+| `enable` | Turns Loquet on | `false` |
+| `users` | The accounts allowed to use the command. Root always can | none |
+| `memberPage.enable` | A web page where each member sees what is open to them | `false` |
+| `memberPage.port` | Its port. Ports 8000 to 8999 are reserved for shares | `7070` |
+| `tray.enable` | An icon in the desktop bar | `false` |
+| `tray.terminal` | The command that opens a terminal from the icon | your preferred terminal |
+
+Loquet turns on nftables. It refuses to build the system if one of its links is also in `networking.firewall.trustedInterfaces`.
+
+## A link: `links.<name>`
+
+For a complete example, see [Keep access open](/en/cas/acces-permanent/).
+
+| Option | Purpose | Default |
+| --- | --- | --- |
+| `addresses` | This PC's addresses on the link | required |
+| `privateKeyFile` | The file that contains the private key, outside the Nix store | required |
+| `server.publicKey` | The public key of the server or the other end | required |
+| `server.endpoint` | Its address and port. If left out, the other end calls this PC | none |
+| `server.presharedKeyFile` | The file with the preshared key, if there is one | none |
+| `server.relay` | The server is a Loquet relay | `false` |
+| `listenPort` | The UDP port on which to wait for the other end. You must open it in the firewall yourself | none |
+| `autoStart` | Starts with the system. Otherwise, start it yourself with `loquet-link-<name>.service` | `true` |
+| `mtu` | The maximum packet size | the kernel's |
+| `fullTunnel.allow` | Allows `loquet vpn on` through this link | `false` |
+| `fullTunnel.dns` | The DNS servers used during the tunnel | the PC's own |
+| `fullTunnel.allowLan` | Keeps the local network reachable during the tunnel | `true` |
+| `fullTunnel.onFailure` | If the tunnel goes down: `"block"` blocks the Internet, `"direct"` lets it through | `"block"` |
+| `startAwayFrom.gateway` | Starts the link everywhere except behind this router: its address | none |
+| `startAwayFrom.mac` | The MAC address of that same router | none |
+
+`startAwayFrom` replaces `autoStart`.
+
+## A permanent group: `groups.<name>`
+
+```nix
+services.loquet.groups.web = {
+  link = "wg-friends";
+  members.bob = {
+    devices.desktop.addresses = [ "10.90.0.4" ];
+    incoming.tcp = [ 5173 ];        # for him only
+  };
+  incoming = {
+    tcp = [
+      80
+      { from = 3000; to = 3999; except = [ "T3 Code" ]; }
+    ];
+    services = [ "Minecraft" ];
+  };
+};
+```
+
+`"T3 Code"` is one of the services built into Loquet, for the coding tool of that name. Here, its port is taken out of the range.
+
+| Option | Purpose |
+| --- | --- |
+| `link` | The link that leads to the members |
+| `members.<name>.devices.<name>.addresses` | The addresses of each device |
+| `members.<name>.devices.<name>.publicKey` | Its public key, with a relay |
+| `members.<name>.primaryDevice` | The device the member's name leads to, if they have several |
+| `members.<name>.incoming`, `outgoing` | Permissions for this person only |
+| `incoming.tcp`, `incoming.udp` | The ports and ranges the members can reach here |
+| `incoming.services` | The same, by service name |
+| `outgoing` | What this PC can reach on their devices. If left out, everything is permitted |
+
+A declared group is open from boot, with no password, even for sensitive access.
+
+## Your own machines: `ownDevices.<name>`
+
+| Option | Purpose |
+| --- | --- |
+| `link` | The WireGuard link that leads there |
+| `addresses` | Its addresses on this link |
+
+Everything is open between them and this PC. For the complete example, see [Connect my own PCs](/en/cas/relier-mes-pc/).
+
+## A service: `services.<name>`
+
+```nix
+services.loquet.services.Factorio.udp = [ 34197 ];
+```
+
+| Option | Purpose | Default |
+| --- | --- | --- |
+| `tcp`, `udp` | Its ports | none |
+| `sensitive` | Asks for the password to open it | `false` |
+
+A service with the same name as one built into Loquet replaces it, and stays sensitive if the original was.

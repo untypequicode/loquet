@@ -1,0 +1,42 @@
+---
+title: Ce que Loquet protège
+description: Ce sur quoi tu peux compter, et ce que Loquet ne fait pas.
+outil: bouclier
+moteur:
+  titre: "Sécurité de Loquet : ce qu’il protège, et ses limites"
+  description: "Tout est bloqué par défaut et le relais ne lit rien. Mais Loquet ne protège ni un service mal réglé, ni ton réseau local. Ce sur quoi tu peux compter."
+---
+
+## Ce sur quoi tu peux compter
+
+- **Tout est bloqué par défaut** sur tes liens, dans les deux sens, même si Loquet tombe en panne.
+- **La fin est tenue par le noyau de Linux.** Aucun programme n'a besoin de tourner pour refermer.
+- **Le relais ne lit rien** et ne décide de rien. Chaque PC choisit seul ce qu'il ouvre.
+- **Un membre ne voit pas ton réseau local.** Il joint ton PC, pas l'imprimante ni le NAS derrière.
+- **Un ami ne voit pas tes autres amis**, sauf s'ils se sont reliés entre eux.
+
+## Ce que Loquet ne fait pas
+
+- **Il ne protège pas les services que tu ouvres.** Si tu ouvres un site qui a une faille, Bob peut s'en servir. Loquet choisit qui frappe à la porte, pas ce qui se passe derrière.
+- **Il ne protège pas d'un programme malveillant déjà sur ton PC.** Le mot de passe évite tes erreurs. Un compte du groupe `docker`, par exemple, a déjà les mêmes pouvoirs que root.
+- **Il ne règle pas ton réseau local.** Là, c'est le pare-feu de NixOS qui décide.
+- **Il ne protège que ce PC.** Celui de Bob a ses propres règles.
+
+## Ce qu'il faut garder secret
+
+| | Pourquoi |
+| --- | --- |
+| Un code d'invitation, `loquet1-…` | La première personne qui s'en sert prend la place de ton ami |
+| Le QR code d'un téléphone | Il contient sa clé : qui le lit se fait passer pour lui |
+| Un fichier WireGuard `.conf` | Même raison |
+
+Si l'un d'eux a fuité, [retire la personne ou l'appareil](/cas/retirer-quelquun/), puis recommence.
+
+## Les limites connues
+
+- Loquet est encore jeune, et marche **sous NixOS seulement** pour l'instant.
+- `tailscale ssh`, `serve`, `funnel` et Taildrop passent avant le pare-feu : Loquet ne les voit pas.
+- Un PC avec Loquet ne peut servir ni de nœud de sortie, ni de routeur de sous-réseau Tailscale, ni utiliser ceux d'un autre.
+- Docker sans root, Docker Swarm et Podman ne sont pas testés.
+
+Les raisons de chaque choix sont dans les [notes de conception](https://github.com/untypequicode/loquet/tree/main/docs/adr).

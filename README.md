@@ -1,8 +1,10 @@
 # Loquet
 
+[![The Loquet logo: open your PC to a friend, not to the whole Internet](docs/images/banner.en.png)](https://loquet.untypequicode.fr/en/)
+
 **Decide who can reach what on your Linux machine, through WireGuard and Tailscale.**
 
-[Français](README.fr.md)
+**[loquet.untypequicode.fr](https://loquet.untypequicode.fr/en/)**: the documentation, with diagrams and use cases · [Français](README.fr.md)
 
 You want to show a friend the site you are building, host a game for the evening, or lend SSH for an hour, without leaving a port open for months. With Loquet, a group of people gets exactly the ports you chose, for the time you chose, and the access closes by itself.
 
@@ -24,9 +26,9 @@ You want to show a friend the site you are building, host a game for the evening
 
 It also filters the ports published by Docker, warns you with a notification 5 minutes before an opening ends, imports existing WireGuard configs, and exports a group as Nix code.
 
-| Opening a sensitive access | The emergency cut |
+| Opening a group | The emergency cut |
 |---|---|
-| ![The opening window warns that SSH is sensitive](docs/images/open.en.png) | ![Every group is shown as cut](docs/images/lockdown.en.png) |
+| ![The opening window says who will reach what, and until when](docs/images/open.en.png) | ![Every group is shown as cut](docs/images/lockdown.en.png) |
 
 ## Install
 
@@ -61,7 +63,7 @@ Loquet turns on nftables. It refuses to build if one of its links is also in `ne
 
 ### Debian, Ubuntu, Fedora, Arch
 
-Debian 13, Ubuntu 24.04, Fedora 45 and Arch are tested. The packages are not published yet: on a machine with Nix, `nix build github:untypequicode/loquet#linux-packages` puts the `.deb`, the `.rpm` and the Arch package in `result/`. Then, on the PC:
+Debian 13, Ubuntu 24.04, Fedora 45 and Arch are tested. Download the package from the [releases](https://github.com/untypequicode/loquet/releases), after version 1.2.0. With Nix, `nix build github:untypequicode/loquet#linux-packages` builds all three in `result/`. Then:
 
 ```sh
 sudo apt install ./loquet_*.deb                # Debian, Ubuntu
@@ -240,9 +242,9 @@ A relay also works with links declared in NixOS. Allow the two keys with `loquet
 
 ### An icon in the desktop bar
 
-`services.loquet.tray.enable = true;` adds a StatusNotifierItem that shows whether something is open. Its menu opens a group for 2 h, closes, cuts everything, chooses the full tunnel and starts the interface. The padlock only speaks of access: the tunnel is in the menu and the tooltip, and as a small sign in bars that support it.
+`services.loquet.tray.enable = true;` adds a StatusNotifierItem that shows whether something is open. Its menu opens a group for 2 h, closes, cuts everything, chooses the full tunnel and starts the interface. The logo only speaks of access: the tunnel is in the menu and the tooltip, and as a small sign in bars that support it.
 
-| <img src="icons/loquet-closed.svg" width="32" alt="Closed padlock"> | <img src="icons/loquet-open.svg" width="32" alt="Open yellow padlock"> | <img src="icons/loquet-lockdown.svg" width="32" alt="Red no-entry sign"> | <img src="icons/loquet-unreachable.svg" width="32" alt="Warning triangle"> |
+| <img src="icons/loquet-closed.svg" width="32" alt="Grey logo, slots out of line"> | <img src="icons/loquet-open.svg" width="32" alt="Amber logo, slots in line"> | <img src="icons/loquet-lockdown.svg" width="32" alt="Red logo, no slots"> | <img src="icons/loquet-unreachable.svg" width="32" alt="Empty grey ring"> |
 |:---:|:---:|:---:|:---:|
 | Nothing open | Something open | Emergency cut | Loquet not responding |
 

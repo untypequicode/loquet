@@ -1,0 +1,141 @@
+---
+title: Get started
+description: Install Loquet, connect your PC to a friend's through a relay, and understand what is open at the end.
+outil: depart
+moteur:
+  titre: "Install Loquet on NixOS and connect two PCs"
+  description: "Install Loquet on NixOS, run a WireGuard relay with Docker and invite a friend with a code. Five steps, no router settings to change and no keys to write."
+---
+
+import { Steps } from "@astrojs/starlight/components";
+import Demo from "../../../components/Demo.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+import Etapes from "../../../components/Etapes.astro";
+
+By the end of this page, your PC and Bob's are connected, and **nothing is open yet**. You then choose what Bob can reach.
+
+## What you need
+
+- Your PC, running NixOS, with a flake configuration.
+- A small server with a public address and Docker, for the relay. If a friend already runs a relay, ask them for an invitation and skip step 2.
+- Bob, with Loquet on his NixOS PC. If he only has a phone or another system, the WireGuard app is enough for him: use `loquet relay phone bob` instead of steps 4 and 5.
+
+## Why a relay
+
+Your router and Bob's turn away whatever arrives from the Internet, so neither PC can call the other. The relay is a meeting point: each PC connects out to it, and it passes the packets from one to the other.
+
+<Etapes
+  noeuds={[
+    { nom: "Your PC", note: "at home, behind your router" },
+    { nom: "The relay", note: "on a server, cannot read anything", relais: true },
+    { nom: "Bob's PC", note: "at Bob's, behind his router" },
+  ]}
+  traits={["encrypted", "encrypted"]}
+  legende="Encryption goes all the way from one PC to the other. The relay passes on packets it cannot open, and decides nothing about access."
+/>
+
+## The steps
+
+<Steps>
+
+1. **Install Loquet on your PC**
+
+   Add Loquet to your flake, then replace `alice` with the name of your account:
+
+   ```nix title="flake.nix"
+   {
+     inputs.loquet.url = "github:untypequicode/loquet";
+
+     outputs = { nixpkgs, loquet, ... }: {
+       nixosConfigurations.my-pc = nixpkgs.lib.nixosSystem {
+         modules = [
+           ./configuration.nix
+           loquet.nixosModules.default
+           {
+             services.loquet = {
+               enable = true;
+               users = [ "alice" ]; # accounts allowed to use `loquet`
+             };
+           }
+         ];
+       };
+     };
+   }
+   ```
+
+   Rebuild your system, then **log out and back in**. Until you do, the `loquet` command answers that your account is not allowed to use it.
+
+2. **Start the relay on your server**
+
+   Replace `relay.example.org` with the name or address of your server, and open its UDP port 51877:
+
+   ```sh
+   git clone https://github.com/untypequicode/loquet
+   cd loquet/relay
+   echo LOQUET_RELAY_ENDPOINT=relay.example.org > .env
+   docker compose up -d
+   docker compose exec loquet-relay loquet-relay invite
+   ```
+
+   The last command prints a code that starts with `loquet1-`. It is for your PC.
+
+3. **Add your PC to the relay**
+
+   On your PC, run this command and paste the code:
+
+   ```sh
+   loquet relay join
+   ```
+
+   ```text title="Result"
+   This PC is on the relay, through the link "lq-relais".
+   You can invite someone with "loquet relay invite <member>".
+   ```
+
+   `relais` is French for relay. Loquet uses that name for the link, `lq-relais`, and for the group it creates when you accept an invitation.
+
+4. **Invite Bob**
+
+   ```sh
+   loquet relay invite bob
+   ```
+
+   Loquet asks for your password, then prints another code. It works only once, for 24 hours. Send it to Bob through a safe channel: the first person to use it takes his place.
+
+5. **Bob joins too**
+
+   On his PC, Bob runs `loquet relay join`, pastes the code and types his password:
+
+   ```text title="On Bob's PC"
+   "relais-my-pc" is now a member. Nothing is open to them: choose what they can reach with "loquet permission add".
+   ```
+
+</Steps>
+
+<Demo scene="commencer-toi" titre="Steps 3 and 4 on your PC" affiche={8} />
+
+## Where you are now
+
+`loquet status` shows your new group, `relais`, with Bob in it:
+
+<Sortie nom="statut-debut" titre="loquet status" parties={["relais"]} />
+
+<Passage
+  chez="Your PC"
+  qui="Bob"
+  acces={[
+    { quoi: "All of your PC", passe: false, mot: "not permitted" },
+    { quoi: "All of his", passe: false, mot: "group off", sens: "sortant" },
+  ]}
+/>
+
+- **Incoming** is what Bob can reach on your PC. For now, nothing.
+- **Outgoing** is what your PC can reach on Bob's. Loquet sets no limit there, but only while the group is open.
+- **Off** means nothing gets through, in either direction, not even what is permitted.
+
+So letting something through always takes two things: a **permission**, which says what, and an **opening**, which says until when.
+
+## What next
+
+Open a first thing to Bob: [show him the site you are building](/en/cas/montrer-mon-site/).
