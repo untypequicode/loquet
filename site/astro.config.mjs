@@ -56,7 +56,7 @@ export default defineConfig({
     starlight({
       title: "Loquet",
       description:
-        "Décide qui peut joindre quoi sur ton PC NixOS, et jusqu'à quand.",
+        "Décide qui peut joindre quoi sur ton PC Linux, et jusqu'à quand.",
       logo: { light: "./src/assets/loquet.svg", dark: "./src/assets/loquet-jaune.svg", alt: "" },
       favicon: "/favicon.svg",
       routeMiddleware: "./src/referencement.ts",
