@@ -169,3 +169,8 @@ html:not([data-has-hero]) .content-panel #_top {
   letter-spacing: -0.03em;
   line-height: 1.05;
 }
+
+/* Sur le jaune de la scène, le logo est à l'encre dans les deux thèmes. */
+[data-sur-scene][data-theme="dark"] .site-title img {
+  filter: brightness(0);
+}
