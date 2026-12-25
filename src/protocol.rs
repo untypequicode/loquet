@@ -10,7 +10,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use loquet_control::{Answer, Refusal as RelayRefusal, Request as Ask, Ticket};
+use loquet_control::{Answer, Key as PublicKey, Refusal as RelayRefusal, Request as Ask, Ticket};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 
 use crate::{
@@ -78,6 +78,10 @@ pub enum Request {
         /// Inutile s'il n'y a qu'un relais.
         relay: Option<String>,
         seconds: u32,
+        /// La clé publique d'un appareil sans Loquet, comme un téléphone. Le relais l'accepte
+        /// tout de suite, et personne n'a à répondre.
+        #[serde(default)]
+        phone: Option<PublicKey>,
     },
     /// Accepte une invitation. L'invitant devient un membre quand il a répondu.
     RelayJoin {
@@ -90,6 +94,9 @@ pub enum Request {
     /// Annule ce qui est en attente avec ce membre.
     RelayCancel {
         member: String,
+        /// Une seule invitation donnée, et pas les autres.
+        #[serde(default)]
+        only: Option<Ticket>,
     },
     RelayList,
     /// Où en est une invitation, d'après son numéro.
@@ -156,6 +163,12 @@ pub enum Request {
     },
     /// Les partages en cours.
     Shares,
+    /// Ce qu'un membre joint ici, d'après l'adresse de son appareil et celle de ce PC qu'il a
+    /// jointe. Pour le serveur de la page des membres seulement.
+    MemberPage {
+        from: IpAddr,
+        own: IpAddr,
+    },
     /// Après [`Response::PasswordNeeded`] : quelqu'un peut répondre à polkit.
     ReadyForPassword,
 }
@@ -212,6 +225,7 @@ pub enum Response {
     },
     Shared(Share),
     Shares(Vec<Share>),
+    MemberPage(MemberView),
     /// Rien n'a changé.
     Refused(Refusal),
     /// Demande illisible, par exemple après une mise à jour d'un seul des deux
@@ -224,8 +238,17 @@ pub enum Response {
 #[serde(rename_all = "snake_case")]
 pub enum Recipient {
     OwnDevices,
+    /// Un seul des appareils de Mes PC.
+    OwnDevice(String),
     Member(String),
     Group(String),
+}
+
+impl Recipient {
+    /// Vrai pour Mes PC, ou l'un d'eux : une coupure d'urgence ne les coupe pas.
+    pub fn is_own(&self) -> bool {
+        matches!(self, Self::OwnDevices | Self::OwnDevice(_))
+    }
 }
 
 /// Un fichier ou un dossier servi en lecture seule à quelqu'un, pour une durée.
@@ -267,6 +290,24 @@ pub struct Reader {
     pub addresses: Vec<IpAddr>,
 }
 
+/// Ce qu'un seul membre joint sur ce PC en ce moment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemberView {
+    /// Le nom de ce PC.
+    pub pc: String,
+    pub open: Vec<MemberAccess>,
+    pub shares: Vec<Share>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MemberAccess {
+    pub service: Option<String>,
+    pub protocol: Protocol,
+    pub ports: PortRange,
+    /// Absent si c'est sans limite.
+    pub seconds_left: Option<u64>,
+}
+
 /// Une demande à porter à un relais, dans la session de ce lien.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct RelayTask {
@@ -297,7 +338,26 @@ pub enum Progress {
         /// Ce PC peut maintenant inviter quelqu'un.
         admin: bool,
     },
+    /// L'appareil sans Loquet est ajouté.
+    Phone(PhoneLink),
     Failed(RelayFailure),
+}
+
+/// Ce qu'il faut à un appareil sans Loquet pour joindre ce PC par un relais, sauf sa clé
+/// privée.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PhoneLink {
+    /// Son nom ici.
+    pub device: String,
+    pub address: Ipv4Addr,
+    pub relay: PublicKey,
+    pub endpoint: String,
+    pub control: Ipv4Addr,
+    pub pc: PublicKey,
+    pub pc_address: Ipv4Addr,
+    /// Le port de la page des membres de ce PC, s'il en a une.
+    #[serde(default)]
+    pub page: Option<u16>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -311,6 +371,8 @@ pub enum RelayFailure {
     UnsafeAddress,
     /// Le groupe ou le lien a changé entre-temps.
     CannotAdd,
+    /// Le groupe ouvre en ce moment un accès sensible, et personne n'est là pour l'approuver.
+    SensitiveOpen,
 }
 
 /// Un relais, sans aucun secret.

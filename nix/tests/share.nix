@@ -556,7 +556,7 @@ in
             refused(f"share {path} --with bob", "dossiers du système")
         refused("share rien --with bob", "Il n'y a rien ici : rien")
         refused("share photos/tube --with bob", "ni un fichier, ni un dossier")
-        refused("share site --with personne", "Aucun membre ni groupe")
+        refused("share site --with personne", "Aucun membre, groupe ni PC")
         refused("share site --with mes-pc", "aucun de leurs appareils")
         refused("share site", "Dis avec qui partager", code=2)
         refused("share site --with bob --member bob", "Argument inattendu", code=2)
@@ -565,6 +565,16 @@ in
         refused("share stop", "Aucun partage en cours")
         refused("share stop 99", "Aucun partage « 99 »")
         refused("share /srv --with bob", "services.loquet.users", user="stranger")
+
+    with subtest("un projet se partage, même avec un dossier de réglages"):
+        pc.succeed("install -d -o owner /home/owner/projet/.config; echo oui > /home/owner/projet/a.txt")
+        refused("share projet --with bob", "contient « .config »")
+        pc.succeed("install -d -o owner /home/owner/projet/.git; echo non > /home/owner/projet/.config/b")
+        share("projet --with bob")
+        t.assertEqual(bob.succeed(curl(base(8000) + "/a.txt")), "oui\n")
+        t.assertEqual(status_of(bob, 8000, "/.config/b"), 404)
+        run("share stop")
+        t.assertRegex(run("--version"), r"^loquet \d+\.\d+\.\d+\n$")
 
     with subtest("un lien symbolique choisi exprès est suivi une fois, et montré"):
         _, output = share("album --with bob")

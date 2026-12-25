@@ -12,6 +12,7 @@ mod imports;
 mod links;
 mod listening;
 mod lockdown;
+mod member_page;
 mod names;
 mod network;
 mod openings;
@@ -120,6 +121,8 @@ struct ConfigFile {
     hosts: PathBuf,
     primaries: BTreeMap<String, String>,
     dns_manager: Option<DnsManager>,
+    #[serde(default)]
+    member_page: Option<u16>,
     #[serde(flatten)]
     declared: Declared,
 }
@@ -144,6 +147,8 @@ struct Config {
     primaries: BTreeMap<String, String>,
     /// Le programme qui tient le DNS de ce PC, s'il y en a un que Loquet connaît.
     dns_manager: Option<DnsManager>,
+    /// Le port de la page des membres, si elle est activée.
+    member_page: Option<u16>,
     /// Les services de Loquet et de NixOS.
     services: Catalog,
 }
@@ -522,6 +527,7 @@ fn read_config(path: &Path) -> Result<Config, Box<dyn Error>> {
         hosts: config.hosts,
         primaries: config.primaries,
         dns_manager: config.dns_manager,
+        member_page: config.member_page,
         services,
     })
 }
@@ -535,10 +541,11 @@ fn has_client(listener: &UnixListener) -> io::Result<bool> {
 
 fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
     // Celui qui parle au réseau ne peut rien demander d'autre, et lui seul parle pour un relais.
-    let is_relay_sync = {
-        let caller = socket_peercred(client.stream())?.uid.as_raw();
-        relay_sync::account().is_ok_and(|account| account == caller)
-    };
+    let caller = socket_peercred(client.stream())?.uid.as_raw();
+    let is_relay_sync = relay_sync::account().is_ok_and(|account| account == caller);
+    // La même chose pour la page des membres, qui n'existe que si elle est activée.
+    let is_member_page = service.config.member_page.is_some()
+        && relay_sync::account_of(member_page::ACCOUNT).is_ok_and(|account| account == caller);
     let is_root = socket_peercred(client.stream())?.uid.is_root();
     let response = match client.receive() {
         Ok(Request::UseServer { link, address }) if is_root => service.use_server(&link, address),
@@ -549,6 +556,10 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
         {
             Response::Refused(Refusal::NotAuthorized)
         }
+        Ok(request) if is_member_page != matches!(request, Request::MemberPage { .. }) => {
+            Response::Refused(Refusal::NotAuthorized)
+        }
+        Ok(Request::MemberPage { from, own }) => service.member_page(&from, &own),
         Ok(Request::Status) => service.status(),
         Ok(Request::Services) => {
             let catalog = service.state().store.catalog(&service.config.services);
@@ -909,12 +920,14 @@ impl Service {
                 group,
                 relay,
                 seconds,
+                phone,
             } => {
                 let wanted = Wanted {
                     member,
                     group: group.as_deref(),
                     relay: relay.as_deref(),
                     seconds: (*seconds).clamp(1, MAX_LIFETIME),
+                    phone: *phone,
                 };
                 let (number, group) = self.relay_invite(state, &wanted)?;
                 (ticket, group_joined) = (Some(number), Some(group));
@@ -936,8 +949,8 @@ impl Service {
                 (ticket, group_joined) = (Some(number), group);
                 Vec::new()
             }
-            Request::RelayCancel { member } => {
-                self.relay_cancel(state, member)?;
+            Request::RelayCancel { member, only } => {
+                self.relay_cancel(state, member, *only)?;
                 Vec::new()
             }
             Request::LiftLockdown if !state.locked => return Err(Refusal::NoLockdown),

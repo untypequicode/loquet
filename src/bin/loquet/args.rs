@@ -19,6 +19,7 @@ pub const DEFAULT_EXTENSION: u64 = 30 * 60;
 
 pub enum Command {
     Help,
+    Version,
     /// Lancé par systemd, donc absent de l'aide.
     Notify,
     /// Aussi. `terminal` : la commande qui ouvre un terminal.
@@ -72,6 +73,12 @@ pub enum Command {
         json: bool,
     },
     RelayInvite(Request),
+    /// Pour un téléphone, ou tout ce qui a WireGuard sans Loquet.
+    RelayPhone {
+        member: String,
+        group: Option<String>,
+        relay: Option<String>,
+    },
     RelayJoin {
         /// Demandé ensuite s'il manque : les autres comptes voient les arguments.
         code: Option<String>,
@@ -102,6 +109,7 @@ pub enum Command {
     /// Lancés par systemd, comme [`Self::Notify`].
     ShareServer,
     ShareEnded,
+    MemberPage,
 }
 
 /// Avec qui partager, tel qu'on l'écrit.
@@ -155,6 +163,7 @@ pub fn parse() -> Result<Command, UsageError> {
         let command = words.first().map(String::as_str);
         match argument {
             Short('h') | Long("help") => return Ok(Command::Help),
+            Short('V') | Long("version") => return Ok(Command::Version),
             Long("json") if matches!(command, Some("status" | "check" | "vpn" | "share")) => {
                 json = true
             }
@@ -229,6 +238,10 @@ pub fn parse() -> Result<Command, UsageError> {
             Command::ShareEnded
         });
     }
+    if command == share::MEMBER_PAGE {
+        words.end()?;
+        return Ok(Command::MemberPage);
+    }
     if command == "notify" {
         words.end()?;
         return Ok(Command::Notify);
@@ -270,6 +283,7 @@ pub fn parse() -> Result<Command, UsageError> {
         let is_misplaced = match action.as_str() {
             "invite" => name.is_some() || member.is_some(),
             "join" => relay.is_some() || lasting.is_some(),
+            "phone" => name.is_some() || member.is_some() || lasting.is_some(),
             _ => [&name, &member, &group, &relay].iter().any(|o| o.is_some()) || lasting.is_some(),
         };
         if is_misplaced {
@@ -287,7 +301,13 @@ pub fn parse() -> Result<Command, UsageError> {
                         .ok_or_else(|| UsageError::InvalidDuration(format!("{seconds} s")))?,
                     _ => DEFAULT_LIFETIME,
                 },
+                phone: None,
             }),
+            "phone" => Command::RelayPhone {
+                member: words.next()?,
+                group,
+                relay,
+            },
             "join" => Command::RelayJoin {
                 code: words.0.next(),
                 link: name,

@@ -9,6 +9,7 @@ mod messages;
 mod names;
 mod notify;
 mod own_devices;
+mod phone;
 mod relay;
 mod share;
 mod tray;
@@ -44,6 +45,7 @@ fn main() -> ExitCode {
 
     let result = match args::parse() {
         Ok(Command::Help) => Ok(messages.usage.to_owned()),
+        Ok(Command::Version) => Ok(concat!("loquet ", env!("CARGO_PKG_VERSION")).to_owned()),
         Ok(Command::Status { json }) => fetch_status(messages).map(|status| {
             if json {
                 serde_json::to_string(&status).expect("a status is always valid JSON")
@@ -84,6 +86,11 @@ fn main() -> ExitCode {
             messages,
         ),
         Ok(Command::RelayInvite(request)) => relay::invite(&request, messages),
+        Ok(Command::RelayPhone {
+            member,
+            group,
+            relay,
+        }) => phone::add(member, group, relay, messages),
         Ok(Command::RelayJoin {
             code,
             link,
@@ -101,7 +108,9 @@ fn main() -> ExitCode {
                 relay::join(&request, messages)
             })
         }
-        Ok(Command::RelayCancel { member }) => apply(Request::RelayCancel { member }, messages),
+        Ok(Command::RelayCancel { member }) => {
+            apply(Request::RelayCancel { member, only: None }, messages)
+        }
         Ok(Command::Relays) => relay::list(messages),
         Ok(Command::Share {
             path,
@@ -115,6 +124,7 @@ fn main() -> ExitCode {
         }
         Ok(Command::ShareServer) => share::server::run().map(|()| String::new()),
         Ok(Command::ShareEnded) => share::server::ended().map(|()| String::new()),
+        Ok(Command::MemberPage) => share::member::run().map(|()| String::new()),
         Ok(Command::Notify) => notify::run(messages).map(|()| String::new()),
         Ok(Command::Tray { terminal }) => tray::run(terminal, messages).map(|()| String::new()),
         Ok(Command::Import { file, name }) => import::import(&file, name.as_deref(), messages),

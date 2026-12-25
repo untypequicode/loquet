@@ -212,6 +212,14 @@ fn rules(config: &Config, grants: &[Grant], side: Side) -> String {
             {
                 _ = writeln!(text, "{matches} {accepted} {verdict}");
             }
+            if let Some(page) = config.member_page.filter(|_| grant.shows_page()) {
+                let (direction, port) = match side {
+                    Side::In => ("original", "dport"),
+                    Side::Out => ("reply", "sport"),
+                };
+                let page = format!("ct direction {direction} tcp {port} {page}");
+                _ = writeln!(text, "{matches} {page} {verdict}");
+            }
             _ = writeln!(text, "{matches} jump icmp_errors");
             if grant.ping {
                 _ = writeln!(text, "{matches} jump ping");
