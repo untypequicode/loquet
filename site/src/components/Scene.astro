@@ -174,7 +174,7 @@ const etapes = [
         }
         return { x: x - ordinateur.offsetWidth / 2, y: base + y };
       });
-      const depart = verrou.y + H / 2 + barillet.clientHeight * 0.47;
+      const depart = verrou.y + H / 2 + barillet.clientHeight * 0.485;
       conduit.style.top = `${depart}px`;
       conduit.style.height = `${ordinateur.offsetTop - depart + 4}px`;
     }
@@ -220,7 +220,8 @@ const etapes = [
       moities.forEach((m, n) => m.setAttribute("transform", `translate(0 ${(n ? 1 : -1) * ecart * 3})`));
       goupilles.forEach((g, n) => {
         const i = n % 3;
-        const coupe = mele([19, 11, 21][i]!, 15, alignees[i]!);
+        // À 16, le centre : une fois tourné, le passage tombe juste au-dessus du conduit.
+        const coupe = mele([19, 11, 21][i]!, 16, alignees[i]!);
         const [gauche, droite] = [i ? i * 10 + 1 + forme : 0, i < 2 ? i * 10 + 11 - forme : 32];
         const [dessus, dessous] = n < 3 ? [0, coupe - forme] : [coupe + forme, 32];
         const cotes = { x: gauche, width: droite - gauche, y: dessus, height: dessous - dessus };
@@ -237,7 +238,7 @@ const etapes = [
       // La machine de Bob monte, et le conduit la rejoint.
       const venue = entre(p, 0.42, 0.53);
       ordinateur.style.transform = `translate(-50%,${(1 - venue) * (H - ordinateur.offsetTop + 40)}px)`;
-      conduit.style.transform = `translateX(-50%) scaleY(${entre(p, 0.55, 0.585) * (1 - entre(p, 0.885, 0.905))})`;
+      conduit.style.clipPath = `inset(0 0 ${100 * (1 - entre(p, 0.55, 0.585) * (1 - entre(p, 0.885, 0.905)))}% 0)`;
 
       // Seul ce qui est ouvert en ressort, puis y retourne à la fin.
       ouvertes.forEach(({ el }, n) => {
@@ -582,20 +583,21 @@ const etapes = [
     border-radius: 50%;
     opacity: 0;
   }
+  /* Le passage du disque, prolongé : même largeur, entre deux parois. */
   .conduit {
+    --paroi: calc(var(--d) * 0.045);
     position: absolute;
     left: 50%;
-    width: 1.1rem;
-    border-radius: 0.55rem;
-    background: var(--encre);
-    transform: translateX(-50%) scaleY(0);
-    transform-origin: top;
-    overflow: hidden;
+    width: calc(var(--d) / 4 + 2 * var(--paroi));
+    border: solid var(--encre);
+    border-width: 0 var(--paroi);
+    transform: translateX(-50%);
+    clip-path: inset(0 0 100% 0);
   }
   .conduit i {
     position: absolute;
     inset: -2rem 0 0;
-    background: radial-gradient(circle, #ffbb2b 0.22rem, transparent 0.25rem) center / 100% 1.25rem;
+    background: radial-gradient(circle, var(--encre) 0.2rem, transparent 0.23rem) center / 100% 1.25rem;
     animation: couler 0.7s linear infinite;
   }
   @keyframes couler {
