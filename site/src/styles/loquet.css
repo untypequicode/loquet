@@ -144,6 +144,15 @@ h3 {
   transition: background 0.25s;
 }
 [data-has-hero][data-sur-scene] .page > .header {
+  background: transparent;
+  border-color: transparent;
+}
+/* Sur ces éléments seulement : la fenêtre de recherche est aussi dans l'en-tête, et garde les
+   couleurs du thème. */
+[data-has-hero][data-sur-scene]
+  .page
+  > .header
+  :is(.site-title, button[data-open-modal], .social-icons, .right-group) {
   --sl-color-white: #1c1c1e;
   --sl-color-text-accent: #1c1c1e;
   --sl-color-gray-1: #1c1c1e;
@@ -152,8 +161,6 @@ h3 {
   --sl-color-gray-5: #1c1c1e59;
   --sl-color-gray-6: #1c1c1e1f;
   --sl-color-black: transparent;
-  background: transparent;
-  border-color: transparent;
 }
 
 /* Le titre de chaque page. */
@@ -173,4 +180,9 @@ html:not([data-has-hero]) .content-panel #_top {
 /* Sur le jaune de la scène, le logo est à l'encre dans les deux thèmes. */
 [data-sur-scene][data-theme="dark"] .site-title img {
   filter: brightness(0);
+}
+
+/* Toute la ligne du résultat choisi est déjà encadrée. */
+.pagefind-ui__result-link:focus-visible {
+  outline: none;
 }
