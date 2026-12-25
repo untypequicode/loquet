@@ -949,8 +949,8 @@ impl Service {
                 (ticket, group_joined) = (Some(number), group);
                 Vec::new()
             }
-            Request::RelayCancel { member } => {
-                self.relay_cancel(state, member)?;
+            Request::RelayCancel { member, only } => {
+                self.relay_cancel(state, member, *only)?;
                 Vec::new()
             }
             Request::LiftLockdown if !state.locked => return Err(Refusal::NoLockdown),

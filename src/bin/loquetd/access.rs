@@ -43,7 +43,7 @@ impl Grant {
     pub fn shows_page(&self) -> bool {
         match &self.incoming {
             Access::All => false,
-            Access::Only(ports) => self.ping || !is_empty(ports),
+            Access::Only(ports) => !is_empty(ports),
         }
     }
 }

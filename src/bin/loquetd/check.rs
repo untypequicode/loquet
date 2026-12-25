@@ -193,6 +193,10 @@ impl Checker<'_> {
         let shares = &self.openings.shares;
         let shared = shares.on_port(self.question.port, std::slice::from_ref(group));
         let shared = shared.filter(|_| self.question.protocol == Protocol::Tcp);
+        // La page des membres s'ouvre aussi avec un partage.
+        let by_share = shares.grants(std::slice::from_ref(group));
+        let has_page = self.is_about_page() && self.gives(&by_share, &via, address);
+        let shared = shared.or_else(|| has_page.then_some(by_share));
         let permitted = match &shared {
             Some(shared) => self.gives(shared, &via, address),
             None => self.gives(&grants(group, &whole, None), &via, address),
