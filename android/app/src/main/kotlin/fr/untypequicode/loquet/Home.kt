@@ -101,10 +101,10 @@ class Home(application: Application) : AndroidViewModel(application) {
     private fun change(id: String, what: (Pc) -> Unit) {
         val pc = all.value.find { it.id == id } ?: return
         if (!changing.compareAndSet(null, id)) return
-        latest.value = null
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) { what(pc) }
+                latest.value = null
             } catch (error: CancellationException) {
                 throw error
             } catch (_: Pcs.AlreadyHere) {
