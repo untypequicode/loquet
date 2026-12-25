@@ -209,7 +209,7 @@
   },
   "plage": {
     "commande": "loquet status",
-    "reponse": "atelier (éteint)\n  Membres\n    emma: portable (10.90.0.9)\n  Entrant\n    TCP 3000-3772, 3774-3999\n  Sortant\n    tout\n  Accès sensibles\n    Bureau à distance, MySQL\n\nNoms simples, sur ce PC seulement\n  emma: emma, portable (10.90.0.9)\n  portable: emma, portable (10.90.0.9)"
+    "reponse": "atelier (éteint)\n  Membres\n    emma: portable (10.90.0.9)\n  Entrant\n    TCP 3000-3305, 3307-3388, 3390-3772, 3774-3999\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  emma: emma, portable (10.90.0.9)\n  portable: emma, portable (10.90.0.9)"
   },
   "docker-check": {
     "commande": "loquet check bob 8080",
