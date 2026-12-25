@@ -260,6 +260,8 @@ nix build .#checks.x86_64-linux.openings   # one test
 
 Every feature is tested through the `loquet` command, in virtual machines, with real traffic: see [nix/tests](nix/tests). Code comments, issues and design documents are in French; [GLOSSARY.md](GLOSSARY.md) gives the matching terms used in the code.
 
+Pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md).
+
 ## License
 
 [GPL-3.0](LICENSE)
