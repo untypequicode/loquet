@@ -3,10 +3,12 @@ package fr.untypequicode.loquet
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import android.util.AtomicFile
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
 import java.io.File
+import java.io.IOException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -17,6 +19,9 @@ class Pcs private constructor(context: Context) {
     private val backend = GoBackend(context)
     private val networks = context.getSystemService(ConnectivityManager::class.java)
     private val tunnels = mutableMapOf<String, Link>()
+
+    /** Le moment du dernier arrêt. */
+    private var stopped = -SETTLE
 
     private val known = MutableStateFlow(load())
     val all: StateFlow<List<Pc>> = known
@@ -46,7 +51,7 @@ class Pcs private constructor(context: Context) {
                 Pc.parse(AtomicFile(file).readFully().decodeToString())
             } catch (_: Pc.Refused) {
                 null
-            } catch (_: java.io.IOException) {
+            } catch (_: IOException) {
                 null
             }
         }.sortedBy { it.name.lowercase() }
@@ -63,7 +68,7 @@ class Pcs private constructor(context: Context) {
         try {
             stream.write(pc.text.toByteArray())
             file.finishWrite(stream)
-        } catch (error: java.io.IOException) {
+        } catch (error: IOException) {
             file.failWrite(stream)
             throw error
         }
@@ -96,16 +101,40 @@ class Pcs private constructor(context: Context) {
     fun connect(pc: Pc) {
         if (isHere(pc)) throw AlreadyHere()
         disconnect()
-        backend.setState(tunnels.getOrPut(pc.id) { Link(pc.id) }, Tunnel.State.UP, pc.config)
+        val link = tunnels.getOrPut(pc.id) { Link(pc.id) }
+        // Android arrête le service du lien précédent un peu après, et la bibliothèque ferme
+        // alors le lien du moment, donc celui-ci. Il faut attendre, puis vérifier qu'il tient.
+        val isSoon = SystemClock.elapsedRealtime() - stopped < SETTLE
+        if (isSoon) Thread.sleep(STEP)
+        repeat(TRIES) {
+            backend.setState(link, Tunnel.State.UP, pc.config)
+            if (!isSoon || holds(link)) return
+        }
+        throw IOException("the tunnel does not hold")
+    }
+
+    private fun holds(link: Link): Boolean {
+        val until = SystemClock.elapsedRealtime() + HOLD
+        while (SystemClock.elapsedRealtime() < until) {
+            Thread.sleep(STEP)
+            if (backend.getState(link) != Tunnel.State.UP) return false
+        }
+        return true
     }
 
     @Synchronized
     fun disconnect() {
         val link = tunnels[current.value ?: return] ?: return
         backend.setState(link, Tunnel.State.DOWN, null)
+        stopped = SystemClock.elapsedRealtime()
     }
 
     companion object {
+        private const val SETTLE = 5000L
+        private const val HOLD = 800L
+        private const val STEP = 200L
+        private const val TRIES = 3
+
         @Volatile
         private var only: Pcs? = null
 
