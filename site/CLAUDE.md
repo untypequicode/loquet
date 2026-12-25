@@ -12,22 +12,23 @@ Avant de finir un changement dans `src/`, `nix/`, `relay/` ou `android/` qu'un u
 
 ## Écrire une page
 
-- Aucune commande ni aucun résultat sans l'avoir vu dans `docs.nix` ou un autre test de `nix/tests/`. Le résultat est recopié tel quel.
+- Aucune commande ni aucun résultat sans l'avoir vu dans `docs.nix` ou un autre test de `nix/tests/`. Le résultat est montré par `<Sortie nom="…" />`, pas recopié.
 - Une page de cas répond toujours à : qui peut entrer, que peut-il joindre, dans quel sens, jusqu'à quand, comment vérifier, comment annuler, et que faire si ça ne marche pas.
 - Les mots sont ceux de `../GLOSSARY.md`. Une phrase explique un terme la première fois.
 - Exemples inventés seulement : alice (le lecteur), bob, chloé, et des adresses de test. Jamais une clé, une adresse ou un nom réels.
 - La page reste complète sans la démo.
+- Une nouvelle page de cas s'ajoute à `src/situations.ts` : le menu, l'accueil et la grille suivent. Sa tuile vient de `src/outils.ts`.
+- Toute commande de `loquet --help` est dans `commandes.mdx` : `docs.nix` le vérifie.
 
 ## Schémas et démos
 
 - Un accès se montre avec `Passage.astro` : ton PC à gauche, les autres à droite, vert si ça passe, et toujours un mot sur la flèche.
 - Les réponses du schéma de l'accueil sont dans `src/data/simulateur.json`. `docs.nix` les compare à celles de `loquet check`.
 - L’ouverture de l’accueil est `Scene.astro`, sans bibliothèque : tout y dépend de l’avancement du défilement, entre 0 et 1. Vérifie-la aussi sur téléphone et avec `prefers-reduced-motion`.
-- Les démos sont filmées par `docs.nix`, jamais écrites à la main :
+- Les démos et les résultats montrés par `Sortie.astro` viennent de `docs.nix`, jamais écrits à la main. Pour les refaire :
 
   ```sh
-  nix build .#checks.x86_64-linux.docs
-  install -m644 result/<scène>.cast site/public/demos/   # seulement celles qu'une page montre
+  ./recolter.sh    # une dizaine de minutes, puis relis le diff
   ```
 
 ## Lancer

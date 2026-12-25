@@ -1,4 +1,6 @@
 ---
+import { outils, type Outil } from "../outils";
+
 /**
  * L'ouverture du site : tout ce qui tourne sur ton PC descend dans le loquet, s'y fond, et seul
  * ce que tu ouvres ressort chez Bob. Le défilement conduit tout, dans les deux sens.
@@ -7,23 +9,22 @@
 interface Tuile {
   nom: string;
   port: string;
-  couleur: string;
-  trace: string;
+  outil: Outil;
   /** Du centre, en fraction de l'écran : large, puis téléphone. */
   large: [number, number];
   etroit: [number, number];
   ouverte?: boolean;
 }
 const tuiles: Tuile[] = [
-  { nom: "Ton site", port: "5173", couleur: "#2456f0", large: [-0.39, -0.2], etroit: [-0.35, -0.36], ouverte: true, trace: "M3 5.5h18v13H3zM3 9.5h18M6 7.5h.01M8.5 7.5h.01M10 12.5l-2 2 2 2M14 12.5l2 2-2 2" },
-  { nom: "Minecraft", port: "25565", couleur: "#14804a", large: [0.4, -0.16], etroit: [0.35, -0.365], ouverte: true, trace: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" },
-  { nom: "Un dossier", port: "8000", couleur: "#e2562c", large: [-0.31, 0.3], etroit: [-0.34, 0.27], ouverte: true, trace: "M3 6.5a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3h8A1.5 1.5 0 0 1 21 9.500v8a1.5 1.5 0 0 1-1.5 1.500h-15A1.5 1.5 0 0 1 3 17.500z" },
-  { nom: "SSH", port: "22", couleur: "#1c1c1e", large: [0.3, 0.31], etroit: [0.33, 0.29], trace: "M4 6l6 6-6 6M12.5 18.500H20" },
-  { nom: "Base de données", port: "5432", couleur: "#6d3fd4", large: [-0.42, 0.09], etroit: [0, -0.395], trace: "M4.5 6c0-1.7 3.4-3 7.5-3s7.5 1.3 7.5 3-3.4 3-7.5 3-7.5-1.3-7.5-3zM4.5 6v12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3" },
-  { nom: "Conteneur", port: "8080", couleur: "#0b7a94", large: [0.445, 0.12], etroit: [0, 0.35], trace: "M3 6.500h18v11H3zM7.5 9.500v5M12 9.500v5M16.5 9.500v5" },
-  { nom: "Bureau à distance", port: "3389", couleur: "#c02634", large: [-0.17, -0.36], etroit: [0.17, -0.3], trace: "M3 4.500h18v12H3zM9 20.500h6M12 16.500v4M9 8l5.5 2.2-2.3.9-.9 2.300z" },
-  { nom: "Photos", port: "2283", couleur: "#c22a80", large: [0.19, -0.37], etroit: [-0.17, -0.295], trace: "M3 5h18v14H3zM3 16l5-5 4.5 4.500L15.5 12l5.5 5M16 8.700h.01" },
-  { nom: "Films", port: "8096", couleur: "#3d4a5c", large: [0.02, 0.4], etroit: [-0.18, 0.4], trace: "M3 5h18v14H3zM10 9l5 3-5 3z" },
+  { nom: "Ton site", port: "5173", outil: "site", large: [-0.39, -0.2], etroit: [-0.35, -0.36], ouverte: true },
+  { nom: "Minecraft", port: "25565", outil: "jeu", large: [0.4, -0.16], etroit: [0.35, -0.365], ouverte: true },
+  { nom: "Un dossier", port: "8000", outil: "dossier", large: [-0.31, 0.3], etroit: [-0.34, 0.27], ouverte: true },
+  { nom: "SSH", port: "22", outil: "ssh", large: [0.3, 0.31], etroit: [0.33, 0.29] },
+  { nom: "Base de données", port: "5432", outil: "base", large: [-0.42, 0.09], etroit: [0, -0.395] },
+  { nom: "Conteneur", port: "8080", outil: "conteneur", large: [0.445, 0.12], etroit: [0, 0.35] },
+  { nom: "Bureau à distance", port: "3389", outil: "bureau", large: [-0.17, -0.36], etroit: [0.17, -0.3] },
+  { nom: "Photos", port: "2283", outil: "photos", large: [0.19, -0.37], etroit: [-0.17, -0.295] },
+  { nom: "Films", port: "8096", outil: "films", large: [0.02, 0.4], etroit: [-0.18, 0.4] },
 ];
 const etapes = [
   "Tout passe par Loquet. Rien n’entre tout seul.",
@@ -69,17 +70,17 @@ const etapes = [
       </svg>
       <div class="minuterie"><span>2 h 00</span></div>
       {
-        tuiles.map(({ nom, port, couleur, trace, large, etroit, ouverte }) => (
+        tuiles.map(({ nom, port, outil, large, etroit, ouverte }) => (
           <div
             class="tuile"
             data-ouverte={ouverte}
             data-large={large.join()}
             data-etroit={etroit.join()}
-            style={`--c:${couleur};--lx:${large[0]};--ly:${large[1]};--ex:${etroit[0]};--ey:${etroit[1]}`}
+            style={`--c:${outils[outil][0]};--lx:${large[0]};--ly:${large[1]};--ex:${etroit[0]};--ey:${etroit[1]}`}
           >
             <div class="flotte">
               <svg viewBox="0 0 24 24">
-                <path d={trace} />
+                <path d={outils[outil][1]} />
               </svg>
               <span>
                 {nom} <b>{port}</b>

@@ -1,0 +1,105 @@
+---
+title: Options NixOS
+description: Tout ce que tu peux écrire sous services.loquet.
+outil: reglages
+---
+
+Seules les deux premières lignes sont nécessaires. Le reste peut se faire avec la commande `loquet`.
+
+```nix
+services.loquet = {
+  enable = true;
+  users = [ "alice" ];
+};
+```
+
+## Général
+
+| Option | Rôle | Par défaut |
+| --- | --- | --- |
+| `enable` | Active Loquet | `false` |
+| `users` | Les comptes qui peuvent utiliser la commande. Root le peut toujours | aucun |
+| `memberPage.enable` | Une page web où chaque membre voit ce qui lui est ouvert | `false` |
+| `memberPage.port` | Son port. Ceux de 8000 à 8999 sont réservés aux partages | `7070` |
+| `tray.enable` | Une icône dans la barre du bureau | `false` |
+| `tray.terminal` | La commande qui ouvre un terminal depuis l'icône | ton terminal préféré |
+
+Loquet active nftables. Il refuse de construire le système si l'un de ses liens est aussi dans `networking.firewall.trustedInterfaces`.
+
+## Un lien : `links.<nom>`
+
+Un exemple complet est dans [Garder un accès ouvert](/cas/acces-permanent/).
+
+| Option | Rôle | Par défaut |
+| --- | --- | --- |
+| `addresses` | Les adresses de ce PC sur le lien | à remplir |
+| `privateKeyFile` | Le fichier qui contient la clé privée, hors du Nix store | à remplir |
+| `server.publicKey` | La clé publique du serveur ou de l'autre bout | à remplir |
+| `server.endpoint` | Son adresse et son port. Absent, c'est lui qui appelle ce PC | aucun |
+| `server.presharedKeyFile` | Le fichier de la clé partagée, s'il y en a une | aucun |
+| `server.relay` | Le serveur est un relais de Loquet | `false` |
+| `listenPort` | Le port UDP où attendre l'autre bout. À ouvrir toi-même dans le pare-feu | aucun |
+| `autoStart` | Démarre avec le système. Sinon, à toi de le lancer avec `loquet-link-<nom>.service` | `true` |
+| `mtu` | La taille maximale des paquets | celle du noyau |
+| `fullTunnel.allow` | Permet `loquet vpn on` par ce lien | `false` |
+| `fullTunnel.dns` | Les serveurs DNS pendant le tunnel | ceux du PC |
+| `fullTunnel.allowLan` | Garde le réseau local joignable pendant le tunnel | `true` |
+| `fullTunnel.onFailure` | Si le tunnel tombe : `"block"` bloque Internet, `"direct"` le laisse passer | `"block"` |
+| `startAwayFrom.gateway` | Démarre le lien partout, sauf derrière cette box : son adresse | aucun |
+| `startAwayFrom.mac` | L'adresse MAC de cette même box | aucun |
+
+`startAwayFrom` remplace `autoStart`.
+
+## Un groupe permanent : `groups.<nom>`
+
+```nix
+services.loquet.groups.web = {
+  link = "wg-amis";
+  members.bob = {
+    devices.pc-bob.addresses = [ "10.90.0.4" ];
+    incoming.tcp = [ 5173 ];        # pour lui seul
+  };
+  incoming = {
+    tcp = [
+      80
+      { from = 3000; to = 3999; except = [ "T3 Code" ]; }
+    ];
+    services = [ "Minecraft" ];
+  };
+};
+```
+
+| Option | Rôle |
+| --- | --- |
+| `link` | Le lien par lequel on joint les membres |
+| `members.<nom>.devices.<nom>.addresses` | Les adresses de chaque appareil |
+| `members.<nom>.devices.<nom>.publicKey` | Sa clé publique, avec un relais |
+| `members.<nom>.primaryDevice` | L'appareil où mène le nom du membre, s'il en a plusieurs |
+| `members.<nom>.incoming`, `outgoing` | Des autorisations pour cette personne seulement |
+| `incoming.tcp`, `incoming.udp` | Les ports et plages que les membres joignent ici |
+| `incoming.services` | La même chose, par nom de service |
+| `outgoing` | Ce que ce PC joint chez eux. Absent, tout est permis |
+
+Un groupe déclaré est ouvert dès le démarrage, sans mot de passe, même pour un accès sensible.
+
+## Tes machines : `ownDevices.<nom>`
+
+| Option | Rôle |
+| --- | --- |
+| `link` | Le lien WireGuard qui y mène |
+| `addresses` | Ses adresses sur ce lien |
+
+Tout est ouvert entre elles et ce PC. L'exemple complet : [Relier mes propres PC](/cas/relier-mes-pc/).
+
+## Un service : `services.<nom>`
+
+```nix
+services.loquet.services.Factorio.udp = [ 34197 ];
+```
+
+| Option | Rôle | Par défaut |
+| --- | --- | --- |
+| `tcp`, `udp` | Ses ports | aucun |
+| `sensitive` | Demande le mot de passe pour l'ouvrir | `false` |
+
+Un service qui porte le nom d'un de ceux fournis avec Loquet le remplace, et garde son caractère sensible.

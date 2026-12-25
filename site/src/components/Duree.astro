@@ -1,0 +1,103 @@
+---
+/** Ce qui se passe, dans l'ordre du temps. */
+interface Props {
+  moments: { quand: string; quoi: string; ouvert: boolean }[];
+}
+const { moments } = Astro.props;
+---
+
+<figure class="duree not-content">
+  <ol>
+    {
+      moments.map(({ quand, quoi, ouvert }) => (
+        <li data-ouvert={String(ouvert)}>
+          <strong>{quand}</strong>
+          <i aria-hidden="true" />
+          <span>{quoi}</span>
+        </li>
+      ))
+    }
+  </ol>
+</figure>
+
+<style>
+  .duree {
+    margin: 1.75rem 0;
+    container-type: inline-size;
+  }
+  ol {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: 1fr;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    display: grid;
+    grid-template-rows: auto auto 1fr;
+    gap: 0.6rem;
+    margin: 0 !important;
+    line-height: 1.35;
+    --c: var(--trait);
+  }
+  li[data-ouvert="true"] {
+    --c: var(--passe);
+  }
+  strong,
+  span {
+    padding-right: 1rem;
+  }
+  strong {
+    color: var(--sl-color-white);
+  }
+  span {
+    font-size: var(--sl-text-sm);
+  }
+  i {
+    position: relative;
+    height: 0.9rem;
+    background: var(--c);
+  }
+  li:first-child i {
+    border-radius: 0.45rem 0 0 0.45rem;
+  }
+  li:last-child i {
+    border-radius: 0 0.45rem 0.45rem 0;
+  }
+  li + li i::before {
+    content: "";
+    position: absolute;
+    left: -2px;
+    top: -0.3rem;
+    width: 4px;
+    height: 1.5rem;
+    border-radius: 2px;
+    background: var(--sl-color-white);
+  }
+  @container (max-width: 34rem) {
+    ol {
+      grid-auto-flow: row;
+      gap: 0.35rem;
+    }
+    li {
+      grid-template: "barre quand" "barre quoi" / 0.9rem 1fr;
+      gap: 0.1rem 0.9rem;
+    }
+    strong {
+      grid-area: quand;
+    }
+    span {
+      grid-area: quoi;
+      padding-bottom: 0.8rem;
+    }
+    i {
+      grid-area: barre;
+      height: auto;
+      border-radius: 0.45rem !important;
+    }
+    li + li i::before {
+      display: none;
+    }
+  }
+</style>

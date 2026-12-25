@@ -1,0 +1,74 @@
+---
+/** La grille des cas concrets. */
+import { situations } from "../situations";
+import Tuile from "./Tuile.astro";
+---
+
+<ul class="situations not-content">
+  {
+    situations.map(({ adresse, outil, nom, texte }) => (
+      <li>
+        <Tuile outil={outil} />
+        <div>
+          <a href={`/cas/${adresse}/`}>{nom}</a>
+          <p>{texte}</p>
+        </div>
+      </li>
+    ))
+  }
+</ul>
+
+<style>
+  .situations {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr));
+    gap: 0.5rem;
+    margin: 1.75rem -1rem;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    position: relative;
+    display: flex;
+    gap: 1.1rem;
+    margin: 0;
+    padding: 1rem;
+    border-radius: 1.1rem;
+    transition: background 0.15s;
+  }
+  li:hover {
+    background: var(--panneau);
+  }
+  li:hover :global(svg) {
+    scale: 1.12;
+  }
+  li :global(svg) {
+    transition: scale 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  a {
+    color: var(--sl-color-white);
+    font-size: 1.1rem;
+    font-weight: 700;
+    line-height: 1.3;
+    text-decoration: none;
+  }
+  /* Toute la case mène à la page. */
+  a::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: 1.1rem;
+  }
+  a:focus-visible {
+    outline: none;
+  }
+  a:focus-visible::after {
+    outline: 3px solid var(--sl-color-white);
+  }
+  p {
+    margin: 0.25rem 0 0;
+    font-size: 0.975rem;
+    line-height: 1.45;
+    color: var(--sl-color-gray-3);
+  }
+</style>

@@ -1,0 +1,76 @@
+---
+title: On t'a donné un accès
+description: Un ami utilise Loquet et t'ouvre quelque chose. Voici ce que ça veut dire pour toi.
+outil: cadeau
+tableOfContents:
+  maxHeadingLevel: 2
+---
+
+import Passage from "../../components/Passage.astro";
+
+Un ami t'a envoyé une adresse, un QR code ou un code qui commence par `loquet1-`. Tu n'as pas besoin de comprendre les réseaux.
+
+<Passage
+  chez="Le PC de ton ami"
+  qui="Toi"
+  acces={[
+    { quoi: "Ce qu'il t'ouvre", passe: true, mot: "pour un temps" },
+    { quoi: "Tout le reste", passe: false, mot: "fermé" },
+  ]}
+/>
+
+## Tu as reçu un QR code
+
+1. Installe l'application gratuite **WireGuard**, depuis le magasin d'applications de ton téléphone.
+2. Ouvre-la, touche « + », puis « Scanner un QR code ».
+3. Active le tunnel qui apparaît.
+
+Garde ce code pour toi : c'est une clé. Quelqu'un d'autre pourrait se faire passer pour ton téléphone.
+
+## Tu as reçu un fichier `.conf`
+
+Sur Windows, macOS ou Linux, installe [WireGuard](https://www.wireguard.com/install/), importe le fichier, puis active le tunnel. Efface ensuite le fichier : il contient ta clé.
+
+## Tu as reçu un code `loquet1-`
+
+Il faut Loquet, donc un PC sous NixOS. Suis l'étape 1 de [Commencer](/commencer/), puis lance :
+
+```sh
+loquet relay join
+```
+
+Colle le code et tape ton mot de passe. Pour avoir ensuite le droit d'appeler ton ami :
+
+```sh
+loquet open relais
+```
+
+Tu n'as pas NixOS ? Demande-lui plutôt un QR code ou un fichier.
+
+## Tu as reçu une adresse
+
+Elle ressemble à `http://10.20.0.2:8000`. Active d'abord le tunnel, puis ouvre-la dans ton navigateur, en entier, avec les chiffres après les deux-points.
+
+Ton ami a peut-être activé une page qui montre tout ce qui t'est ouvert. Essaie la même adresse, avec `7070` à la fin : `http://10.20.0.2:7070`.
+
+## Tes questions
+
+### Est-ce que mon ami voit ce que je fais sur Internet ?
+
+Non. Seuls les échanges avec son PC passent par ce tunnel. Le reste de ton Internet ne change pas.
+
+### Peut-il entrer sur ma machine ?
+
+Son PC peut appeler le tien, comme n'importe quelle machine d'un même réseau. C'est ton pare-feu qui décide de répondre. Un téléphone ne propose en général rien à joindre. Si tu as Loquet, tout est fermé tant que tu n'ouvres rien.
+
+### Pourquoi ça marchait hier, et plus aujourd'hui ?
+
+Les accès ont une fin. Demande-lui de rouvrir.
+
+### Mon téléphone n'a plus Internet !
+
+Ton système a sans doute mis ce VPN en « permanent », comme le fait GrapheneOS. Dans les réglages du VPN, désactive « VPN permanent » et « Bloquer les connexions sans VPN ».
+
+### Je n'en ai plus besoin.
+
+Désactive le tunnel, ou supprime-le de l'application. Préviens ton ami, pour qu'il te retire aussi de son côté.

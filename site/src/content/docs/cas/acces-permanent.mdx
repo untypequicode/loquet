@@ -1,0 +1,80 @@
+---
+title: Garder un accès ouvert
+description: Un groupe écrit dans ta configuration NixOS, actif dès le démarrage.
+outil: permanent
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+
+Certains accès doivent durer : un site pour ta famille, un serveur de jeu toujours allumé. Plutôt que de l'ouvrir chaque jour, écris-le dans NixOS. C'est un **groupe permanent**.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Ton site", port: "80, 443", passe: true, mot: "dès le démarrage" },
+    { quoi: "Tout le reste", passe: false, mot: "fermé" },
+  ]}
+/>
+
+<EnBref
+  qui="Les membres écrits dans la configuration"
+  quoi="Ce qui y est autorisé"
+  moi="Tout chez eux, sauf si tu écris outgoing"
+  duree="Toujours, même après un redémarrage"
+  annuler="loquet close web, jusqu'au prochain redémarrage"
+/>
+
+## L'écrire
+
+```nix
+services.loquet = {
+  links.wg-amis = {
+    addresses = [ "10.90.0.2" ];
+    privateKeyFile = "/etc/secrets/wg-amis.key";    # jamais la clé elle-même
+    server = {
+      publicKey = "…";
+      endpoint = "vpn.example.org:51820";
+    };
+  };
+
+  groups.web = {
+    link = "wg-amis";
+    members.bob.devices.pc-bob.addresses = [ "10.90.0.4" ];
+    incoming.tcp = [ 80 443 ];
+  };
+};
+```
+
+Reconstruis ton système. Le groupe est actif, et le restera :
+
+<Sortie nom="nixos-statut" titre="loquet status" parties={["web"]} />
+
+## Ce qui change
+
+- **Il se modifie dans NixOS seulement.** `loquet member add` refuse :
+
+  <Sortie nom="nixos-modifier" titre="loquet member add web chloé" />
+
+- **Il se ferme quand même.** `loquet close web` le coupe jusqu'à ce que tu le rouvres, ou jusqu'au redémarrage. `loquet open web` le rouvre sans limite de durée.
+- **Aucun mot de passe** n'est demandé, même pour un accès sensible comme SSH : tu as déjà eu besoin des droits root pour l'écrire. Réfléchis-y à deux fois.
+
+## Partir d'un groupe qui marche
+
+Tu as déjà créé et essayé un groupe à la main ? Loquet écrit le code :
+
+```sh
+loquet export-nix soirée > soiree.nix
+```
+
+<Sortie nom="export" titre="soiree.nix" />
+
+Importe ce fichier dans ta configuration, reconstruis le système, puis supprime l'ancien groupe avec `loquet group remove soirée`.
+
+:::note[Pas avec une invitation par le relais]
+La clé d'un lien créé par `loquet relay join` ne quitte jamais ton PC. Un tel groupe ne s'exporte pas. Pour un accès permanent par le relais, il faut déclarer les clés à la main : c'est expliqué dans le [README](https://github.com/untypequicode/loquet/blob/main/README.fr.md#sans-aucune-machine-joignable--le-relais).
+:::
+
+Toutes les options sont dans [Options NixOS](/nixos/).

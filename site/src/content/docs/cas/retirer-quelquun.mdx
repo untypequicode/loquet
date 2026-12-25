@@ -1,0 +1,85 @@
+---
+title: Retirer quelqu'un
+description: Une personne ou un appareil perdu n'entre plus, et sa clé ne vaut plus rien.
+outil: retirer
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+
+Fermer un groupe suffit pour ce soir. Mais Bob reste un membre, et entrera à la prochaine ouverture. Pour de bon, il faut le retirer.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Tout ton PC", passe: false, mot: "retiré" },
+    { quoi: "Sa machine", passe: false, mot: "retiré", sens: "sortant" },
+  ]}
+/>
+
+<EnBref
+  qui="Plus lui. Les autres membres ne changent pas"
+  quoi="Plus rien, tout de suite"
+  moi="Plus rien non plus"
+  duree="Pour toujours, sauf nouvelle invitation"
+  annuler="loquet relay invite bob"
+/>
+
+## Un appareil perdu ou volé
+
+Retire seulement cette machine. Les autres appareils de la personne gardent leurs accès :
+
+```sh
+loquet device remove chloé chloé-telephone
+```
+
+Cette commande n'affiche rien quand tout va bien. La clé de ce téléphone est aussi oubliée par le relais.
+
+## Une personne, d'un seul groupe
+
+```sh
+loquet member remove jeux bob
+```
+
+<Sortie nom="retirer-un-groupe" />
+
+Lis bien la réponse : Loquet te dit s'il est encore ailleurs.
+
+## Une personne, partout
+
+Retire-la de chacun de ses groupes, que `loquet status` affiche :
+
+```sh
+loquet member remove relais bob
+```
+
+<Sortie nom="retirer-partout" />
+
+Avec un relais, Loquet demande aussi au serveur de séparer vos deux PC. Si le serveur est éteint, il réessaiera seul. Ton PC, lui, bloque déjà tout.
+
+## Selon le lien
+
+| Bob te joignait par | Il reste à faire |
+| --- | --- |
+| Le relais | rien |
+| Une config WireGuard importée | supprimer aussi sa config sur le serveur WireGuard : lui seul peut couper sa clé |
+| Tailscale | arrêter aussi le partage dans ton compte Tailscale |
+| Un groupe écrit dans NixOS | le retirer de `services.loquet.groups`, puis reconstruire le système |
+
+## Supprimer tout un groupe
+
+```sh
+loquet group remove jeux
+```
+
+Les accès sont coupés tout de suite. Les personnes qui n'étaient dans aucun autre groupe sont oubliées.
+
+## Quitter un relais
+
+Retire d'abord les membres que tu joins par lui, puis oublie le lien et sa clé :
+
+```sh
+loquet link remove lq-relais
+```

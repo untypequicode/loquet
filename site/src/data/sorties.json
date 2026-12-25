@@ -1,0 +1,262 @@
+{
+  "relais-liste": {
+    "commande": "loquet relay list",
+    "reponse": "lq-relais (10.20.0.2, 203.0.113.10:51877), tu l'administres\n  bob: bob-pc-bob"
+  },
+  "statut-debut": {
+    "commande": "loquet status",
+    "reponse": "relais (éteint)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    rien\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  bob: bob, bob-pc-bob (10.20.0.3)\n  bob-pc-bob: bob, bob-pc-bob (10.20.0.3)"
+  },
+  "lien-liste": {
+    "commande": "loquet link list",
+    "reponse": "lq-relais (10.20.0.2, 203.0.113.10:51877), relais"
+  },
+  "statut-chez-bob": {
+    "commande": "loquet status",
+    "reponse": "relais (éteint)\n  Membres\n    relais-mon-pc: relais-mon-pc-pc (10.20.0.2)\n  Entrant\n    rien\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  relais-mon-pc: relais-mon-pc, relais-mon-pc-pc (10.20.0.2)\n  relais-mon-pc-pc: relais-mon-pc, relais-mon-pc-pc (10.20.0.2)"
+  },
+  "site-local": {
+    "commande": "loquet check bob 5173",
+    "reponse": "Non : bob ne peut pas joindre TCP 5173 sur ce PC.\nL'accès est autorisé, mais le service n'écoute que sur ce PC (127.0.0.1).\nCe test ne voit pas les blocages sur la machine du membre."
+  },
+  "site-oui": {
+    "commande": "loquet check bob 5173",
+    "reponse": "Oui : bob peut joindre TCP 5173 sur ce PC.\nCe test ne voit pas les blocages sur la machine du membre."
+  },
+  "site-ferme": {
+    "commande": "loquet check bob 5173",
+    "reponse": "Non : bob ne peut pas joindre TCP 5173 sur ce PC.\nLe groupe « relais » est éteint, ou ouvert sans cet accès. Ouvre-le avec « loquet open ».\nCe test ne voit pas les blocages sur la machine du membre."
+  },
+  "minecraft-check": {
+    "commande": "loquet check bob 25565",
+    "reponse": "Oui : bob peut joindre TCP 25565 sur ce PC.\nCe test ne voit pas les blocages sur la machine du membre."
+  },
+  "minecraft-statut": {
+    "commande": "loquet status",
+    "reponse": "jeux (ouvert, encore 3 h)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    Minecraft (TCP 25565, UDP 19132)\n  Sortant\n    tout\n\nrelais (éteint)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    rien\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  bob: bob, bob-pc-bob (10.20.0.3)\n  bob-pc-bob: bob, bob-pc-bob (10.20.0.3)"
+  },
+  "minecraft-prolonge": {
+    "commande": "loquet status",
+    "reponse": "jeux (ouvert, encore 4 h)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    Minecraft (TCP 25565, UDP 19132)\n  Sortant\n    tout\n\nrelais (éteint)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    rien\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  bob: bob, bob-pc-bob (10.20.0.3)\n  bob-pc-bob: bob, bob-pc-bob (10.20.0.3)"
+  },
+  "ssh-trop-long": {
+    "commande": "loquet open relais --member bob in SSH --for 9h",
+    "reponse": "Accès sensible : SSH. Il ne s'ouvre que pour 8 h au maximum, prolongations comprises, et l'ouverture demandée ou en cours dure plus longtemps. Rien n'a changé."
+  },
+  "ssh-sans-mot-de-passe": {
+    "commande": "loquet extend relais --member bob in SSH",
+    "reponse": "Attention, accès sensible : SSH. Ton mot de passe est nécessaire.\nMot de passe non donné ou refusé. Rien n'a changé."
+  },
+  "partage": {
+    "commande": "loquet share /home/alice/maquette.html --with bob",
+    "reponse": "« maquette.html » est partagé avec bob, encore 2 h :\n  http://10.20.0.2:8000/maquette.html\n  http://mon-pc:8000/maquette.html  (si ce PC est connu là-bas sous ce nom)\nSeule cette page est partagée, sans ses images ni ses styles s'ils sont dans d'autres fichiers. Pour les donner aussi, partage son dossier."
+  },
+  "partage-dossier": {
+    "commande": "loquet share /home/alice/photos --with bob --for 1j",
+    "reponse": "« photos » est partagé avec bob, encore 1 j :\n  http://10.20.0.2:8001/\n  http://mon-pc:8001/  (si ce PC est connu là-bas sous ce nom)"
+  },
+  "partage-liste": {
+    "commande": "loquet share list",
+    "reponse": "1. /home/alice/maquette.html → bob, encore 2 h\n   http://10.20.0.2:8000/maquette.html\n   http://mon-pc:8000/maquette.html  (si ce PC est connu là-bas sous ce nom)\n2. /home/alice/photos → bob, encore 1 j\n   http://10.20.0.2:8001/\n   http://mon-pc:8001/  (si ce PC est connu là-bas sous ce nom)"
+  },
+  "partage-plusieurs": {
+    "commande": "loquet share extend",
+    "reponse": "Plusieurs partages correspondent. Donne le numéro d'un seul :\n1. /home/alice/maquette.html → bob, encore 2 h\n   http://10.20.0.2:8000/maquette.html\n   http://mon-pc:8000/maquette.html  (si ce PC est connu là-bas sous ce nom)\n2. /home/alice/photos → bob, encore 1 j\n   http://10.20.0.2:8001/\n   http://mon-pc:8001/  (si ce PC est connu là-bas sous ce nom)"
+  },
+  "partage-maison": {
+    "commande": "loquet share /home/alice --with bob",
+    "reponse": "Loquet ne partage ni la racine, ni un dossier personnel entier : il contient des clés et des mots de passe. Partage un dossier plus précis que /home/alice"
+  },
+  "partage-fini": {
+    "commande": "loquet share list",
+    "reponse": "Aucun partage en cours."
+  },
+  "seul-membre": {
+    "commande": "loquet status",
+    "reponse": "jeux (ouvert en partie)\n  Ouvertures\n    bob, encore 30 min\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    TCP 8080\n    Minecraft (TCP 25565, UDP 19132)\n  Sortant\n    tout\n\nrelais (éteint)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    rien\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  bob: bob, bob-pc-bob (10.20.0.3)\n  bob-pc-bob: bob, bob-pc-bob (10.20.0.3)"
+  },
+  "seul-port": {
+    "commande": "loquet status",
+    "reponse": "jeux (ouvert en partie)\n  Ouvertures\n    tous les membres, Entrant TCP 8080, encore 30 min\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    TCP 8080\n    Minecraft (TCP 25565, UDP 19132)\n  Sortant\n    tout\n\nrelais (éteint)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    rien\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  bob: bob, bob-pc-bob (10.20.0.3)\n  bob-pc-bob: bob, bob-pc-bob (10.20.0.3)"
+  },
+  "seul-port-check": {
+    "commande": "loquet check bob 25565",
+    "reponse": "Non : bob ne peut pas joindre TCP 25565 sur ce PC.\nLe groupe « jeux » est éteint, ou ouvert sans cet accès. Ouvre-le avec « loquet open ».\nCe test ne voit pas les blocages sur la machine du membre."
+  },
+  "jusquau-redemarrage": {
+    "commande": "loquet status",
+    "reponse": "jeux (ouvert, jusqu'au redémarrage)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    TCP 8080\n    Minecraft (TCP 25565, UDP 19132)\n  Sortant\n    tout\n\nrelais (éteint)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    rien\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  bob: bob, bob-pc-bob (10.20.0.3)\n  bob-pc-bob: bob, bob-pc-bob (10.20.0.3)"
+  },
+  "partie-plus-large": {
+    "commande": "loquet close jeux in tcp 8080",
+    "reponse": "Cet accès fait partie d'une ouverture plus large, que « loquet status » affiche. Ferme-la en entier. Rien n'a changé."
+  },
+  "sortant-limite": {
+    "commande": "loquet status",
+    "reponse": "jeux (éteint)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    Minecraft (TCP 25565, UDP 19132)\n  Sortant\n    tout\n\nrelais (ouvert, encore 2 h)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    rien\n  Sortant\n    TCP 8080\n\nNoms simples, sur ce PC seulement\n  bob: bob, bob-pc-bob (10.20.0.3)\n  bob-pc-bob: bob, bob-pc-bob (10.20.0.3)"
+  },
+  "telephone": {
+    "commande": "loquet relay phone chloé",
+    "reponse": "Le relais est contacté...\n« chloé-telephone » est ajouté, avec les mêmes accès que les autres appareils de ce membre. Le code n'est gardé nulle part : s'il n'a pas été lu, retire-le avec « loquet device remove <membre> chloé-telephone », puis recommence.\nCette config contient sa clé : ne la donne qu'à cette personne, puis efface-la."
+  },
+  "page-membre": {
+    "commande": "",
+    "reponse": "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta http-equiv=\"refresh\" content=\"15\">\n<title>Ouvert pour toi sur mon-pc</title>\n<style>:root{color-scheme:light dark;--line:#8883;--soft:light-dark(#595959,#a6a6a6);--link:light-dark(#7a1fa2,#d9a6f2)}*{box-sizing:border-box}body{font:1rem/1.5 system-ui,sans-serif;max-width:46rem;margin:0 auto;padding:1.5rem 1rem;background:light-dark(#fff,#161616);color:light-dark(#1b1b1b,#eee)}h1{font-size:1.35rem;overflow-wrap:anywhere;margin:0 0 1rem}ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}li{border-bottom:1px solid var(--line)}a{color:var(--link)}li a,li p{display:flex;gap:1rem;justify-content:space-between;padding:.65rem .25rem;margin:0;text-decoration:none}li a:hover span,li a:focus span{text-decoration:underline}a:focus-visible{outline:2px solid var(--link);outline-offset:-2px}li span{overflow-wrap:anywhere;min-width:0}small,footer{color:var(--soft);font-size:.875rem}small{white-space:nowrap;font-variant-numeric:tabular-nums}footer{margin-top:1.5rem}</style>\n</head>\n<body>\n<main>\n<h1>Ouvert pour toi sur mon-pc</h1>\n<ul>\n<li><a href=\"http://10.20.0.2:5173/\"><span>10.20.0.2:5173</span><small>encore 1 h</small></a>\n</ul>\n</main>\n<footer>Cette page se met à jour seule. Tu es le seul à voir celle-ci. Par Loquet.</footer>\n</body>\n</html>\n"
+  },
+  "telephone-statut": {
+    "commande": "loquet status",
+    "reponse": "jeux (éteint)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    Minecraft (TCP 25565, UDP 19132)\n  Sortant\n    tout\n\nrelais (ouvert, encore 1 h)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n    chloé: chloé-telephone (10.20.0.4)\n  Entrant\n    TCP 5173\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  bob: bob, bob-pc-bob (10.20.0.3)\n  bob-pc-bob: bob, bob-pc-bob (10.20.0.3)\n  chloe: chloé, chloé-telephone (10.20.0.4)\n  chloe-telephone: chloé, chloé-telephone (10.20.0.4)"
+  },
+  "invitation-attente": {
+    "commande": "loquet relay list",
+    "reponse": "lq-relais (10.20.0.2, 203.0.113.10:51877), tu l'administres\n  bob: bob-pc-bob\n  chloé: chloé-telephone\n  david: invité, pas encore de réponse (reste 1 h)"
+  },
+  "coupure": {
+    "commande": "loquet lockdown",
+    "reponse": "Tous les accès des groupes sont coupés, même après un redémarrage.\nPour lever la coupure : loquet lockdown --lift"
+  },
+  "coupure-statut": {
+    "commande": "loquet status",
+    "reponse": "COUPURE D'URGENCE : tous les accès des groupes sont coupés.\nPour la lever : loquet lockdown --lift\n\njeux (éteint)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n  Entrant\n    Minecraft (TCP 25565, UDP 19132)\n  Sortant\n    tout\n\nrelais (éteint)\n  Membres\n    bob: bob-pc-bob (10.20.0.3)\n    chloé: chloé-telephone (10.20.0.4)\n  Entrant\n    rien\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  bob: bob, bob-pc-bob (10.20.0.3)\n  bob-pc-bob: bob, bob-pc-bob (10.20.0.3)\n  chloe: chloé, chloé-telephone (10.20.0.4)\n  chloe-telephone: chloé, chloé-telephone (10.20.0.4)"
+  },
+  "coupure-check": {
+    "commande": "loquet check bob 25565",
+    "reponse": "Non : bob ne peut pas joindre TCP 25565 sur ce PC.\nLa coupure d'urgence est en cours. Pour la lever : loquet lockdown --lift\nCe test ne voit pas les blocages sur la machine du membre."
+  },
+  "coupure-ouvrir": {
+    "commande": "loquet open jeux",
+    "reponse": "Coupure d'urgence en cours : rien ne peut être ouvert. Lève-la d'abord avec « loquet lockdown --lift »."
+  },
+  "import": {
+    "commande": "loquet import /etc/maison.conf",
+    "reponse": "Lien « lq-maison » créé. Il démarre quand un groupe qui l'utilise est ouvert.\nPour y faire passer tout Internet : loquet vpn on lq-maison\nLa première fois, ton mot de passe est demandé.\nGardé\n  PrivateKey : chiffrée pour cette machine\n  Address : 10.91.0.2\n  DNS : 10.91.0.1 (pour le tunnel complet seulement)\n  Endpoint : 203.0.113.10:51820\nRemplacé\n  AllowedIPs : seulement les adresses des membres, et tout Internet pendant le tunnel complet\n  PersistentKeepalive : 25 s\n\n/etc/maison.conf contient toujours la clé en clair."
+  },
+  "vpn-liste": {
+    "commande": "loquet vpn",
+    "reponse": "lq-maison (203.0.113.10:51820): éteint"
+  },
+  "vpn-on": {
+    "commande": "loquet vpn on maison",
+    "reponse": "Tunnel complet (lq-maison)\n  actif : tout Internet passe par ce lien\n  DNS : 10.91.0.1, par le tunnel\n  IPv6 : bloquée vers Internet, car le tunnel n'en a pas\n  Réseau local : joignable"
+  },
+  "vpn-actif": {
+    "commande": "loquet vpn",
+    "reponse": "lq-maison (203.0.113.10:51820): actif : tout Internet passe par ce lien"
+  },
+  "vpn-relais": {
+    "commande": "loquet vpn on relais",
+    "reponse": "« lq-relais » passe par un relais, qui ne transmet que d'un PC à l'autre : il ne peut pas servir de tunnel complet. Rien n'a changé."
+  },
+  "vpn-off": {
+    "commande": "loquet vpn off",
+    "reponse": ""
+  },
+  "liens": {
+    "commande": "loquet link list",
+    "reponse": "lq-maison (10.91.0.2, 203.0.113.10:51820)\nlq-relais (10.20.0.2, 203.0.113.10:51877), relais"
+  },
+  "deux-liens": {
+    "commande": "loquet group add travail",
+    "reponse": ""
+  },
+  "sans-lien": {
+    "commande": "loquet open travail",
+    "reponse": "Loquet ne sait pas par quel lien joindre les membres de « travail ». Choisis-le avec « loquet group link <groupe> <lien> », parmi les liens importés et ceux de services.loquet.links."
+  },
+  "retirer-import": {
+    "commande": "loquet member remove travail emma",
+    "reponse": "Pense à supprimer la config de « emma » sur le serveur WireGuard."
+  },
+  "retirer-un-groupe": {
+    "commande": "loquet member remove jeux bob",
+    "reponse": "Ce membre est encore dans : relais."
+  },
+  "retirer-telephone": {
+    "commande": "loquet device remove chloé chloé-telephone",
+    "reponse": ""
+  },
+  "retirer-partout": {
+    "commande": "loquet member remove relais bob",
+    "reponse": "« bob » sera aussi retiré du relais, dès qu'il répond."
+  },
+  "retirer-statut": {
+    "commande": "loquet status",
+    "reponse": "jeux (éteint)\n  Membres\n    rien\n  Entrant\n    Minecraft (TCP 25565, UDP 19132)\n  Sortant\n    tout\n\nrelais (éteint)\n  Membres\n    chloé: aucun appareil\n  Entrant\n    rien\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  sans nom: chloé (aucune adresse utilisable)"
+  },
+  "services": {
+    "commande": "loquet service list",
+    "reponse": "API Docker (TCP 2375-2376), sensible\nBureau à distance (TCP 3389, 5900-5909, UDP 3389), sensible\nMinecraft (TCP 25565, UDP 19132)\nMongoDB (TCP 27017-27019), sensible\nMySQL (TCP 3306, 33060), sensible\nNFS (TCP 111, 2049, UDP 111, 2049), sensible\nPostgreSQL (TCP 5432), sensible\nRedis (TCP 6379), sensible\nSMB (TCP 139, 445, UDP 137-138), sensible\nSSH (TCP 22), sensible\nSite de dev (TCP 3000-3305, 3307-3388, 3390-3772, 3774-3999, 5173, 8000, 8080)\nSite web (TCP 80, 443, UDP 443)\nT3 Code (TCP 3773), sensible"
+  },
+  "service-ajoute": {
+    "commande": "loquet service add Factorio udp 34197",
+    "reponse": ""
+  },
+  "service-marque": {
+    "commande": "loquet service mark Blog",
+    "reponse": ""
+  },
+  "services-apres": {
+    "commande": "loquet service list",
+    "reponse": "API Docker (TCP 2375-2376), sensible\nBlog (TCP 4000-4004, 4006-4010), sensible\nBureau à distance (TCP 3389, 5900-5909, UDP 3389), sensible\nFactorio (UDP 34197)\nMinecraft (TCP 25565, UDP 19132)\nMongoDB (TCP 27017-27019), sensible\nMySQL (TCP 3306, 33060), sensible\nNFS (TCP 111, 2049, UDP 111, 2049), sensible\nPostgreSQL (TCP 5432), sensible\nRedis (TCP 6379), sensible\nSMB (TCP 139, 445, UDP 137-138), sensible\nSSH (TCP 22), sensible\nSite de dev (TCP 3000-3305, 3307-3388, 3390-3772, 3774-3999, 5173, 8000, 8080)\nSite web (TCP 80, 443, UDP 443)\nT3 Code (TCP 3773), sensible"
+  },
+  "service-demarque": {
+    "commande": "loquet service unmark Blog",
+    "reponse": "Attention, accès sensible : Blog. Ton mot de passe est nécessaire.\nMot de passe non donné ou refusé. Rien n'a changé."
+  },
+  "deux-appareils": {
+    "commande": "loquet status",
+    "reponse": "atelier (éteint)\n  Membres\n    emma: portable (10.90.0.9), tour (10.90.0.8, fd90::8)\n  Entrant\n    rien\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  emma: emma, tour (10.90.0.8, fd90::8)\n  portable: emma, portable (10.90.0.9)\n  tour: emma, tour (10.90.0.8, fd90::8)"
+  },
+  "plage": {
+    "commande": "loquet status",
+    "reponse": "atelier (éteint)\n  Membres\n    emma: portable (10.90.0.9)\n  Entrant\n    TCP 3000-3772, 3774-3999\n  Sortant\n    tout\n  Accès sensibles\n    Bureau à distance, MySQL\n\nNoms simples, sur ce PC seulement\n  emma: emma, portable (10.90.0.9)\n  portable: emma, portable (10.90.0.9)"
+  },
+  "docker-check": {
+    "commande": "loquet check bob 8080",
+    "reponse": "Impossible à dire : bob a l'autorisation de joindre TCP 8080 sur ce PC.\nCe PC envoie ce port ailleurs, sans doute vers un conteneur Docker, et Loquet ne voit pas si quelque chose y répond.\nCe test ne voit pas les blocages sur la machine du membre."
+  },
+  "rien-n-ecoute": {
+    "commande": "loquet check bob 8080",
+    "reponse": "Non : bob ne peut pas joindre TCP 8080 sur ce PC.\nL'accès est autorisé, mais aucun service n'écoute sur ce port.\nCe test ne voit pas les blocages sur la machine du membre."
+  },
+  "pas-autorise": {
+    "commande": "loquet check bob 9000",
+    "reponse": "Non : bob ne peut pas joindre TCP 9000 sur ce PC.\nAucune autorisation d'un groupe ouvert ne donne ce port. Ajoute-la avec « loquet permission add ».\nCe test ne voit pas les blocages sur la machine du membre."
+  },
+  "expire": {
+    "commande": "loquet check bob 8080",
+    "reponse": "Non : bob ne peut pas joindre TCP 8080 sur ce PC.\nL'ouverture du groupe « docker » a expiré. Rouvre-le avec « loquet open ».\nCe test ne voit pas les blocages sur la machine du membre."
+  },
+  "nixos-statut": {
+    "commande": "loquet status",
+    "reponse": "Mes PC (toujours ouvert)\n  portable (10.77.0.2)\n\nweb (permanent)\n  Membres\n    bob: pc-bob (10.90.0.4)\n  Entrant\n    TCP 80, 443\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  portable: Mes PC (10.77.0.2)\n  bob: bob, pc-bob (10.90.0.4)\n  pc-bob: bob, pc-bob (10.90.0.4)"
+  },
+  "nixos-modifier": {
+    "commande": "loquet member add web chloé",
+    "reponse": "Le groupe « web » est déclaré dans la config NixOS : modifie services.loquet.groups, puis reconstruis le système."
+  },
+  "nixos-deja-ouvert": {
+    "commande": "loquet open web --for 1h",
+    "reponse": "Le groupe permanent « web » est déjà ouvert, sans limite de durée."
+  },
+  "nixos-ferme": {
+    "commande": "loquet status",
+    "reponse": "Mes PC (toujours ouvert)\n  portable (10.77.0.2)\n\nweb (permanent, fermé)\n  Membres\n    bob: pc-bob (10.90.0.4)\n  Entrant\n    TCP 80, 443\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  portable: Mes PC (10.77.0.2)\n  bob: bob, pc-bob (10.90.0.4)\n  pc-bob: bob, pc-bob (10.90.0.4)"
+  },
+  "aide": {
+    "commande": "loquet --help",
+    "reponse": "Utilisation :\n  loquet                                              Ouvre l'interface dans le terminal\n  loquet status [--json]                              Affiche les groupes et leur état\n  loquet check <membre> [tcp|udp] <port> [--json]     Dit si le membre peut joindre ce port, et sinon pourquoi\n\n  loquet open <groupe> [--member <membre>] [<autorisation>] [--for <durée> | --until-reboot]\n  loquet extend <groupe> [--member <membre>] [<autorisation>] [--for <durée>]\n  loquet close <groupe> [--member <membre>] [<autorisation>]\n\n  loquet share <chemin> --with <membre, groupe, PC à toi ou mes-pc> [--for <durée>]\n                                                      Sert un fichier ou un dossier en lecture seule,\n                                                      2 h par défaut, et donne l'adresse à envoyer\n  loquet share list [--json]                          Affiche les partages en cours et leurs adresses\n  loquet share extend [<numéro ou nom>] [--for <durée>]\n  loquet share stop [<numéro ou nom>]                 Inutile de préciser s'il n'y en a qu'un\n\n  loquet lockdown                                     Coupe tous les groupes, même après un redémarrage\n  loquet lockdown --lift                              Lève la coupure, demande le mot de passe\n\n  loquet import <fichier> [--name <nom>]              Crée un lien depuis une config WireGuard\n  loquet link list                                    Affiche les liens importés et ceux de NixOS\n  loquet link remove <lien> [--force]                 Oublie un lien importé et sa clé\n\n  loquet relay join [--member <membre>] [--group <groupe>] [--name <nom du lien>]\n                                                      Demande le code reçu d'un relais ou d'un ami, et\n                                                      accepte l'invitation\n  loquet relay invite <membre> [--for <durée>] [--group <groupe>] [--relay <lien>]\n                                                      Donne un code à usage unique, valable 24 h par\n                                                      défaut. Demande le mot de passe\n  loquet relay phone <membre> [--group <groupe>] [--relay <lien>]\n                                                      Montre un QR code à lire avec l'application\n                                                      WireGuard d'un téléphone. Vers un fichier ou un\n                                                      autre programme, donne la config. Demande le mot\n                                                      de passe\n  loquet relay cancel <membre>                        Annule ce qui est en attente avec ce membre\n  loquet relay list                                   Affiche les relais, leurs membres et les invitations\n\n  loquet vpn on <lien>                                Fait passer tout Internet par ce lien, jusqu'à\n                                                      « vpn off » ou au redémarrage. Demande le mot de\n                                                      passe la première fois, pour un lien importé\n  loquet vpn off\n  loquet vpn [list] [--json]                          Affiche les liens qui peuvent le faire\n\n  loquet group add <groupe>                           Crée un groupe, éteint\n  loquet group rename <groupe> <nouveau nom>\n  loquet group link <groupe> <lien>                   Inutile s'il n'y a qu'un lien\n  loquet group remove <groupe>\n\n  loquet member add <groupe> <membre>                 Demande le mot de passe\n  loquet member remove <groupe> <membre>\n  loquet member primary <membre> <appareil>           L'appareil auquel mène le nom du membre\n\n  loquet device add <membre> <appareil> <adresse>...  Crée l'appareil ou complète ses adresses\n  loquet device rename <membre> <appareil> <nouveau nom>\n  loquet device remove <membre> <appareil> [<adresse>...]\n  loquet device attach <membre> <appareil> <appareil partagé>\n                                                      Associe un appareil partagé par Tailscale,\n                                                      parmi ceux de « status »\n  loquet device detach <membre> <appareil>            Retire son lien Tailscale\n  loquet device prefer <membre> <appareil> wireguard|tailscale\n                                                      Le lien auquel mène le nom de l'appareil\n\n  loquet permission add <groupe> [--member <membre>] in|out <cible>\n  loquet permission remove <groupe> [--member <membre>] in|out <cible>\n\n  loquet service list                                 Affiche le catalogue\n  loquet service add <service> tcp|udp <port>...      Crée le service ou complète ses ports\n  loquet service remove <service> [tcp|udp <port>...]\n  loquet service mark <service>                       Le traite comme un accès sensible\n  loquet service unmark <service>                     Demande le mot de passe\n\n  loquet export-nix <groupe>                          Écrit le code NixOS qui le rend permanent\n  loquet --version\n\n<durée> : 30min, 2h, 1h30... 2 h par défaut. Un groupe permanent fermé se rouvre sans limite.\n          « extend » ajoute 30 min par défaut à une ouverture en cours.\n<autorisation> : une seule des autorisations, écrite comme dans « permission add ».\n<cible> : tcp|udp <port>, ou le nom d'un service.\n<port> : un port (80) ou une plage (3000-3999). « --except <port ou service> » en retire\ndes ports, dans « permission » et « service add ».\nUn accès sensible, comme SSH, demande le mot de passe à chaque ouverture et prolongation,\npour 8 h au maximum.\nin : ce que les membres peuvent joindre sur ce PC. out : ce que ce PC peut joindre\nchez eux. Tout est permis en sortie jusqu'au premier port « out » du groupe, et\n« permission add <groupe> out all » rétablit cela.\nUn membre et un appareil se joignent aussi par leur nom (http://<appareil>:3000), sans\naccent, espace ni majuscule : « status » l'affiche.\ncheck : TCP par défaut. Rend 0 pour oui, 1 pour non, 2 sans réponse."
+  },
+  "version": {
+    "commande": "loquet --version",
+    "reponse": "loquet 1.2.0"
+  },
+  "export": {
+    "commande": "loquet export-nix soirée",
+    "reponse": "# Groupe « soirée » de Loquet. Importe ce fichier dans ta config NixOS et reconstruis le système :\n# le groupe devient permanent, actif dès le démarrage. Supprime ensuite celui de Loquet avec\n# « loquet group remove <groupe> ».\n{\n  services.loquet.groups.\"soirée\" = {\n    link = \"wg-amis\";\n    members = {\n      bob = {\n        devices.pc-bob.addresses = [ \"10.90.0.4\" ];\n        incoming.tcp = [ 5173 ];\n      };\n      \"chloé\".devices.\"pc-chloé\".addresses = [ \"10.90.0.5\" ];\n    };\n    incoming.services = [ \"Minecraft\" ];\n  };\n}"
+  },
+  "export-relais": {
+    "commande": "loquet export-nix jeux",
+    "reponse": "Le groupe « jeux » est joint par un relais rejoint avec une invitation. La clé de ce lien ne quitte jamais ce PC : le groupe ne peut pas être exporté."
+  }
+}

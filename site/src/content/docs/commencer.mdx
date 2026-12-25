@@ -1,12 +1,14 @@
 ---
 title: Commencer
 description: Installer Loquet, relier ton PC à celui d'un ami par un relais, et comprendre ce qui est ouvert à la fin.
+outil: depart
 ---
 
 import { Steps } from "@astrojs/starlight/components";
 import Demo from "../../components/Demo.astro";
 import Passage from "../../components/Passage.astro";
-import Relais from "../../components/Relais.astro";
+import Sortie from "../../components/Sortie.astro";
+import Etapes from "../../components/Etapes.astro";
 
 À la fin de cette page, ton PC et celui de Bob sont reliés, et **rien n'est encore ouvert**. Tu choisiras ensuite ce que Bob peut joindre.
 
@@ -20,7 +22,15 @@ import Relais from "../../components/Relais.astro";
 
 Ta box et celle de Bob refusent ce qui arrive d'Internet. Aucun des deux PC ne peut donc appeler l'autre. Le relais est un point de rendez-vous : chaque PC sort vers lui, et il fait passer les paquets de l'un à l'autre.
 
-<Relais legende="Le chiffrement va d'un PC à l'autre. Le relais transmet des paquets qu'il ne peut pas ouvrir, et ne décide d'aucun accès." />
+<Etapes
+  noeuds={[
+    { nom: "Ton PC", note: "chez toi, derrière ta box" },
+    { nom: "Le relais", note: "sur un serveur, ne peut rien lire", relais: true },
+    { nom: "Le PC de Bob", note: "chez Bob, derrière sa box" },
+  ]}
+  traits={["chiffré", "chiffré"]}
+  legende="Le chiffrement va d'un PC à l'autre. Le relais transmet des paquets qu'il ne peut pas ouvrir, et ne décide d'aucun accès."
+/>
 
 ## Les étapes
 
@@ -104,15 +114,7 @@ Ta box et celle de Bob refusent ce qui arrive d'Internet. Aucun des deux PC ne p
 
 `loquet status` montre ton nouveau groupe, `relais`, avec Bob dedans :
 
-```text title="loquet status"
-relais (éteint)
-  Membres
-    bob: bob-pc-bob (10.228.35.132)
-  Entrant
-    rien
-  Sortant
-    tout
-```
+<Sortie nom="statut-debut" titre="loquet status" parties={["relais"]} />
 
 <Passage
   qui="Bob"

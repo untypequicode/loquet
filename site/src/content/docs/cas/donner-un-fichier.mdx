@@ -1,0 +1,91 @@
+---
+title: Donner un fichier
+description: Un fichier ou un dossier s'ouvre dans le navigateur de ton ami. Aucun serveur à lancer.
+outil: dossier
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+import DonnerAdresse from "../../../partages/donner-adresse.mdx";
+
+Une commande suffit. Elle sert le fichier, ouvre l'accès à la bonne personne, et donne l'adresse à envoyer.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Ton fichier", port: "8000", passe: true, mot: "pendant 2 h" },
+    { quoi: "Tes autres fichiers", passe: false, mot: "fermé" },
+  ]}
+/>
+
+<EnBref
+  qui="Ceux que tu nommes après --with"
+  quoi="Ce fichier ou ce dossier, en lecture seule"
+  moi="Rien de plus"
+  duree="Deux heures. Il s'arrête aussi quand tu fermes ta session"
+  annuler="loquet share stop"
+/>
+
+## Partager
+
+```sh
+loquet share ./maquette.html --with bob
+```
+
+<Sortie nom="partage" />
+
+Envoie la première adresse à Bob : elle marche toujours. Il n'a pas besoin d'autre chose qu'un navigateur, à condition que vos machines soient reliées. S'il a Loquet, il doit aussi avoir fait `loquet open relais`.
+
+Pour un dossier, c'est pareil :
+
+```sh
+loquet share ./photos --with bob --for 1j
+```
+
+Bob voit la liste des fichiers, ou la page `index.html` s'il y en a une.
+
+<Demo scene="partage" titre="Partager, voir ses partages, puis arrêter" affiche={5} />
+
+Dans l'interface, tape `p`, ou glisse le fichier dans la fenêtre du terminal.
+
+## Avec qui ?
+
+| Après `--with` | Qui peut l'ouvrir |
+| --- | --- |
+| `bob` | Bob, sur tous ses appareils |
+| `jeux` | Tous les membres du groupe « jeux » |
+| `mes-pc` | Toutes tes machines |
+| `portable` | Une seule de tes machines |
+
+Le groupe n'a pas besoin d'être ouvert : un partage a sa propre ouverture. Mais fermer ce groupe, ou retirer Bob, arrête aussi ses partages.
+
+## Suivre et arrêter
+
+```sh
+loquet share list
+```
+
+<Sortie nom="partage-liste" />
+
+```sh
+loquet share extend photos --for 1h
+loquet share stop photos        # ou son numéro
+```
+
+S'il n'y a qu'un partage, `loquet share stop` suffit. Les téléchargements en cours sont coupés.
+
+## Ce qui n'est jamais partagé
+
+- Les fichiers cachés, comme `.env` ou `.git`.
+- Ce qui est hors du dossier, même par un lien symbolique.
+- Un dossier personnel entier. Loquet refuse, car il contient tes clés :
+
+<Sortie nom="partage-maison" titre="loquet share ~ --with bob" />
+
+## Bon à savoir
+
+- **Tu modifies un fichier partagé seul ?** Beaucoup d'éditeurs le remplacent par un nouveau : Bob ne le verra plus. Partage plutôt son dossier.
+- **Une page sans ses images ?** Un fichier partagé seul vient seul. Là aussi, partage le dossier.
+- **Bob a déjà tout téléchargé ?** Arrêter le partage n'efface rien chez lui.

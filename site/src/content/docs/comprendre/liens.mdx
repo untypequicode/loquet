@@ -1,0 +1,88 @@
+---
+title: Quel lien choisir
+description: Quatre façons de relier deux machines, et comment trouver la tienne.
+outil: lien
+---
+
+import Etapes from "../../../components/Etapes.astro";
+
+Le lien est le chemin entre ton PC et les autres. Il ne change rien à tes choix : quel que soit le lien, tout est fermé tant que tu n'as rien ouvert.
+
+| Ta situation | Le bon lien |
+| --- | --- |
+| Tu veux relier des amis, et tu as un petit serveur | **Le relais** |
+| On t'a donné un fichier WireGuard, par exemple celui d'une box | **Une config importée** |
+| Tes deux machines peuvent se joindre, chez toi par exemple | **Une liaison directe** |
+| Tu utilises déjà Tailscale | **Tailscale**, encore expérimental |
+
+Dans le doute, prends le relais : c'est le chemin de cette documentation.
+
+## Le relais
+
+<Etapes
+  noeuds={[
+    { nom: "Ton PC", note: "derrière ta box" },
+    { nom: "Le relais", note: "sur un serveur public", relais: true },
+    { nom: "Le PC de Bob", note: "derrière sa box" },
+  ]}
+  traits={["chiffré", "chiffré"]}
+/>
+
+- **Il faut** un serveur avec une adresse publique, Docker et un port UDP.
+- **Avantage** : aucune box à régler, et un simple code pour inviter quelqu'un.
+- **Limite** : tout passe par le serveur, donc son débit et sa distance comptent.
+- Il ne peut rien lire. Il voit seulement quels PC se parlent, et combien.
+
+Mise en place : [Commencer](/commencer/).
+
+## Une config WireGuard importée
+
+<Etapes
+  noeuds={[
+    { nom: "Ton PC", note: "avec le fichier reçu" },
+    { nom: "Le serveur WireGuard", note: "chez toi ou chez un ami", relais: true },
+    { nom: "Les autres", note: "reliés au même serveur" },
+  ]}
+  traits={["chiffré", "chiffré"]}
+  legende="Ici, le serveur déchiffre puis chiffre à nouveau : la personne qui l'administre peut voir ce qui passe."
+/>
+
+- **Il faut** un fichier `.conf`, que la personne qui tient le serveur te donne.
+- **Avantage** : rien à installer de plus. Ce lien peut aussi servir à [faire passer tout Internet](/cas/tout-internet/).
+- **Limite** : tu ajoutes l'adresse de chaque ami à la main.
+
+Mise en place : [Importer une config WireGuard](/cas/importer-wireguard/).
+
+## Une liaison directe
+
+<Etapes
+  noeuds={[
+    { nom: "Ton portable", note: "il appelle" },
+    { nom: "Ton PC fixe", note: "il attend, sur un port ouvert" },
+  ]}
+  traits={["chiffré"]}
+/>
+
+- **Il faut** que l'une des deux machines soit joignable, et l'écrire dans la configuration NixOS.
+- **Avantage** : le plus rapide, sans rien au milieu.
+- **Limite** : pas de code d'invitation. C'est surtout pour tes propres machines.
+
+Mise en place : [Relier mes propres PC](/cas/relier-mes-pc/).
+
+## Tailscale
+
+- **Il faut** un compte Tailscale, et `services.tailscale.enable` dans NixOS.
+- **Avantage** : tes machines se trouvent toutes seules, et entrent dans Mes PC.
+- **Limite** : c'est testé en machines virtuelles, pas encore avec de vrais comptes.
+
+Mise en place : [Utiliser Tailscale](/cas/tailscale/).
+
+## Plusieurs liens à la fois
+
+C'est possible. Chaque groupe est joint par un lien. S'il y en a plusieurs, choisis celui du groupe :
+
+```sh
+loquet group link travail lq-maison
+```
+
+`loquet link list` affiche les noms de tes liens.

@@ -1,0 +1,44 @@
+---
+/** Le titre d'une page, avec sa tuile et sa description. */
+import Tuile from "./Tuile.astro";
+
+const { title, description, outil } = Astro.locals.starlightRoute.entry.data;
+---
+
+<div class="titre">
+  {outil && <Tuile outil={outil} taille="clamp(3.75rem, 9vw, 5.75rem)" />}
+  <div>
+    <h1 id="_top">{title}</h1>
+    {description && <p>{description}</p>}
+  </div>
+</div>
+
+<style>
+  .titre {
+    display: flex;
+    gap: 1.25rem 1.75rem;
+    align-items: center;
+    color: #1c1c1e;
+  }
+  h1 {
+    margin: 0;
+    color: #1c1c1e;
+    font-size: clamp(2.1rem, 1.4rem + 2.4vw, 3.2rem);
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.05;
+  }
+  p {
+    max-width: 34rem;
+    margin: 0.7rem 0 0;
+    font-size: 1.125rem;
+    line-height: 1.45;
+    text-wrap: pretty;
+  }
+  @media (max-width: 40rem) {
+    .titre {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+</style>

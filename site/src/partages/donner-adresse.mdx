@@ -1,0 +1,15 @@
+Affiche ton adresse sur le lien :
+
+```sh
+loquet link list
+```
+
+La première adresse est la tienne, celle après la virgule est celle du relais. Donne donc à Bob : <code>{props.adresse}</code>
+
+**Si Bob a Loquet**, son PC bloque aussi ce qui sort. Il doit ouvrir le groupe où tu te trouves, `relais` s'il a accepté ton invitation :
+
+```sh title="Chez Bob"
+loquet open relais
+```
+
+Cela lui permet de te joindre, sans rien t'ouvrir chez lui. Avec l'application WireGuard, il lui suffit de l'activer.

@@ -1,12 +1,16 @@
 ---
 title: Montrer mon site à un ami
-description: Laisser une seule personne ouvrir le site que tu développes, pendant une heure, sans le mettre en ligne.
+description: Une seule personne ouvre le site que tu développes, pendant une heure, sans le mettre en ligne.
+outil: site
 ---
 
 import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
 import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+import DonnerAdresse from "../../../partages/donner-adresse.mdx";
 
-Tu développes un site sur ton PC, et tu veux que Bob l'ouvre dans son navigateur pendant une heure. Rien n'est mis en ligne : Bob vient le voir directement sur ton PC.
+Bob ouvre dans son navigateur le site que tu développes. Rien n'est mis en ligne : il vient le voir directement sur ton PC.
 
 <Passage
   qui="Bob"
@@ -16,7 +20,15 @@ Tu développes un site sur ton PC, et tu veux que Bob l'ouvre dans son navigateu
   ]}
 />
 
-**Avant de commencer**, Bob doit être relié à ton PC. Si ce n'est pas fait, suis [Commencer](/commencer/).
+<EnBref
+  qui="Bob, avec tous ses appareils que tu as ajoutés"
+  quoi="Le port 5173, rien d'autre"
+  moi="Rien de plus : cette ouverture ne marche que de Bob vers toi"
+  duree="Une heure, ou un redémarrage de ton PC"
+  annuler="loquet close relais"
+/>
+
+**Avant de commencer**, Bob doit être relié à ton PC : c'est la page [Commencer](/commencer/).
 
 ## Ouvrir
 
@@ -44,11 +56,7 @@ loquet check bob 5173
 
 La première fois, tu verras sans doute ceci :
 
-```text title="Résultat"
-Non : bob ne peut pas joindre TCP 5173 sur ce PC.
-L'accès est autorisé, mais le service n'écoute que sur ce PC (127.0.0.1).
-Ce test ne voit pas les blocages sur la machine du membre.
-```
+<Sortie nom="site-local" />
 
 Loquet laisse passer Bob, mais ton serveur de développement ne répond qu'à ton propre PC. C'est le réglage habituel de Vite, d'Astro et de beaucoup d'autres. Relance-le en lui demandant d'écouter partout :
 
@@ -58,10 +66,7 @@ npm run dev -- --host
 
 Refais le test :
 
-```text title="Résultat"
-Oui : bob peut joindre TCP 5173 sur ce PC.
-Ce test ne voit pas les blocages sur la machine du membre.
-```
+<Sortie nom="site-oui" />
 
 <Demo scene="site-ouvert" titre="Le test, ton adresse et l'accès ouvert" affiche={6} />
 
@@ -69,56 +74,23 @@ Ce test ne voit pas les blocages sur la machine du membre.
 Avec `--host`, ton site écoute aussi sur ton réseau local. Par défaut, le pare-feu de NixOS y bloque ce port. Si tu l'as désactivé ou si tu as ouvert ce port toi-même, les autres appareils de ta maison peuvent voir le site.
 :::
 
-## Donner l'adresse à Bob
+## Donner l'adresse
 
-Affiche ton adresse sur le lien :
-
-```sh
-loquet link list
-```
-
-```text title="Résultat"
-lq-relais (10.228.42.197, 203.0.113.10:51877), relais
-```
-
-La première adresse est la tienne, la seconde celle du relais. Bob ouvre donc `http://10.228.42.197:5173`, avec ton adresse à toi.
-
-**Si Bob a Loquet**, son PC bloque aussi ce qui sort. Il doit ouvrir le groupe où tu te trouves :
-
-```sh title="Chez Bob"
-loquet open relais
-```
-
-Cela lui permet de te joindre. Tu ne peux rien joindre chez lui, sauf ce qu'il a lui-même autorisé dans ce groupe. S'il utilise seulement l'application WireGuard, il n'a rien d'autre à faire que l'activer.
+<DonnerAdresse adresse="http://10.20.0.2:5173" />
 
 ## Prolonger ou arrêter
 
-Bob a besoin de plus de temps :
-
 ```sh
-loquet extend relais --member bob in tcp 5173 --for 30min
+loquet extend relais --member bob in tcp 5173 --for 30min   # plus de temps
+loquet close relais                                         # arrêter maintenant
 ```
 
-Tu veux arrêter maintenant :
-
-```sh
-loquet close relais
-```
-
-Cette dernière commande ferme tout le groupe `relais`, pas seulement ton site. Sans rien faire, l'accès se ferme au bout d'une heure, et les échanges en cours sont coupés. L'autorisation reste notée : la prochaine fois, un seul `loquet open` suffit.
-
-## En résumé
-
-| Question | Réponse |
-| --- | --- |
-| Qui peut entrer ? | Bob, et tous ses appareils que tu as ajoutés |
-| Que peut-il joindre ? | Le port 5173, rien d'autre |
-| Et moi, chez lui ? | Rien de plus : cette ouverture ne marche que de Bob vers toi |
-| Jusqu'à quand ? | Une heure, ou un redémarrage de ton PC |
-| Comment annuler ? | `loquet close relais` |
+`close relais` ferme tout le groupe, pas seulement ton site. Sans rien faire, l'accès se ferme au bout d'une heure. L'autorisation reste notée : la prochaine fois, un seul `loquet open` suffit.
 
 ## Bob ne voit toujours rien ?
 
 1. `loquet check bob 5173` répond non : la ligne suivante dit pourquoi.
 2. `loquet check` répond oui : le blocage est chez Bob. S'il a Loquet, son groupe est sans doute éteint. Sinon, son application WireGuard n'est peut-être pas activée.
 3. Bob voit « Blocked request » : ton serveur refuse les noms qu'il ne connaît pas. Utilise l'adresse en chiffres plutôt qu'un nom.
+
+Ton site est une simple page ou un dossier de fichiers ? [Donner un fichier](/cas/donner-un-fichier/) est plus rapide : il n'y a aucun serveur à lancer.

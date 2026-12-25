@@ -1,0 +1,92 @@
+---
+title: Jouer ce soir
+description: Tes amis rejoignent ton serveur Minecraft pour la soirée, puis tout se referme.
+outil: jeu
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+import DonnerAdresse from "../../../partages/donner-adresse.mdx";
+
+Tu héberges la partie sur ton PC. Tes amis s'y connectent, sans que ton serveur soit visible sur Internet.
+
+<Passage
+  qui="Tes amis"
+  acces={[
+    { quoi: "Minecraft", port: "25565", passe: true, mot: "pendant 3 h" },
+    { quoi: "Tout le reste", passe: false, mot: "fermé" },
+  ]}
+/>
+
+<EnBref
+  qui="Tous les membres du groupe « jeux »"
+  quoi="Minecraft : TCP 25565 et UDP 19132"
+  moi="Tout, si leur propre PC te laisse entrer"
+  duree="Trois heures, ou un redémarrage de ton PC"
+  annuler="loquet close jeux"
+/>
+
+## Préparer le groupe, une seule fois
+
+Un groupe à part évite d'ouvrir le jeu à des gens qui n'ont rien à y faire :
+
+```sh
+loquet group add jeux
+loquet member add jeux bob             # demande ton mot de passe
+loquet permission add jeux in Minecraft
+```
+
+Bob est déjà relié à ton PC : Loquet reconnaît ses appareils. Pour un ami qui ne l'est pas encore, invite-le directement dans ce groupe :
+
+```sh
+loquet relay invite chloé --group jeux
+```
+
+`Minecraft` est un service que Loquet connaît. `loquet service list` montre les autres.
+
+## Ouvrir pour la soirée
+
+Lance ton serveur Minecraft, puis :
+
+```sh
+loquet open jeux --for 3h
+loquet check bob 25565
+```
+
+<Sortie nom="minecraft-check" />
+
+`loquet status` montre le groupe ouvert et le temps qui reste :
+
+<Sortie nom="minecraft-statut" titre="loquet status" parties={["jeux"]} />
+
+## Donner l'adresse
+
+<DonnerAdresse adresse="10.20.0.2:25565" />
+
+Chacun l'écrit dans « Connexion directe » ou « Ajouter un serveur ».
+
+## Prolonger ou arrêter
+
+```sh
+loquet extend jeux --for 1h
+loquet close jeux
+```
+
+À la fin, les joueurs encore connectés sont coupés. Préviens-les, ou prolonge.
+
+## Un autre jeu ?
+
+Cherche son port dans sa documentation, puis donne-lui un nom :
+
+```sh
+loquet service add Factorio udp 34197
+loquet permission add jeux in Factorio
+```
+
+## Ça ne marche pas ?
+
+- **« aucun service n'écoute sur ce port »** : le serveur n'est pas lancé, ou il utilise un autre port.
+- **« le service n'écoute que sur… »** : dans `server.properties`, laisse `server-ip=` vide, puis relance le serveur.
+- **`check` dit oui, mais Bob ne se connecte pas** : son groupe est éteint chez lui, ou il n'a pas la même version du jeu.

@@ -1,0 +1,85 @@
+---
+title: Inviter un ami
+description: Un code qui sert une fois relie vos deux PC, sans rien ouvrir.
+outil: ami
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+import DonnerAdresse from "../../../partages/donner-adresse.mdx";
+
+Une invitation fait de vous deux des membres l'un chez l'autre. Vos machines peuvent alors se parler, mais **tout reste fermé** des deux côtés.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Ton PC", passe: false, mot: "rien d'autorisé" },
+    { quoi: "Le sien", passe: false, mot: "rien d'autorisé", sens: "sortant" },
+  ]}
+/>
+
+<EnBref
+  qui="Personne encore : une invitation n'ouvre rien"
+  quoi="Rien, tant que tu n'as rien autorisé"
+  moi="Rien, tant que Bob n'a rien autorisé"
+  duree="Le code sert une fois, pendant 24 heures"
+  annuler="loquet relay cancel bob"
+/>
+
+## Inviter
+
+```sh
+loquet relay invite bob
+```
+
+Loquet demande ton mot de passe, puis affiche un code qui commence par `loquet1-`. Envoie-le à Bob par un moyen sûr, comme une messagerie chiffrée. **La première personne qui s'en sert prend sa place.**
+
+Quelques variantes :
+
+```sh
+loquet relay invite bob --for 1h          # un code qui expire vite
+loquet relay invite bob --group jeux      # directement dans un autre groupe
+```
+
+## Accepter
+
+Bob a besoin de Loquet sur son PC. Il lance :
+
+```sh title="Chez Bob"
+loquet relay join
+```
+
+Il colle le code et tape son mot de passe. Tu deviens un membre chez lui, sous le nom `relais-` suivi du nom de ton PC. S'il préfère un autre nom :
+
+```sh title="Chez Bob"
+loquet relay join --member alice
+```
+
+Si Bob n'a pas Loquet, passe par un [QR code ou un fichier](/cas/relier-un-telephone/).
+
+## Voir où ça en est
+
+```sh
+loquet relay list
+```
+
+<Sortie nom="invitation-attente" />
+
+Ton PC ou celui de Bob est éteint ? Rien n'est perdu : tout se termine seul quand les deux seront allumés.
+
+## Qui peut inviter qui ?
+
+Le premier PC entré sur le relais, avec le code du serveur, l'administre. Lui seul peut faire venir quelqu'un de nouveau. Les autres peuvent se relier entre eux, avec leur propre `loquet relay invite`.
+
+Tes amis ne se voient pas : chaque lien relie deux PC, pas toute la bande.
+
+## Ça ne marche pas ?
+
+| Message | Que faire |
+| --- | --- |
+| « Cette invitation ne vaut plus rien » | Elle a servi, expiré ou été annulée. Refais-en une. Si Bob dit ne pas l'avoir utilisée, quelqu'un d'autre l'a fait : [retire ce membre](/cas/retirer-quelquun/) tout de suite. |
+| « Ce n'est pas un code d'invitation » | Il manque un morceau. Copie le code en entier. |
+| « Le relais ne répond pas » | Vérifie que le serveur tourne, et que son port UDP 51877 est ouvert. |
+| « Cette invitation ne marche que pour un PC déjà sur ce relais » | La personne qui t'invite n'administre pas le relais. Demande un code à celle qui l'administre. |

@@ -1,0 +1,70 @@
+---
+title: Tout couper
+description: Un doute, une erreur ? Une commande ferme tout, d'un coup.
+outil: coupure
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+
+```sh
+loquet lockdown
+```
+
+C'est la **coupure d'urgence**. Dans l'interface, c'est la touche `!`.
+
+<Passage
+  qui="Tout le monde"
+  acces={[
+    { quoi: "Tes sites et tes jeux", passe: false, mot: "coupé" },
+    { quoi: "Tes partages", passe: false, mot: "coupé" },
+    { quoi: "Leurs machines", passe: false, mot: "coupé", sens: "sortant" },
+  ]}
+/>
+
+<EnBref
+  qui="Plus personne, sauf Mes PC"
+  quoi="Plus rien"
+  moi="Plus rien non plus"
+  duree="Jusqu'à ce que tu la lèves, même après un redémarrage"
+  annuler="loquet lockdown --lift"
+/>
+
+Aucun mot de passe n'est demandé pour couper, et les échanges en cours s'arrêtent tout de suite.
+
+<Sortie nom="coupure" />
+
+<Demo scene="coupure" titre="Couper, vérifier, puis lever la coupure" affiche={4} />
+
+## Pendant la coupure
+
+Rien ne peut être ouvert, même par erreur :
+
+<Sortie nom="coupure-ouvrir" titre="loquet open jeux" />
+
+Deux choses continuent, exprès :
+
+- **Mes PC** : tes propres machines se joignent toujours, pour que tu puisses venir réparer.
+- **Le tunnel complet** : il ne laisse entrer personne. Pour l'arrêter, `loquet vpn off`.
+
+## Lever la coupure
+
+```sh
+loquet lockdown --lift     # demande ton mot de passe
+```
+
+Tout ne revient pas :
+
+| | Après la levée |
+| --- | --- |
+| Les ouvertures en cours | **perdues** : refais `loquet open` |
+| Les groupes permanents | reviennent, sauf ceux que tu avais fermés |
+| Les partages pas encore finis | reviennent |
+
+## Couper ou fermer ?
+
+Pour un seul groupe, `loquet close jeux` suffit. La coupure sert quand tu ne sais plus ce qui est ouvert, ou quand quelque chose t'inquiète.
+
+Si tu penses qu'une clé a fuité, coupe d'abord, puis [retire la personne](/cas/retirer-quelquun/).

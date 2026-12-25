@@ -1,6 +1,7 @@
 import { satteri } from "@astrojs/markdown-satteri";
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
+import { situations } from "./src/situations.ts";
 import { typographie } from "./typographie.mjs";
 
 const depot = "https://github.com/untypequicode/loquet";
@@ -52,10 +53,28 @@ export default defineConfig({
         defaultProps: { wrap: true, overridesByLang: { sh: { frame: "code" } } },
         styleOverrides: { borderRadius: "0.5rem" },
       },
-      components: { Hero: "./src/components/Accueil.astro" },
+      components: {
+        Hero: "./src/components/Accueil.astro",
+        PageTitle: "./src/components/Titre.astro",
+      },
       sidebar: [
-        { slug: "commencer" },
-        { label: "Je veux…", items: [{ slug: "cas/montrer-mon-site" }] },
+        "commencer",
+        {
+          label: "Comprendre",
+          items: ["idees", "sens", "liens", "durees", "acces-sensibles", "securite"].map(
+            (page) => `comprendre/${page}`,
+          ),
+        },
+        {
+          label: "Je veux…",
+          items: [
+            { slug: "cas", label: "Toutes les situations" },
+            ...situations.map(({ adresse, nom }) => ({ slug: `cas/${adresse}`, label: nom })),
+          ],
+        },
+        "invite",
+        "depannage",
+        { label: "Référence", items: ["commandes", "interface", "nixos"] },
       ],
     }),
   ],

@@ -1,0 +1,102 @@
+---
+title: Tout passer par un serveur
+description: Au café ou à l'hôtel, tout ton trafic passe par chez toi.
+outil: globe
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Etapes from "../../../components/Etapes.astro";
+import Sortie from "../../../components/Sortie.astro";
+
+Sur un Wi-Fi que tu ne connais pas, tu peux faire passer tout Internet par un serveur de confiance, comme la box de ta maison. Loquet appelle cela un **tunnel complet**.
+
+<Etapes
+  noeuds={[
+    { nom: "Ton PC", note: "au café" },
+    { nom: "Ta maison", note: "le serveur WireGuard", relais: true },
+    { nom: "Internet", note: "te voit comme si tu étais chez toi" },
+  ]}
+  traits={["chiffré", "normal"]}
+/>
+
+<EnBref
+  qui="Personne : c'est une sortie, pas un accès"
+  quoi="Rien. Le tunnel n'ouvre aucun port chez toi"
+  moi="Tout Internet, par le serveur"
+  duree="Jusqu'à vpn off, ou un redémarrage"
+  annuler="loquet vpn off"
+/>
+
+## Il te faut
+
+Une configuration WireGuard qui accepte tout Internet. Beaucoup de box et de routeurs en créent une. Elle contient cette ligne :
+
+```ini
+AllowedIPs = 0.0.0.0/0
+```
+
+Le relais de Loquet **ne peut pas** servir à cela : il ne transmet que d'un PC à l'autre.
+
+## Importer, une seule fois
+
+```sh
+loquet import ~/maison.conf
+```
+
+<Sortie nom="import" />
+
+## Allumer et éteindre
+
+```sh
+loquet vpn on maison      # la première fois, demande ton mot de passe
+loquet vpn                # l'état
+loquet vpn off
+```
+
+<Sortie nom="vpn-actif" titre="loquet vpn" />
+
+<Demo scene="vpn" titre="Allumer puis éteindre le tunnel complet" affiche={5} />
+
+## Si le serveur ne répond plus
+
+**Internet est bloqué**, exprès, jusqu'à son retour : rien ne passe à côté sans que tu le saches. Pour retrouver Internet tout de suite, fais `loquet vpn off`.
+
+Tes amis et tes propres machines gardent leurs connexions. La coupure d'urgence, elle, n'arrête pas le tunnel.
+
+## Le Wi-Fi demande de se connecter sur une page ?
+
+Le tunnel empêche d'atteindre cette page. Éteins-le, connecte-toi au Wi-Fi, puis rallume-le.
+
+## Bon à savoir
+
+- **IPv6** : si ton serveur n'en a pas, elle est bloquée pendant le tunnel, pour ne pas passer à côté.
+- **Réseau local** : l'imprimante et le NAS du lieu où tu es restent joignables. Un réseau aux mêmes adresses que chez toi passe avant le tien.
+- **Téléchargements en cours** : ils s'arrêtent quand tu allumes ou éteins le tunnel.
+
+## Démarrer le lien loin de chez toi
+
+Pour joindre les machines de ta maison quand tu n'y es pas, un lien peut démarrer partout, sauf sur ton réseau. Loquet le reconnaît à l'adresse de ta box et à son adresse MAC :
+
+```nix
+services.loquet.links.wg-maison = {
+  addresses = [ "10.91.0.2" ];
+  privateKeyFile = "/etc/secrets/wg-maison.key";
+  server = {
+    publicKey = "…";
+    endpoint = "vpn.example.org:51820";
+  };
+  fullTunnel = {
+    allow = true;
+    dns = [ "10.91.0.1" ];
+    # allowLan = false;       coupe aussi le réseau local
+    # onFailure = "direct";   laisse passer Internet si le tunnel tombe
+  };
+  startAwayFrom = {
+    gateway = "192.168.1.254";
+    mac = "00:00:5e:00:53:01";
+  };
+};
+```
+
+`startAwayFrom` démarre le **lien**. Tout Internet n'y passe qu'après `loquet vpn on wg-maison`.
