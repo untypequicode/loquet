@@ -6,9 +6,9 @@ L'application Android lit la même chose à `/loquet.json`.
 
 ## Qui la joint
 
-Seulement un membre à qui quelque chose est ouvert en ce moment, et avec la même échéance : la règle du pare-feu va avec chaque ouverture. **Un groupe fermé reste muet** : sa page ne répond pas, et ne dit pas que ce PC est là. La coupure d'urgence la coupe aussi.
+Seulement un membre à qui quelque chose est ouvert en ce moment, et avec la même échéance : la règle du pare-feu va avec chaque ouverture. **Un groupe fermé, ou qui ne donne rien ici, reste muet** : sa page ne répond pas, et ne dit pas que ce PC est là. La coupure d'urgence la coupe aussi.
 
-Chacun ne voit que ses propres accès. Il apprend ce qu'il pouvait déjà trouver en essayant chaque port, et le nom de ce PC. Les noms des groupes et des autres membres n'y sont jamais.
+Chacun ne voit que ses propres accès. Il apprend ce qu'il pouvait déjà trouver en essayant chaque port, le nom de ce PC, et celui des services qui lui sont ouverts. Les noms des groupes et des autres membres n'y sont jamais.
 
 Mes PC ne l'ont pas : tout leur est ouvert.
 

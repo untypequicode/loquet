@@ -16,28 +16,31 @@ pub const ACCOUNT: &str = "loquet-member-page";
 impl Service {
     /// `from` : l'adresse de l'appareil qui demande. `own` : celle de ce PC qu'il a jointe.
     pub fn member_page(&self, from: &IpAddr, own: &IpAddr) -> Response {
-        let state = self.state();
+        // N'importe qui peut provoquer cette demande : lire le réseau, qui prend du temps, ne se
+        // fait que pour un membre, et sans retenir les autres demandes.
+        let state = self.state().clone();
         if state.locked || *self.is_cut() {
             return Response::Refused(Refusal::Lockdown);
         }
         let mut groups = self.groups(&state.store);
+        let mut members = groups.iter().flat_map(|group| &group.members);
+        if !members.any(|member| has(member, from)) {
+            return Response::Refused(Refusal::NotOpen);
+        }
         Network::read(&self.config, &state.store).keep_usable(&mut groups);
         let now = now();
         let mut open = Vec::new();
-        let mut is_known = false;
         for group in &groups {
             let mut members = group.members.iter();
             let Some(member) = members.find(|member| has(member, from)) else {
                 continue;
             };
             if !state.openings.is_restricted_now(group) {
-                is_known = true;
                 add(&mut open, group, member, &Scope::default(), None);
             }
             for opening in state.openings.describe(group, now) {
                 let only = opening.scope.member.as_ref();
                 if only.is_none_or(|name| *name == member.name) {
-                    is_known = true;
                     add(
                         &mut open,
                         group,
@@ -56,7 +59,7 @@ impl Service {
             // Mes PC joignent déjà tout : cette page n'est pas pour eux.
             is_theirs && !share.with.is_own() && share.addresses.contains(own)
         });
-        if !is_known && shares.is_empty() {
+        if open.is_empty() && shares.is_empty() {
             return Response::Refused(Refusal::NotOpen);
         }
         // Le plus court d'abord : c'est lui qu'il ne faut pas manquer.

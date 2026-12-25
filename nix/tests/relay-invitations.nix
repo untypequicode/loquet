@@ -402,6 +402,18 @@ in
         t.assertEqual(admin("show").count("  sees"), before.count("  sees"))
         run(pc, "permission remove amis in SSH")
 
+    with subtest("un relais trop ancien, ou éteint, ne fait rien perdre d'autre"):
+        code = invite(pc, "gina")
+        relay.succeed(compose("stop"))
+        refused(pc, "relay phone gina", "ne répond pas")
+        t.assertIn("gina: invité", run(pc, "relay list"))
+        t.assertIsNone(address_of(pc, "gina"))
+        relay.succeed(compose("start"))
+        output = run(bob, f"relay join {code}")
+        t.assertIn("« relais-pc » est maintenant un membre", output)
+        run(pc, "member remove relais gina")
+        sync_stops(pc)
+
     with subtest("les règles du groupe ne s'exportent pas, la coupure d'urgence coupe tout"):
         refused(pc, "export-nix relais", "ne quitte jamais ce PC")
         run(pc, "lockdown")

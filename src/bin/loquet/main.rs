@@ -108,7 +108,9 @@ fn main() -> ExitCode {
                 relay::join(&request, messages)
             })
         }
-        Ok(Command::RelayCancel { member }) => apply(Request::RelayCancel { member }, messages),
+        Ok(Command::RelayCancel { member }) => {
+            apply(Request::RelayCancel { member, only: None }, messages)
+        }
         Ok(Command::Relays) => relay::list(messages),
         Ok(Command::Share {
             path,
