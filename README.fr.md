@@ -215,9 +215,9 @@ Un relais marche aussi avec des liens déclarés dans NixOS. Permets les deux cl
 
 ### Une icône dans la barre du bureau
 
-`services.loquet.tray.enable = true;` ajoute une icône StatusNotifierItem qui montre si quelque chose est ouvert. Son menu ouvre un groupe pour 2 h, ferme, coupe tout, choisit le tunnel complet et lance l'interface. Le cadenas ne parle que des accès : le tunnel est dans le menu et l'infobulle, et en petit signe dans les barres qui savent le montrer.
+`services.loquet.tray.enable = true;` ajoute une icône StatusNotifierItem qui montre si quelque chose est ouvert. Son menu ouvre un groupe pour 2 h, ferme, coupe tout, choisit le tunnel complet et lance l'interface. Le logo ne parle que des accès : le tunnel est dans le menu et l'infobulle, et en petit signe dans les barres qui savent le montrer.
 
-| <img src="icons/loquet-closed.svg" width="32" alt="Cadenas fermé"> | <img src="icons/loquet-open.svg" width="32" alt="Cadenas jaune ouvert"> | <img src="icons/loquet-lockdown.svg" width="32" alt="Sens interdit rouge"> | <img src="icons/loquet-unreachable.svg" width="32" alt="Triangle d'avertissement"> |
+| <img src="icons/loquet-closed.svg" width="32" alt="Logo gris, fentes décalées"> | <img src="icons/loquet-open.svg" width="32" alt="Logo ambre, fentes alignées"> | <img src="icons/loquet-lockdown.svg" width="32" alt="Logo rouge, sans fente"> | <img src="icons/loquet-unreachable.svg" width="32" alt="Anneau gris vide"> |
 |:---:|:---:|:---:|:---:|
 | Rien d'ouvert | Un accès ouvert | Coupure d'urgence | Loquet ne répond pas |
 

@@ -215,9 +215,9 @@ A relay also works with links declared in NixOS. Allow the two keys with `loquet
 
 ### An icon in the desktop bar
 
-`services.loquet.tray.enable = true;` adds a StatusNotifierItem that shows whether something is open. Its menu opens a group for 2 h, closes, cuts everything, chooses the full tunnel and starts the interface. The padlock only speaks of access: the tunnel is in the menu and the tooltip, and as a small sign in bars that support it.
+`services.loquet.tray.enable = true;` adds a StatusNotifierItem that shows whether something is open. Its menu opens a group for 2 h, closes, cuts everything, chooses the full tunnel and starts the interface. The logo only speaks of access: the tunnel is in the menu and the tooltip, and as a small sign in bars that support it.
 
-| <img src="icons/loquet-closed.svg" width="32" alt="Closed padlock"> | <img src="icons/loquet-open.svg" width="32" alt="Open yellow padlock"> | <img src="icons/loquet-lockdown.svg" width="32" alt="Red no-entry sign"> | <img src="icons/loquet-unreachable.svg" width="32" alt="Warning triangle"> |
+| <img src="icons/loquet-closed.svg" width="32" alt="Grey logo, slots out of line"> | <img src="icons/loquet-open.svg" width="32" alt="Amber logo, slots in line"> | <img src="icons/loquet-lockdown.svg" width="32" alt="Red logo, no slots"> | <img src="icons/loquet-unreachable.svg" width="32" alt="Empty grey ring"> |
 |:---:|:---:|:---:|:---:|
 | Nothing open | Something open | Emergency cut | Loquet not responding |
 

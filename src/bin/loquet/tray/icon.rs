@@ -1,5 +1,7 @@
-//! Les quatre icônes, distinctes par leur forme. Un bord sombre autour d'un fond clair
-//! les garde lisibles sur toute barre : beaucoup ne recolorent pas les icônes.
+//! Les quatre icônes, distinctes par leur forme : le logo, dont seules les fentes et la
+//! couleur changent. Décalées, rien n'est ouvert ; alignées, un accès passe ; sans fente, tout
+//! est coupé ; un anneau vide, Loquet ne répond pas. Les couleurs sont moyennes, pour se voir
+//! sur une barre claire ou sombre : beaucoup ne recolorent pas les icônes.
 //!
 //! Les fichiers SVG sont dans `icons/`. Les dessins d'ici servent aux barres qui
 //! ignorent `IconThemePath`.
@@ -17,7 +19,7 @@ pub enum Icon {
 }
 
 /// Le petit signe ajouté dans un coin pendant un tunnel complet, par les barres qui savent
-/// le faire. Le cadenas garde son sens : il ne parle que des accès.
+/// le faire. Le logo garde son sens : il ne parle que des accès.
 pub fn overlay(status: &Result<Status, String>) -> &'static str {
     let tunnel = status
         .as_ref()
@@ -46,7 +48,7 @@ impl Icon {
     }
 
     /// Le nom du fichier SVG. Sans `-symbolic` : une barre qui recolore ces icônes-là
-    /// confondrait le bord et le fond.
+    /// effacerait les couleurs.
     pub fn name(self) -> &'static str {
         match self {
             Self::Closed => "loquet-closed",
@@ -79,86 +81,85 @@ impl Icon {
 
 fn color(pixel: u8) -> [u8; 4] {
     match pixel {
-        b'#' => [0xff, 0x1c, 0x1c, 0x1e],
-        b'o' => [0xff, 0xf4, 0xf4, 0xf5],
-        b'y' => [0xff, 0xff, 0xc2, 0x3d],
+        b'g' => [0xff, 0x85, 0x85, 0x8d],
+        b'a' => [0xff, 0xc9, 0x82, 0x00],
         b'r' => [0xff, 0xe5, 0x48, 0x4d],
         _ => [0; 4],
     }
 }
 
 const CLOSED: [&str; SIDE] = [
-    ".....######.....",
-    "....#oooooo#....",
-    "...#oo####oo#...",
-    "...#oo#..#oo#...",
-    "...#oo#..#oo#...",
-    "...#oo#..#oo#...",
-    "..############..",
-    ".#oooooooooooo#.",
-    ".#oooooooooooo#.",
-    ".#ooooo##ooooo#.",
-    ".#ooooo##ooooo#.",
-    ".#ooooo##ooooo#.",
-    ".#oooooooooooo#.",
-    ".#oooooooooooo#.",
-    "..############..",
-    "................",
+    "......gggg......",
+    "...gg.gggg.gg...",
+    "..ggg.gggg.ggg..",
+    ".gggg.gggg.gggg.",
+    ".gggg.gggg.gggg.",
+    "ggggg......ggggg",
+    "ggggg.gggg.ggggg",
+    "ggggg.gggg.ggggg",
+    "ggggg.gggg.ggggg",
+    "......gggg.ggggg",
+    "ggggg.gggg......",
+    ".gggg.gggg.gggg.",
+    ".gggg.gggg.gggg.",
+    "..ggg.gggg.ggg..",
+    "...gg.gggg.gg...",
+    "......gggg......",
 ];
 
 const OPEN: [&str; SIDE] = [
-    "........######..",
-    ".......#yyyyyy#.",
-    "......#yy####yy#",
-    "......#yy#..#yy#",
-    "......#yy#..#yy#",
-    "......#yy#...##.",
-    ".##########.....",
-    "#yyyyyyyyyy#....",
-    "#yyyyyyyyyy#....",
-    "#yyyy##yyyy#....",
-    "#yyyy##yyyy#....",
-    "#yyyy##yyyy#....",
-    "#yyyyyyyyyy#....",
-    "#yyyyyyyyyy#....",
-    ".##########.....",
+    "......aaaa......",
+    "...aa.aaaa.aa...",
+    "..aaa.aaaa.aaa..",
+    ".aaaa.aaaa.aaaa.",
+    ".aaaa.aaaa.aaaa.",
+    "aaaaa.aaaa.aaaaa",
+    "aaaaa.aaaa.aaaaa",
     "................",
+    "aaaaa.aaaa.aaaaa",
+    "aaaaa.aaaa.aaaaa",
+    "aaaaa.aaaa.aaaaa",
+    ".aaaa.aaaa.aaaa.",
+    ".aaaa.aaaa.aaaa.",
+    "..aaa.aaaa.aaa..",
+    "...aa.aaaa.aa...",
+    "......aaaa......",
 ];
 
 const LOCKDOWN: [&str; SIDE] = [
-    ".....######.....",
-    "...##rrrrrr##...",
-    "..#rrrrrrrrrr#..",
-    ".#rrrrrrrrrrrr#.",
-    ".#rrrrrrrrrrrr#.",
-    "#rrrrrrrrrrrrrr#",
-    "#rroooooooooorr#",
-    "#rroooooooooorr#",
-    "#rroooooooooorr#",
-    "#rroooooooooorr#",
-    "#rrrrrrrrrrrrrr#",
-    ".#rrrrrrrrrrrr#.",
-    ".#rrrrrrrrrrrr#.",
-    "..#rrrrrrrrrr#..",
-    "...##rrrrrr##...",
-    ".....######.....",
+    "......rrrr......",
+    "...rr.rrrr.rr...",
+    "..rrr.rrrr.rrr..",
+    ".rrrr.rrrr.rrrr.",
+    ".rrrr.rrrr.rrrr.",
+    "rrrrr.rrrr.rrrrr",
+    "rrrrr.rrrr.rrrrr",
+    "rrrrr.rrrr.rrrrr",
+    "rrrrr.rrrr.rrrrr",
+    "rrrrr.rrrr.rrrrr",
+    "rrrrr.rrrr.rrrrr",
+    ".rrrr.rrrr.rrrr.",
+    ".rrrr.rrrr.rrrr.",
+    "..rrr.rrrr.rrr..",
+    "...rr.rrrr.rr...",
+    "......rrrr......",
 ];
 
 const UNREACHABLE: [&str; SIDE] = [
-    ".......##.......",
-    "......#oo#......",
-    "......#oo#......",
-    ".....#oooo#.....",
-    ".....#oooo#.....",
-    "....#oo##oo#....",
-    "....#oo##oo#....",
-    "...#ooo##ooo#...",
-    "...#ooo##ooo#...",
-    "..#oooo##oooo#..",
-    "..#oooooooooo#..",
-    ".#ooooo##ooooo#.",
-    ".#ooooo##ooooo#.",
-    "#oooooooooooooo#",
-    "#oooooooooooooo#",
-    ".##############.",
+    ".....gggggg.....",
+    "...gggggggggg...",
+    "..gggg....gggg..",
+    ".ggg........ggg.",
+    ".gg..........gg.",
+    "ggg..........ggg",
+    "gg............gg",
+    "gg............gg",
+    "gg............gg",
+    "gg............gg",
+    "ggg..........ggg",
+    ".gg..........gg.",
+    ".ggg........ggg.",
+    "..gggg....gggg..",
+    "...gggggggggg...",
+    ".....gggggg.....",
 ];

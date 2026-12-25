@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Le logo de site/src/assets/loquet.svg. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFC23D"
+        android:pathData="
+            M45 57H30.188A24 24 0 0 1 45 31.751z
+            M45 60V76.249A24 24 0 0 1 30.762 60z
+            M48 45V30.762A24 24 0 0 1 60 30.762V45z
+            M48 48H60V77.238A24 24 0 0 1 48 77.238z
+            M63 60V31.751A24 24 0 0 1 77.238 60z
+            M63 63H76.249A24 24 0 0 1 63 76.249z
+        " />
+</vector>
