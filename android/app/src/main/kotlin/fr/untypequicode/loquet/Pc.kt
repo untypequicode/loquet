@@ -41,9 +41,11 @@ class Pc(
             if (networks.isEmpty() || config.`interface`.addresses.isEmpty()) {
                 throw Refused(Problem.NotAConfig)
             }
-            // Un QR code ne doit pas pouvoir détourner le trafic du téléphone : seulement
-            // quelques adresses privées, une par une, et aucun DNS.
-            val isNarrow = networks.size <= 8 && networks.all { isAlone(it.address, it.mask) }
+            // Un QR code ne doit pas pouvoir détourner le trafic du téléphone : seulement un relais
+            // et un PC, dans le même réseau privé que l'adresse donnée ici, et aucun DNS.
+            val own = config.`interface`.addresses.map { it.address }
+            val isNarrow = own.size == 1 && networks.size <= 2 &&
+                networks.all { it.mask == 32 && areNeighbors(it.address, own.single()) }
             if (!isNarrow || config.`interface`.dnsServers.isNotEmpty()) {
                 throw Refused(Problem.TakesEverything)
             }
@@ -65,15 +67,10 @@ class Pc(
             )
         }
 
-        private fun isAlone(address: InetAddress, mask: Int): Boolean =
-            if (address is Inet4Address) {
-                val first = address.address[0].toInt() and 0xff
-                val second = address.address[1].toInt() and 0xff
-                val isShared = first == 100 && second in 64..127
-                mask == 32 && (address.isSiteLocalAddress || isShared)
-            } else {
-                mask == 128 && (address.address[0].toInt() and 0xfe) == 0xfc
-            }
+        /** Comme les adresses que donne un relais : les deux mêmes premiers octets. */
+        private fun areNeighbors(a: InetAddress, b: InetAddress): Boolean =
+            a is Inet4Address && b is Inet4Address && a != b && a.isSiteLocalAddress &&
+                a.address.take(2) == b.address.take(2)
 
         fun hostOf(url: String): String? = try {
             URI(url).host

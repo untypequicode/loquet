@@ -59,12 +59,11 @@ Endpoint = relais.example.org:51877
 
     @Test
     fun `a config never takes more than a few private addresses`() {
-        for (allowed in listOf("0.0.0.0/0", "::/0", "10.0.0.0/8", "10.91.0.2/32, 1.1.1.1/32", "2001:db8::1/128")) {
+        for (allowed in listOf("0.0.0.0/0", "::/0", "10.0.0.0/8", "10.91.0.2/32, 1.1.1.1/32", "1.1.1.1/32",
+            "192.168.1.1/32", "10.91.0.2/32, 10.91.0.9/32", "10.92.0.2/32", "10.91.0.3/32", "fd90::2/128")) {
             assertEquals(allowed, Pc.Problem.TakesEverything, problem(config(allowed = allowed)))
         }
         assertEquals(Pc.Problem.TakesEverything, problem(config(extra = "DNS = 1.1.1.1")))
-        Pc.parse(config(allowed = "fd90::2/128"))
-        Pc.parse(config(allowed = "100.64.0.9/32"))
     }
 
     @Test
@@ -90,7 +89,7 @@ Endpoint = relais.example.org:51877
         assertEquals("Port 3000", site.name)
         assertEquals(Opened("Jeu�", Opened.Kind.Port, null, "10.91.0.2:1-2", null), game)
         assertNull(trap.url)
-        for (wrong in listOf("", "[]", "{}", """{"open":[{}],"shares":[]}""")) {
+        for (wrong in listOf("", "[]", "{}", "[".repeat(200_000), """{"open":[{}],"shares":[]}""")) {
             assertThrows(java.io.IOException::class.java) { Opened.parse(wrong, "10.91.0.2") }
         }
     }
