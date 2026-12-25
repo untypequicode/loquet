@@ -19,6 +19,7 @@ Tu veux montrer à un ami le site que tu développes, héberger une partie pour 
 - **Des noms plutôt que des adresses.** `http://bob-desktop:3000` fonctionne, sur ce PC seulement.
 - **Tout ton trafic par un serveur, quand tu veux.** `loquet vpn on` fait passer tout Internet par un lien WireGuard, DNS compris. Si le tunnel tombe, rien ne passe à côté.
 - **Relié même si personne n'est joignable.** Un petit relais sur ton serveur, et un code à usage unique pour chaque ami. Le relais ne peut rien lire.
+- **Un téléphone aussi.** Un QR code pour l'application WireGuard, et une page qui montre à chacun ce qui lui est ouvert.
 - **Tes propres machines restent reliées.** Les appareils de ton compte Tailscale se joignent librement, même pendant une coupure d'urgence.
 
 Il filtre aussi les ports publiés par Docker, te prévient par une notification 5 minutes avant la fin d'une ouverture, importe une config WireGuard existante et exporte un groupe en code Nix.
