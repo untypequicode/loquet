@@ -1,0 +1,88 @@
+---
+title: Lend SSH access
+description: Someone helps you fix your PC for an hour. After that, they can no longer get in.
+outil: ssh
+moteur:
+  titre: "Give someone temporary SSH access"
+  description: "Let a friend help you over SSH for one hour, then their access cuts off by itself. The NixOS settings, the commands, and the precautions to take first."
+---
+
+import Demo from "../../../../components/Demo.astro";
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+import DonnerAdresse from "../../../../partages/donner-adresse.en.mdx";
+
+With SSH, Bob types commands on your PC, from his home. It is handy when you need help, and it is the most powerful access you can give. So Loquet treats it as a [sensitive access](/en/comprendre/acces-sensibles/).
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "SSH", port: "22", passe: true, mot: "for 1 h" },
+    { quoi: "Everything else", passe: false, mot: "closed" },
+  ]}
+/>
+
+<EnBref
+  qui="Bob only"
+  quoi="SSH, so everything the account you give him can do"
+  moi="Nothing more"
+  duree="One hour. Eight hours at most, extensions included"
+  annuler="loquet close relais --member bob in SSH"
+/>
+
+:::caution[Loquet opens the door, not the account]
+To get in, Bob also needs an account on your PC, with his SSH key. Give him a separate account, without administrator rights if possible. Once he is in, he can open other connections to the outside from this account.
+:::
+
+## Set up SSH
+
+In your NixOS configuration, turn on SSH and add Bob's public key:
+
+```nix
+services.openssh = {
+  enable = true;
+  # By default, NixOS opens SSH to your whole local network. Loquet does not need that.
+  openFirewall = false;
+  settings.PasswordAuthentication = false;
+};
+users.users.helper = {
+  isNormalUser = true;
+  openssh.authorizedKeys.keys = [ "ssh-ed25519 AAAA… bob" ];
+};
+```
+
+## Open for one hour
+
+`relais` is the group Loquet creates when you accept an invitation ("relais" is French for relay). Bob is in it:
+
+```sh
+loquet permission add relais --member bob in SSH
+loquet open relais --member bob in SSH --for 1h    # asks for your password
+```
+
+<Demo scene="ssh" titre="Loquet warns that the access is sensitive, then asks for the password" affiche={7} />
+
+## Give the address
+
+<DonnerAdresse adresse="ssh helper@10.20.0.2" />
+
+## Stop
+
+```sh
+loquet close relais --member bob in SSH
+```
+
+Bob's session is cut right away. If you will not need it again, remove the permission too:
+
+```sh
+loquet permission remove relais --member bob in SSH
+```
+
+## Why not all day?
+
+Beyond 8 hours, Loquet refuses:
+
+<Sortie nom="ssh-trop-long" titre="loquet open … in SSH --for 9h" />
+
+For an access that lasts, declare it in [a permanent group](/en/cas/acces-permanent/): that is a choice you write in your configuration.

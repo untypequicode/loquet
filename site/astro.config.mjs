@@ -1,6 +1,8 @@
 import { satteri } from "@astrojs/markdown-satteri";
+import sitemap from "@astrojs/sitemap";
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
+import { adresseAnglaise, adresses } from "./adresses.mjs";
 import { outils } from "./src/outils.ts";
 import { situations } from "./src/situations.ts";
 import { typographie } from "./typographie.mjs";
@@ -40,6 +42,17 @@ export default defineConfig({
   site: "https://loquet.untypequicode.fr",
   markdown: { processor: satteri({ mdastPlugins: [typographie] }) },
   integrations: [
+    // Avant Starlight, dont l'index de recherche doit déjà voir les adresses anglaises.
+    adresses(),
+    // Celui de Starlight écrit ses fichiers après `adresses()`, avec les adresses françaises.
+    sitemap({
+      i18n: { defaultLocale: "root", locales: { root: "fr", en: "en" } },
+      serialize: (page) => ({
+        ...page,
+        url: adresseAnglaise(page.url),
+        links: page.links?.map((lien) => ({ ...lien, url: adresseAnglaise(lien.url) })),
+      }),
+    }),
     starlight({
       title: "Loquet",
       description:
@@ -47,9 +60,8 @@ export default defineConfig({
       logo: { light: "./src/assets/loquet.svg", dark: "./src/assets/loquet-jaune.svg", alt: "" },
       favicon: "/favicon.svg",
       routeMiddleware: "./src/referencement.ts",
-      // L'anglais viendra sous /en/, sans changer les adresses françaises.
       defaultLocale: "root",
-      locales: { root: { label: "Français", lang: "fr" } },
+      locales: { root: { label: "Français", lang: "fr" }, en: { label: "English", lang: "en" } },
       social: [{ icon: "github", label: "Code source sur GitHub", href: depot }],
       head: mesure,
       customCss: [
@@ -71,24 +83,27 @@ export default defineConfig({
         "commencer",
         {
           label: "Comprendre",
+          translations: { en: "Understand" },
           items: ["idees", "sens", "liens", "durees", "acces-sensibles", "securite"].map(
             (page) => `comprendre/${page}`,
           ),
         },
         {
           label: "Je veux…",
+          translations: { en: "I want to…" },
           items: [
-            { slug: "cas", label: "Toutes les situations" },
-            ...situations.map(({ adresse, nom, outil }) => ({
+            { slug: "cas", label: "Toutes les situations", translations: { en: "All use cases" } },
+            ...situations.map(({ adresse, fr, en, outil }) => ({
               slug: `cas/${adresse}`,
-              label: nom,
+              label: fr.nom,
+              translations: { en: en.nom },
               attrs: { class: "avec-tuile", style: pastille(outil) },
             })),
           ],
         },
         "invite",
         "depannage",
-        { label: "Référence", items: ["commandes", "interface", "nixos"] },
+        { label: "Référence", translations: { en: "Reference" }, items: ["commandes", "interface", "nixos"] },
       ],
     }),
   ],

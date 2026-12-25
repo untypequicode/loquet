@@ -1,5 +1,6 @@
 ---
 /** Le mur des cas concrets : une carte par situation, de la couleur de sa tuile. */
+import { langueDe, prefixe } from "../langue";
 import { outils } from "../outils";
 import { situations } from "../situations";
 
@@ -7,17 +8,18 @@ interface Props {
   niveau?: "h2" | "h3";
 }
 const { niveau: Nom = "h2" } = Astro.props;
+const langue = langueDe(Astro);
 ---
 
 <ul class="situations not-content">
   {
-    situations.map(({ adresse, outil, nom, texte }, i) => (
+    situations.map(({ adresse, outil, [langue]: { nom, texte } }, i) => (
       <li style={`--c:${outils[outil][0]};--penche:${[-7, 5, -4, 8][i % 4]}deg`}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d={outils[outil][1]} />
         </svg>
         <Nom>
-          <a href={`/cas/${adresse}/`}>{nom}</a>
+          <a href={`${prefixe(langue)}/cas/${adresse}/`}>{nom}</a>
         </Nom>
         <p>{texte}</p>
       </li>

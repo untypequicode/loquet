@@ -1,0 +1,151 @@
+---
+title: It doesn't work
+description: Start from what you see. Loquet almost always gives the reason.
+outil: question
+moteur:
+  titre: "Loquet not working: find the cause"
+  description: "A friend can't reach your PC? Start from what loquet check says: group off, port closed, service on 127.0.0.1, silent relay, always-on VPN."
+---
+
+import Sortie from "../../../components/Sortie.astro";
+
+## Start with this command
+
+Someone can't reach something on your PC? Ask Loquet, with the person's name and the port:
+
+```sh
+loquet check bob 5173
+loquet check bob udp 19132     # for a UDP port
+```
+
+Then find the answer below. The examples use the group `relais`: Loquet creates it when you accept an invitation ("relais" is French for relay).
+
+### "Yes: bob can reach…"
+
+Your PC lets it through. The problem is **on Bob's side**:
+
+- if he has Loquet, his group is probably off: `loquet open relais`;
+- if he uses WireGuard, the tunnel may not be turned on;
+- he may have typed another address: the right one is the first in `loquet link list`, on your PC.
+
+### "The group … is off, or open without this access"
+
+<Sortie nom="site-ferme" />
+
+Open it with `loquet open`. If you opened only one person or one port, this one is not included.
+
+### "The opening of the group … has expired"
+
+<Sortie nom="expire" />
+
+The time is up. Just run `loquet open` again.
+
+### "No permission of an open group gives this port"
+
+<Sortie nom="pas-autorise" />
+
+The group is open, but it says nothing about this port. Add it with `loquet permission add`. Also check TCP or UDP: they are two different ports.
+
+### "No service listens on this port"
+
+<Sortie nom="rien-n-ecoute" />
+
+The door is open, but nobody is behind it. Start your program, or check its port number.
+
+### "The service only listens on this PC (127.0.0.1)"
+
+Your program is running, but it only answers your own machine. Tell it to listen everywhere, often with `--host` or `0.0.0.0`. The full example: [Show my website](/en/cas/montrer-mon-site/).
+
+### "Cannot tell"
+
+<Sortie nom="docker-check" />
+
+The access is open, but a [container](/en/cas/conteneur-docker/) is the one answering. Try `curl http://localhost:8080` yourself.
+
+### "A lockdown is in effect"
+
+Everything is cut, on purpose. To lift it: `loquet lockdown --lift`. [Learn more](/en/cas/tout-couper/)
+
+### "The link … is stopped"
+
+See why:
+
+```sh
+systemctl status 'loquet-*link*'
+```
+
+### "This member has no address that the link can reach"
+
+Loquet knows the person, but not their machine. With a relay, they have not answered your invitation yet. With an imported config, add their address: `loquet device add`.
+
+## I'm the one who can't reach someone
+
+`loquet check` does not answer this question: it only sees what comes in to your PC. Check in this order:
+
+1. your group is open: `loquet status`;
+2. what goes out is not limited: the "Outgoing" part says `everything`, or contains the right port;
+3. on the other side: their group is open, and they have allowed this port for you.
+
+## Loquet refuses to answer
+
+### "This account is not allowed to use Loquet"
+
+Add your account to `services.loquet.users`, rebuild the system, then **log out and back in**.
+
+### "Loquet is not responding"
+
+Check that `services.loquet.enable` is on, then look at:
+
+```sh
+systemctl status loquetd.socket loquetd.service
+```
+
+### "loquet and loquetd do not understand each other"
+
+An update has just happened. Try again in a minute.
+
+### NixOS refuses to build and mentions `trustedInterfaces`
+
+The same interface cannot be opened by your firewall and watched by Loquet. Remove it from `networking.firewall.trustedInterfaces`.
+
+## Internet
+
+### No more Internet on the PC
+
+A full tunnel may have gone down: it blocks everything, on purpose. `loquet vpn` tells you, `loquet vpn off` stops it.
+
+### No more Internet on the phone
+
+The system has set WireGuard as an "Always-on VPN". The solution is in [Connect a phone](/en/cas/relier-un-telephone/).
+
+### The Wi-Fi sign-in page does not show up
+
+Run `loquet vpn off`, sign in, then turn the tunnel back on.
+
+## Names
+
+### `http://bob:3000` leads nowhere
+
+These names only exist on a PC with Loquet. `loquet status` lists them at the bottom, and says why one of them is missing. A browser that is already open may keep the old name for a minute. If it uses strict encrypted DNS, restart it.
+
+### A name is refused
+
+It is already used for another machine. Choose another one.
+
+## The relay
+
+### "The relay is not responding"
+
+On the server, check that it is running with `docker compose ps`, and that its UDP port 51877 is open, including at your hosting provider.
+
+### The invitation stays pending
+
+`loquet relay list` tells you where it stands. Both PCs need to have been on at the same time as the relay, even if not at the same moment as each other.
+
+### All the links are dead since I reinstalled the server
+
+The relay has lost its key. Restore its Docker volume `relay_data`, or make the invitations again.
+
+## Still stuck?
+
+[Open an issue on GitHub](https://github.com/untypequicode/loquet/issues), with the output of `loquet check` and `loquet --version`. Remove the addresses and names you want to keep to yourself. **Never include a `loquet1-` code or a `.conf` file.**

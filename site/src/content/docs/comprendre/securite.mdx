@@ -36,7 +36,7 @@ Si l'un d'eux a fuité, [retire la personne ou l'appareil](/cas/retirer-quelquun
 
 - Loquet est encore jeune, et marche **sous NixOS seulement** pour l'instant.
 - `tailscale ssh`, `serve`, `funnel` et Taildrop passent avant le pare-feu : Loquet ne les voit pas.
-- Un PC avec Loquet ne peut pas servir de nœud de sortie Tailscale, ni utiliser celui d'un autre.
+- Un PC avec Loquet ne peut servir ni de nœud de sortie, ni de routeur de sous-réseau Tailscale, ni utiliser ceux d'un autre.
 - Docker sans root, Docker Swarm et Podman ne sont pas testés.
 
 Les raisons de chaque choix sont dans les [notes de conception](https://github.com/untypequicode/loquet/tree/main/docs/adr).

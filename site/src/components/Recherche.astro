@@ -1,6 +1,7 @@
 ---
 /** La recherche : l'index de Pagefind, avec une fenêtre à nous. Le logo s'ouvre quand on trouve. */
 import { Icon } from "@astrojs/starlight/components";
+import { langueDe, prefixe } from "../langue";
 import { outils } from "../outils";
 import { situations } from "../situations";
 import Barillet from "./Barillet.astro";
@@ -8,25 +9,59 @@ import Tuile from "./Tuile.astro";
 import { getCollection } from "astro:content";
 
 const pages = Object.fromEntries(
-  (await getCollection("docs")).map(({ id, data }) => [id === "index" ? "/" : `/${id}/`, data.outil && outils[data.outil]]),
+  (await getCollection("docs")).map(({ id, data }) => [id.replace(/(^|\/)index$/, "").replace(/^(.*[^/])$/, "/$1/"), data.outil && outils[data.outil]]),
 );
+const langue = langueDe(Astro);
+const accueil = /^\/(en\/?)?$/.test(Astro.url.pathname);
+const textes = {
+  fr: {
+    rechercher: "Rechercher",
+    fenetre: "Rechercher dans la documentation",
+    question: "Que cherches-tu ?",
+    quitter: "Fermer la recherche",
+    echap: "Échap",
+    fermer: "Fermer",
+    resultats: "Résultats",
+    souvent: "Souvent cherché",
+    rien: "Rien pour « % ». Essaie un autre mot, comme « port » ou « téléphone ».",
+    une: "1 page",
+    plusieurs: "% pages",
+    panne: "La recherche ne répond pas. Recharge la page.",
+  },
+  en: {
+    rechercher: "Search",
+    fenetre: "Search the documentation",
+    question: "What are you looking for?",
+    quitter: "Close search",
+    echap: "Esc",
+    fermer: "Close",
+    resultats: "Results",
+    souvent: "Often searched",
+    rien: "Nothing for “%”. Try another word, such as “port” or “phone”.",
+    une: "1 page",
+    plusieurs: "% pages",
+    panne: "Search is not responding. Reload the page.",
+  },
+}[langue];
 const raccourcis = [0, 1, 3, 4, 5, 2].map((i) => situations[i]!);
 ---
 
-<site-recherche data-pages={JSON.stringify(pages)}>
-  <button data-open-modal aria-label="Rechercher" aria-keyshortcuts="Control+K">
+{/* Sur téléphone, le choix de la langue est dans le menu, que l'accueil n'a pas. */}
+{accueil && <a class="autre-langue md:sl-hidden" href={langue === "en" ? "/" : "/en/"} lang={langue === "en" ? "fr" : "en"} hreflang={langue === "en" ? "fr" : "en"} aria-label={langue === "en" ? "Français" : "English"}>{langue === "en" ? "FR" : "EN"}</a>}
+<site-recherche data-pages={JSON.stringify(pages)} data-textes={JSON.stringify(textes)}>
+  <button data-open-modal aria-label={textes.rechercher} aria-keyshortcuts="Control+K">
     <Icon name="magnifier" />
-    <span class="sl-hidden md:sl-block" aria-hidden="true">Rechercher</span>
+    <span class="sl-hidden md:sl-block" aria-hidden="true">{textes.rechercher}</span>
     <kbd class="sl-hidden md:sl-flex" aria-hidden="true">Ctrl K</kbd>
   </button>
 
-  <dialog aria-label="Rechercher dans la documentation">
+  <dialog aria-label={textes.fenetre}>
     <form method="dialog" role="search">
       <Barillet class="etat-recherche" />
       <input
         type="search"
-        placeholder="Que cherches-tu ?"
-        aria-label="Que cherches-tu ?"
+        placeholder={textes.question}
+        aria-label={textes.question}
         role="combobox"
         aria-expanded="false"
         aria-controls="resultats"
@@ -34,18 +69,18 @@ const raccourcis = [0, 1, 3, 4, 5, 2].map((i) => situations[i]!);
         spellcheck="false"
         enterkeyhint="search"
       />
-      <button value="fermer" class="fermer" aria-label="Fermer la recherche"><span class="sl-hidden md:sl-block">Échap</span><span class="md:sl-hidden">Fermer</span></button>
+      <button value="fermer" class="fermer" aria-label={textes.quitter}><span class="sl-hidden md:sl-block">{textes.echap}</span><span class="md:sl-hidden">{textes.fermer}</span></button>
     </form>
     <div class="corps">
       <p class="bilan" role="status"></p>
-      <ul id="resultats" class="resultats" role="listbox" aria-label="Résultats"></ul>
+      <ul id="resultats" class="resultats" role="listbox" aria-label={textes.resultats}></ul>
       <div class="depart">
-        <p>Souvent cherché</p>
+        <p>{textes.souvent}</p>
         <ul>
           {
-            raccourcis.map(({ adresse, outil, nom }) => (
+            raccourcis.map(({ adresse, outil, [langue]: { nom } }) => (
               <li>
-                <a href={`/cas/${adresse}/`}>
+                <a href={`${prefixe(langue)}/cas/${adresse}/`}>
                   <Tuile outil={outil} taille="3.4rem" />
                   <span>{nom}</span>
                 </a>
@@ -85,6 +120,7 @@ const raccourcis = [0, 1, 3, 4, 5, 2].map((i) => situations[i]!);
       const depart = un<HTMLElement>(".depart");
       const logo = un<SVGElement>(".etat-recherche");
       const pages: Record<string, [string, string] | undefined> = JSON.parse(this.dataset.pages!);
+      const textes: Record<string, string> = JSON.parse(this.dataset.textes!);
       let moteur: Promise<Pagefind> | undefined;
       let choisi = -1;
 
@@ -153,11 +189,11 @@ const raccourcis = [0, 1, 3, 4, 5, 2].map((i) => situations[i]!);
           if (champ.value.trim() !== mot) return;
           liste.replaceChildren(...trouves.map((page, i) => ligne(page, i)));
           const n = reponse.results.length;
-          if (!n) montrer("coupe", `Rien pour « ${mot} ». Essaie un autre mot, comme « port » ou « téléphone ».`);
-          else montrer("ouvert", n === 1 ? "1 page" : `${n} pages`);
+          if (!n) montrer("coupe", textes.rien!.replace("%", mot));
+          else montrer("ouvert", n === 1 ? textes.une! : textes.plusieurs!.replace("%", String(n)));
           choisir(n ? 0 : -1);
         } catch {
-          montrer("coupe", "La recherche ne répond pas. Recharge la page.");
+          montrer("coupe", textes.panne!);
         }
       });
 
@@ -193,6 +229,14 @@ const raccourcis = [0, 1, 3, 4, 5, 2].map((i) => situations[i]!);
 </script>
 
 <style is:global>
+  .autre-langue {
+    margin-inline: auto 0.25rem;
+    padding: 0.6rem;
+    color: var(--sl-color-white);
+    font-size: 1rem;
+    font-weight: 700;
+    text-decoration: none;
+  }
   site-recherche {
     display: contents;
   }

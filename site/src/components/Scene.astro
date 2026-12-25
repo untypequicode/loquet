@@ -1,4 +1,5 @@
 ---
+import { langueDe, prefixe } from "../langue";
 import { outils, type Outil } from "../outils";
 
 /**
@@ -8,6 +9,7 @@ import { outils, type Outil } from "../outils";
  */
 interface Tuile {
   nom: string;
+  en: string;
   port: string;
   outil: Outil;
   /** Du centre, en fraction de l'écran : large, puis téléphone. */
@@ -16,22 +18,50 @@ interface Tuile {
   ouverte?: boolean;
 }
 const tuiles: Tuile[] = [
-  { nom: "Ton site", port: "5173", outil: "site", large: [-0.39, -0.2], etroit: [-0.35, -0.36], ouverte: true },
-  { nom: "Minecraft", port: "25565", outil: "jeu", large: [0.4, -0.16], etroit: [0.35, -0.365], ouverte: true },
-  { nom: "Un dossier", port: "8000", outil: "dossier", large: [-0.31, 0.3], etroit: [-0.34, 0.27], ouverte: true },
-  { nom: "SSH", port: "22", outil: "ssh", large: [0.3, 0.31], etroit: [0.33, 0.29] },
-  { nom: "Base de données", port: "5432", outil: "base", large: [-0.42, 0.09], etroit: [0, -0.395] },
-  { nom: "Conteneur", port: "8080", outil: "conteneur", large: [0.445, 0.12], etroit: [0, 0.35] },
-  { nom: "Bureau à distance", port: "3389", outil: "bureau", large: [-0.17, -0.36], etroit: [0.17, -0.3] },
-  { nom: "Photos", port: "2283", outil: "photos", large: [0.19, -0.37], etroit: [-0.17, -0.295] },
-  { nom: "Films", port: "8096", outil: "films", large: [0.02, 0.4], etroit: [-0.18, 0.4] },
+  { nom: "Ton site", en: "Your site", port: "5173", outil: "site", large: [-0.39, -0.2], etroit: [-0.35, -0.36], ouverte: true },
+  { nom: "Minecraft", en: "Minecraft", port: "25565", outil: "jeu", large: [0.4, -0.16], etroit: [0.35, -0.365], ouverte: true },
+  { nom: "Un dossier", en: "A folder", port: "8000", outil: "dossier", large: [-0.31, 0.3], etroit: [-0.34, 0.27], ouverte: true },
+  { nom: "SSH", en: "SSH", port: "22", outil: "ssh", large: [0.3, 0.31], etroit: [0.33, 0.29] },
+  { nom: "Base de données", en: "Database", port: "5432", outil: "base", large: [-0.42, 0.09], etroit: [0, -0.395] },
+  { nom: "Conteneur", en: "Container", port: "8080", outil: "conteneur", large: [0.445, 0.12], etroit: [0, 0.35] },
+  { nom: "Bureau à distance", en: "Remote desktop", port: "3389", outil: "bureau", large: [-0.17, -0.36], etroit: [0.17, -0.3] },
+  { nom: "Photos", en: "Photos", port: "2283", outil: "photos", large: [0.19, -0.37], etroit: [-0.17, -0.295] },
+  { nom: "Films", en: "Movies", port: "8096", outil: "films", large: [0.02, 0.4], etroit: [-0.18, 0.4] },
 ];
-const etapes = [
-  "Tout passe par Loquet. Rien n’entre tout seul.",
-  "Tu ouvres trois choses à Bob, pour deux heures.",
-  "Il les retrouve sur sa machine. Le reste est bloqué.",
-  "À l’heure prévue, tout se referme.",
-];
+const langue = langueDe(Astro);
+const lien = prefixe(langue);
+const textes = {
+  fr: {
+    accroche: "Ouvre ton PC à un ami, pas à tout Internet.",
+    suite: "Ton site, une partie de Minecraft, un dossier : choisis ce qu’il peut joindre, et pour combien de temps. Ensuite, Loquet referme tout.",
+    commencer: "Commencer",
+    code: "Voir le code",
+    ordinateur: "PC de Bob",
+    heures: "2 h 00",
+    ferme: "fermé",
+    etapes: [
+      "Tout passe par Loquet. Rien n’entre tout seul.",
+      "Tu ouvres trois choses à Bob, pour deux heures.",
+      "Il les retrouve sur sa machine. Le reste est bloqué.",
+      "À l’heure prévue, tout se referme.",
+    ],
+  },
+  en: {
+    accroche: "Open your PC to a friend, not to the whole Internet.",
+    suite: "Your site, a Minecraft game, a folder: choose what they can reach, and for how long. Then Loquet closes everything.",
+    commencer: "Get started",
+    code: "See the code",
+    ordinateur: "Bob's PC",
+    heures: "2 h 00",
+    ferme: "closed",
+    etapes: [
+      "Everything goes through Loquet. Nothing gets in by itself.",
+      "You open three things to Bob, for two hours.",
+      "They show up on his machine. The rest stays blocked.",
+      "When time is up, everything closes.",
+    ],
+  },
+}[langue];
 ---
 
 <section class="scene">
@@ -43,19 +73,16 @@ const etapes = [
   </script>
   <div class="plateau">
     <div class="accroche">
-      <h1 id="_top" data-page-title>Ouvre ton PC à un ami, pas à tout Internet.</h1>
-      <p>
-        Ton site, une partie de Minecraft, un dossier : choisis ce qu’il peut joindre, et pour
-        combien de temps. Ensuite, Loquet referme tout.
-      </p>
+      <h1 id="_top" data-page-title>{textes.accroche}</h1>
+      <p>{textes.suite}</p>
       <p class="actions">
-        <a class="bouton" href="/commencer/">Commencer</a>
-        <a class="lien" href="https://github.com/untypequicode/loquet">Voir le code</a>
+        <a class="bouton" href={`${lien}/commencer/`}>{textes.commencer}</a>
+        <a class="lien" href="https://github.com/untypequicode/loquet">{textes.code}</a>
       </p>
     </div>
 
     <ol class="etapes">
-      {etapes.map((texte) => <li>{texte}</li>)}
+      {textes.etapes.map((texte) => <li>{texte}</li>)}
     </ol>
 
     <div class="mecanique" aria-hidden="true">
@@ -67,7 +94,7 @@ const etapes = [
       </svg>
       <div class="ordinateur">
         <div class="ecran-bob">
-          <span>PC de Bob</span>
+          <span>{textes.ordinateur}</span>
           <div class="places"><i></i><i></i><i></i></div>
         </div>
         <div class="socle"></div>
@@ -88,9 +115,9 @@ const etapes = [
           ))}
         </g>
       </svg>
-      <div class="minuterie"><span>2 h 00</span></div>
+      <div class="minuterie" data-fin={textes.ferme}><span>{textes.heures}</span></div>
       {
-        tuiles.map(({ nom, port, outil, large, etroit, ouverte }) => (
+        tuiles.map(({ nom, en, port, outil, large, etroit, ouverte }) => (
           <div
             class="tuile"
             data-ouverte={ouverte}
@@ -103,7 +130,7 @@ const etapes = [
                 <path d={outils[outil][1]} />
               </svg>
               <span>
-                {nom} <b>{port}</b>
+                {langue === "en" ? en : nom} <b>{port}</b>
               </span>
             </div>
           </div>
@@ -279,7 +306,7 @@ const etapes = [
       scene.classList.toggle("chez-bob", p > 0.57 && p < 0.92);
 
       const reste = Math.round(120 * (1 - borne((p - 0.67) / 0.19)));
-      heure.textContent = reste ? `${Math.floor(reste / 60)} h ${String(reste % 60).padStart(2, "0")}` : "fermé";
+      heure.textContent = reste ? `${Math.floor(reste / 60)} h ${String(reste % 60).padStart(2, "0")}` : minuterie.dataset.fin!;
       minuterie.style.opacity = String(entre(p, 0.53, 0.56));
 
       [[0.14, 0.4], [0.42, 0.565], [0.585, 0.84], [0.87, 2]].forEach(([a, b], n) => {
@@ -690,6 +717,26 @@ const etapes = [
     }
     .socle {
       margin-inline: -0.5rem;
+    }
+  }
+  /* Un petit téléphone, ou la barre du navigateur prend de la place : tout se resserre. */
+  @media (max-width: 45rem) and (max-height: 44rem) {
+    .animee .tuile {
+      --cote: 2.75rem;
+    }
+    .animee h1 {
+      font-size: clamp(1.9rem, 5.6svh, 2.4rem);
+    }
+    .animee .accroche p {
+      margin-top: 0.9rem;
+      font-size: 1rem;
+      line-height: 1.4;
+    }
+    .animee .accroche .actions {
+      margin-top: 1.1rem;
+    }
+    .animee .bouton {
+      padding: 0.65rem 1.4rem;
     }
   }
 </style>

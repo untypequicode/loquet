@@ -7,9 +7,78 @@
   lib,
   loquetModule,
   relayImage,
+  # "en" rejoue tout en anglais, avec des noms anglais, pour les pages de `/en/`.
+  language ? "fr",
 }:
 
 let
+  english = language == "en";
+  locale = if english then "en_US" else "fr_FR";
+  word = french: translation: if english then translation else french;
+
+  # Les plus longs d'abord : le premier qui convient l'emporte.
+  words = {
+    french = [
+      "fr_FR"
+      "Accept-Language: fr"
+      "bob-pc-bob"
+      "pc-bob"
+      "pc-emma"
+      "pc-chloé"
+      "chloé"
+      "jeux"
+      "soirée"
+      "dépannage"
+      "atelier"
+      "travail"
+      "maquette"
+      "plage"
+      "maison"
+      "mon-pc"
+      "emma tour"
+      "emma portable"
+      "Mon site"
+      "Tu peux inviter"
+      "est maintenant un membre"
+      "Attention, accès sensible"
+      "\"Oui\""
+      "\"coupure d'urgence\""
+      "grep actif"
+      "Ouvert pour toi sur"
+      "\"GROUPES\""
+    ];
+    translations = [
+      "en_US"
+      "Accept-Language: en"
+      "bob-desktop"
+      "desktop"
+      "emma-pc"
+      "chloe-pc"
+      "chloe"
+      "games"
+      "party"
+      "helpdesk"
+      "workshop"
+      "work"
+      "mockup"
+      "beach"
+      "home"
+      "my-pc"
+      "emma tower"
+      "emma laptop"
+      "My site"
+      "You can invite"
+      "is now a member"
+      "Warning, sensitive access"
+      "\"Yes\""
+      "\"lockdown\""
+      "grep active"
+      "Open to you on"
+      "\"GROUPS\""
+    ];
+  };
+  translate = if english then lib.replaceStrings words.french words.translations else lib.id;
+
   relayNetwork = import ./relay-network.nix { inherit lib relayImage; };
   inherit (relayNetwork) relayAddress static;
   inherit (import ./network.nix { inherit lib loquetModule; }) wireguard;
@@ -18,7 +87,11 @@ let
   simulator = ../../site/src/data/simulateur.json;
 
   # Toutes les commandes de `loquet --help` doivent y être.
-  reference = ../../site/src/content/docs/commandes.mdx;
+  reference =
+    if english then
+      ../../site/src/content/docs/en/commandes.mdx
+    else
+      ../../site/src/content/docs/commandes.mdx;
 
   # Un serveur WireGuard ordinaire, à côté du relais, pour l'import et le tunnel complet.
   tunnel = {
@@ -45,7 +118,7 @@ let
         primaryIPAddress = lib.mkForce address;
         defaultGateway = "192.168.${toString vlan}.1";
       };
-      i18n.defaultLocale = "fr_FR.UTF-8";
+      i18n.defaultLocale = "${locale}.UTF-8";
       environment.systemPackages = [
         pkgs.curl
         pkgs.python3
@@ -66,7 +139,7 @@ let
     };
 in
 {
-  name = "loquet-docs";
+  name = "loquet-docs${lib.optionalString english "-en"}";
 
   nodes = {
     inherit (relayNetwork.nodes) boxa boxb;
@@ -95,7 +168,7 @@ in
     pc = {
       imports = [
         (computer {
-          hostName = "mon-pc";
+          hostName = word "mon-pc" "my-pc";
           user = "alice";
           vlan = 1;
           address = "192.168.1.20";
@@ -103,7 +176,7 @@ in
       ];
       services.openssh.enable = true;
       services.loquet.memberPage.enable = true;
-      environment.etc."maison.conf" = {
+      environment.etc.${word "maison.conf" "home.conf"} = {
         mode = "0444";
         text = ''
           [Interface]
@@ -120,7 +193,7 @@ in
       };
     };
     bob = computer {
-      hostName = "pc-bob";
+      hostName = word "pc-bob" "desktop";
       user = "bob";
       vlan = 2;
       address = "192.168.2.40";
@@ -145,14 +218,14 @@ in
     declared = {
       imports = [
         (computer {
-          hostName = "mon-pc";
+          hostName = word "mon-pc" "my-pc";
           user = "alice";
           vlan = 5;
           address = "192.168.5.20";
         })
       ];
       services.loquet = {
-        links.wg-amis = {
+        links.${word "wg-amis" "wg-friends"} = {
           addresses = [ "10.90.0.2" ];
           privateKeyFile = "/etc/wg-amis.key";
           server = {
@@ -160,19 +233,19 @@ in
             endpoint = "192.168.5.1:51820";
           };
         };
-        links.wg-portable = {
+        links.${word "wg-portable" "wg-laptop"} = {
           addresses = [ "10.77.0.1" ];
           privateKeyFile = "/etc/wg-portable.key";
           listenPort = 51821;
           server.publicKey = wireguard.keys.alice.public;
         };
-        ownDevices.portable = {
-          link = "wg-portable";
+        ownDevices.${word "portable" "laptop"} = {
+          link = word "wg-portable" "wg-laptop";
           addresses = [ "10.77.0.2" ];
         };
         groups.web = {
-          link = "wg-amis";
-          members.bob.devices.pc-bob.addresses = [ "10.90.0.4" ];
+          link = word "wg-amis" "wg-friends";
+          members.bob.devices.${word "pc-bob" "desktop"}.addresses = [ "10.90.0.4" ];
           incoming.tcp = [
             80
             443
@@ -195,14 +268,14 @@ in
     demo = {
       imports = [
         (computer {
-          hostName = "mon-pc";
+          hostName = word "mon-pc" "my-pc";
           user = "alice";
           vlan = 4;
           address = "192.168.4.20";
         })
       ];
       services.openssh.enable = true;
-      services.loquet.links.wg-amis = {
+      services.loquet.links.${word "wg-amis" "wg-friends"} = {
         addresses = [ "10.90.0.2" ];
         # Une clé de test : un vrai secret n'irait pas dans le Nix store.
         privateKeyFile = "/etc/wg-amis.key";
@@ -218,7 +291,7 @@ in
     };
   };
 
-  testScript = ''
+  testScript = translate ''
     import itertools
     import json
     import shlex
@@ -242,7 +315,7 @@ in
 
     def film(machine, name, steps, cols=84, rows=18):
         """Joue la scène, garde l'enregistrement, et rend ce qui s'est affiché."""
-        scene = json.dumps({"cols": cols, "rows": rows, "steps": steps})
+        scene = json.dumps({"cols": cols, "rows": rows, "steps": steps, "env": {"LANG": "fr_FR.UTF-8"}})
         machine.succeed(f"rm -f /tmp/film.done; printf %s {shlex.quote(scene)} > /tmp/scene.json; chmod a+r /tmp/scene.json")
         machine.send_chars(f"clear; film /tmp/scene.json /tmp/{name}.cast 2> /tmp/film.log; echo $? > /tmp/film.done\n")
         machine.wait_until_succeeds("test -s /tmp/film.done", timeout=180)
@@ -415,7 +488,7 @@ in
         run(pc, "share extend photos --for 1h", user="alice")
         run(pc, "share stop maquette.html", user="alice")
         bob.fail(http(PC, 8000) + "maquette.html")
-        shows(pc, "partage-maison", "share /home/alice --with bob", user="alice", code=1)
+        shows(pc, "partage-perso", "share /home/alice --with bob", user="alice", code=1)
         run(pc, "share stop", user="alice")
         shows(pc, "partage-fini", "share list", user="alice")
         film(pc, "partage", [
@@ -562,7 +635,7 @@ in
         run(demo, "member primary emma portable", "device rename emma tour bureau", user="alice")
         run(demo, "device remove emma bureau fd90::8", "device remove emma bureau", user="alice")
         run(demo, 'permission add atelier in tcp 3000-3999 --except MySQL --except "Bureau à distance" --except "T3 Code"', user="alice")
-        shows(demo, "plage", "status", user="alice")
+        shows(demo, "etendue", "status", user="alice")
         run(demo, "group remove atelier", user="alice")
 
     with subtest("Un conteneur Docker : ce PC envoie le port ailleurs"):
@@ -608,6 +681,8 @@ in
     with subtest("Accueil : le schéma interactif dit la même chose que Loquet"):
         with open("${simulator}") as file:
             simulator = json.load(file)
+        # Le tableau garde les noms français.
+        members = {"bob": "bob", "chlo\u00e9": "chloé"}
         run(
             demo,
             "group add soirée",
@@ -631,7 +706,7 @@ in
             for case in simulator["cas"]:
                 if case["etat"] != state:
                     continue
-                status, output = demo.execute(loquet(f"check {case['qui']} {case['port']} --json"))
+                status, output = demo.execute(loquet(f"check {members[case['qui']]} {case['port']} --json"))
                 print(state, case, output)
                 found = json.loads(output)
                 t.assertEqual((found["answer"], found.get("reason")), (case["reponse"], case.get("raison")), case)

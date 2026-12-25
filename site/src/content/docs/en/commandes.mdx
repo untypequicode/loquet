@@ -1,0 +1,192 @@
+---
+title: All commands
+description: What each one does, an example, and whether it asks for your password.
+outil: liste
+moteur:
+  titre: "All Loquet commands, with examples"
+  description: "The reference for the loquet command: open, close, share, invite, import a WireGuard link. For each one, its effect, an example and the password."
+---
+
+import Sortie from "../../../components/Sortie.astro";
+
+`loquet --help` shows the short list in your terminal.
+
+## How to read a command
+
+- `<group>`: replace it with the name of your group, without the angle brackets.
+- `[--for <duration>]`: optional, without the square brackets.
+- `|`: one or the other.
+- A duration is written `30min`, `2h`, `1h30` or `1d`.
+- A port is written `80`, or `3000-3999` for a range.
+- A name with a space goes in quotes: `"Site de dev"`, the built-in service for the sites you are developing.
+
+A command that succeeds often prints nothing. When your password is needed, it is written in bold.
+
+## See
+
+| Command | What it does |
+| --- | --- |
+| `loquet` | Opens [the interface](/en/interface/) in the terminal |
+| `loquet status` | Shows the groups, what is open, and the time left |
+| `loquet check <member> [tcp\|udp] <port>` | Tells whether this person can reach this port on your PC, and if not, why |
+| `loquet --version` | The installed version |
+
+`status`, `check`, `vpn` and `share list` accept `--json`, for scripts. `check` returns code 0 for yes, 1 for no, 2 without an answer.
+
+## Open and close
+
+| Command | What it does |
+| --- | --- |
+| `loquet open <group>` | Opens the whole group for 2 hours. **Password** if an access is sensitive |
+| `loquet extend <group>` | Adds 30 minutes to an opening in progress. **Password** if an access is sensitive |
+| `loquet close <group>` | Closes, and cuts the connections in progress |
+
+You can be more specific:
+
+| Addition | Effect |
+| --- | --- |
+| `--for 1h30` | The duration. With `open` and `extend` |
+| `--until-reboot` | No end time, until the next reboot. With `open` |
+| `--member bob` | This person only |
+| `in tcp 8080`, `in Minecraft` | This permission only |
+
+```sh
+loquet open games --member bob in Minecraft --for 3h
+```
+
+See [Open to just one person](/en/cas/une-seule-personne/) and [durations](/en/comprendre/durees/).
+
+## Cut everything
+
+| Command | What it does |
+| --- | --- |
+| `loquet lockdown` | Cuts all groups, even after a reboot |
+| `loquet lockdown --lift` | Lifts the lockdown. **Password** |
+
+See [Cut everything](/en/cas/tout-couper/).
+
+## Share a file
+
+| Command | What it does |
+| --- | --- |
+| `loquet share <path> --with <who> [--for <duration>]` | Serves a file or a folder read-only, and gives the address |
+| `loquet share list` | Shows the current shares |
+| `loquet share extend [<number or name>] [--for <duration>]` | Adds time |
+| `loquet share stop [<number or name>]` | Stops it, downloads included |
+
+`<who>` is a member, a group, one of your machines, or `own-devices`. If a member and a group have the same name, write `--member` or `--group` instead of `--with`. See [Hand over a file](/en/cas/donner-un-fichier/).
+
+## Groups
+
+| Command | What it does |
+| --- | --- |
+| `loquet group add <group>` | Creates a group, turned off |
+| `loquet group rename <group> <new name>` | Changes its name |
+| `loquet group link <group> <link>` | Chooses the link used to reach its members. Not needed if there is only one |
+| `loquet group remove <group>` | Removes the group, and cuts its access |
+
+## Members
+
+| Command | What it does |
+| --- | --- |
+| `loquet member add <group> <member>` | Adds a person. **Password** |
+| `loquet member remove <group> <member>` | Removes them from this group |
+| `loquet member primary <member> <device>` | Chooses the machine that the person's name leads to |
+
+See [Remove someone](/en/cas/retirer-quelquun/).
+
+## Devices
+
+| Command | What it does |
+| --- | --- |
+| `loquet device add <member> <device> <address>...` | Adds a machine, or adds addresses to a known machine |
+| `loquet device rename <member> <device> <new name>` | Changes its name |
+| `loquet device remove <member> <device> [<address>...]` | Removes the machine, or only these addresses |
+| `loquet device attach <member> <device> <shared device>` | Attaches a device shared through Tailscale |
+| `loquet device detach <member> <device>` | Removes its Tailscale link |
+| `loquet device prefer <member> <device> wireguard\|tailscale` | Chooses the link that its name follows |
+
+With a relay, devices are added by themselves: you don't need `device add`.
+
+## Permissions
+
+| Command | What it does |
+| --- | --- |
+| `loquet permission add <group> [--member <member>] in\|out <target>` | Allows a port or a service |
+| `loquet permission remove <group> [--member <member>] in\|out <target>` | Removes this permission, and cuts what was using it |
+
+`in` is what comes in to your PC, `out` is what goes out: see [Incoming and outgoing](/en/comprendre/sens/). The target is a port or a service:
+
+```sh
+loquet permission add work in tcp 3000
+loquet permission add work in tcp 3000-3999 --except 3773
+loquet permission add work in "Site de dev"
+loquet permission add work out all        # allow everything out
+```
+
+## Services
+
+A service is a name given to some ports, which you can use in every group.
+
+| Command | What it does |
+| --- | --- |
+| `loquet service list` | Shows the catalog |
+| `loquet service add <service> tcp\|udp <port>...` | Creates a service, or adds ports to it |
+| `loquet service remove <service> [tcp\|udp <port>...]` | Removes the service, or only these ports, written as in `service list` |
+| `loquet service mark <service>` | Treats it as a sensitive access |
+| `loquet service unmark <service>` | Undoes that. **Password** |
+
+Some built-in services have French names: "Bureau à distance" is remote desktop, "Site de dev" a site in development, "Site web" a website and "API Docker" the Docker API.
+
+<Sortie nom="services" titre="The built-in services" />
+
+## Links
+
+| Command | What it does |
+| --- | --- |
+| `loquet import <file> [--name <name>]` | Creates a link from a WireGuard config |
+| `loquet link list` | Shows your links, with your address on each one |
+| `loquet link remove <link> [--force]` | Forgets a link and its key. `--force` is for when the relay no longer exists |
+
+See [Import a WireGuard config](/en/cas/importer-wireguard/).
+
+## Relay
+
+| Command | What it does |
+| --- | --- |
+| `loquet relay join` | Asks for a code and accepts the invitation. **Password** if it comes from a person |
+| `loquet relay invite <member> [--for <duration>]` | Gives a code that works once, for 24 hours. **Password** |
+| `loquet relay phone <member>` | Shows a QR code for the WireGuard app. **Password** |
+| `loquet relay cancel <member>` | Cancels a pending invitation |
+| `loquet relay list` | Shows the relays, their members and the invitations |
+
+Options: `--group <group>` chooses the group, `--relay <link>` the relay if you have several. With `join`, `--member` and `--name` choose the name of the person and the name of the link.
+
+See [Invite a friend](/en/cas/inviter-un-ami/) and [Connect a phone](/en/cas/relier-un-telephone/).
+
+### On the relay server
+
+Run these in the `relay` folder, after `docker compose exec loquet-relay`:
+
+| Command | What it does |
+| --- | --- |
+| `loquet-relay invite` | Gives a code for a PC that will run the relay |
+| `loquet-relay show` | Shows who is connected to whom |
+
+## Full tunnel
+
+| Command | What it does |
+| --- | --- |
+| `loquet vpn on <link>` | Sends all Internet traffic through this link. **Password** the first time, for an imported link |
+| `loquet vpn off` | Goes back to normal |
+| `loquet vpn` | Shows the state, and the links that can be used |
+
+See [Send everything through a server](/en/cas/tout-internet/).
+
+## NixOS
+
+| Command | What it does |
+| --- | --- |
+| `loquet export-nix <group>` | Writes the code that makes this group permanent |
+
+See [Keep an access open](/en/cas/acces-permanent/) and [the NixOS options](/en/nixos/).

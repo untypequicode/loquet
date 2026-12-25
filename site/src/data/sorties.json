@@ -63,7 +63,7 @@
     "commande": "loquet share extend",
     "reponse": "Plusieurs partages correspondent. Donne le numéro d'un seul :\n1. /home/alice/maquette.html → bob, encore 2 h\n   http://10.20.0.2:8000/maquette.html\n   http://mon-pc:8000/maquette.html  (si ce PC est connu là-bas sous ce nom)\n2. /home/alice/photos → bob, encore 1 j\n   http://10.20.0.2:8001/\n   http://mon-pc:8001/  (si ce PC est connu là-bas sous ce nom)"
   },
-  "partage-maison": {
+  "partage-perso": {
     "commande": "loquet share /home/alice --with bob",
     "reponse": "Loquet ne partage ni la racine, ni un dossier personnel entier : il contient des clés et des mots de passe. Partage un dossier plus précis que /home/alice"
   },
@@ -207,7 +207,7 @@
     "commande": "loquet status",
     "reponse": "atelier (éteint)\n  Membres\n    emma: portable (10.90.0.9), tour (10.90.0.8, fd90::8)\n  Entrant\n    rien\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  emma: emma, tour (10.90.0.8, fd90::8)\n  portable: emma, portable (10.90.0.9)\n  tour: emma, tour (10.90.0.8, fd90::8)"
   },
-  "plage": {
+  "etendue": {
     "commande": "loquet status",
     "reponse": "atelier (éteint)\n  Membres\n    emma: portable (10.90.0.9)\n  Entrant\n    TCP 3000-3305, 3307-3388, 3390-3772, 3774-3999\n  Sortant\n    tout\n\nNoms simples, sur ce PC seulement\n  emma: emma, portable (10.90.0.9)\n  portable: emma, portable (10.90.0.9)"
   },

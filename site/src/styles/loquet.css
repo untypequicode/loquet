@@ -162,7 +162,7 @@ h3 {
 [data-has-hero][data-sur-scene]
   .page
   > .header
-  :is(.site-title, button[data-open-modal], .social-icons, .right-group) {
+  :is(.site-title, .autre-langue, button[data-open-modal], .social-icons, .right-group) {
   --sl-color-white: #1c1c1e;
   --sl-color-text-accent: #1c1c1e;
   --sl-color-gray-1: #1c1c1e;

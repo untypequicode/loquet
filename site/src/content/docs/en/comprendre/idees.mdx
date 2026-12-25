@@ -1,0 +1,60 @@
+---
+title: The basic ideas
+description: Six words are enough to understand every command.
+outil: idees
+moteur:
+  titre: "Understand Loquet in six words"
+  description: "Link, member, device, group, permission, opening: the six ideas you need to know who can reach your PC, on which port, and until when."
+---
+
+import Passage from "../../../../components/Passage.astro";
+
+Loquet stands between your PC and the people you connect to it. By default, **everything is closed**. You then choose who gets through, to what, and until when.
+
+<Passage
+  chez="Your PC"
+  qui="Bob"
+  acces={[
+    { quoi: "Minecraft", port: "25565", passe: true, mot: "open 2 h" },
+    { quoi: "Everything else", passe: false, mot: "closed" },
+  ]}
+/>
+
+## A link: the way through
+
+A **link** is a private, encrypted network between your PC and other machines. Nobody else can enter it. Loquet knows two kinds: WireGuard and Tailscale.
+
+A link gives no rights. It only makes the machines able to talk to each other, like a hallway between two closed doors. [Which link to choose?](/en/comprendre/liens/)
+
+## A member and their devices: who
+
+A **member** is a person, like Bob. Their **devices** are their machines: their PC, their phone. All of a member's devices have the same rights as the member.
+
+## A group: together
+
+A **group** brings together members who are allowed the same things, such as "games" or "work". One person can be in several groups.
+
+## A permission: what
+
+A **permission** says what can be reached: a port, such as TCP 5173, or a service that Loquet knows by name, such as Minecraft.
+
+A **port** is a door number. Each program that waits for visitors has its own: 25565 for Minecraft, 22 for SSH, often 5173 or 3000 for a site in development.
+
+## An opening: when
+
+An **opening** makes a group active for a set time. While the group is off, its permissions do nothing. At the end, everything closes and exchanges in progress are cut.
+
+## In one minute
+
+```sh
+loquet group add games                    # a group, turned off
+loquet member add games bob               # a member
+loquet permission add games in Minecraft  # a permission
+loquet open games --for 2h                # an opening
+```
+
+You always need the last two: **without a permission, there is nothing to open. Without an opening, nothing gets through.**
+
+## What about Own devices?
+
+**Own devices** is a separate group, always open, for your own machines. Everything passes between them, in both directions. It only contains what you declared yourself, or the machines of your Tailscale account. [Connect my own PCs](/en/cas/relier-mes-pc/)

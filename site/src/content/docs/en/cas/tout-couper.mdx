@@ -1,0 +1,73 @@
+---
+title: Cut everything
+description: A doubt, a mistake? One command closes everything at once.
+outil: coupure
+moteur:
+  titre: "Block all remote access to your PC at once"
+  description: "One command closes every access open on your PC, even after a reboot. What keeps running, what comes back, and how to lift the lockdown."
+---
+
+import Demo from "../../../../components/Demo.astro";
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+```sh
+loquet lockdown
+```
+
+This is the **lockdown**. In the interface, it is the `!` key.
+
+<Passage
+  qui="Everyone"
+  acces={[
+    { quoi: "Your websites and games", passe: false, mot: "cut" },
+    { quoi: "Your shares", passe: false, mot: "cut" },
+    { quoi: "Their machines", passe: false, mot: "cut", sens: "sortant" },
+  ]}
+/>
+
+<EnBref
+  qui="Nobody anymore, except your Own devices"
+  quoi="Nothing anymore"
+  moi="Nothing anymore either"
+  duree="Until you lift it, even after a reboot"
+  annuler="loquet lockdown --lift"
+/>
+
+Cutting asks for no password, and connections in progress stop right away.
+
+<Sortie nom="coupure" />
+
+<Demo scene="coupure" titre="Cutting, checking, then lifting the lockdown" affiche={4} />
+
+## During the lockdown
+
+Nothing can be opened, even by mistake:
+
+<Sortie nom="coupure-ouvrir" titre="loquet open games" />
+
+Two things keep running, on purpose:
+
+- **Own devices**: your own machines can always reach each other, so that you can come and fix things.
+- **The full tunnel**: it lets nobody in. To stop it, `loquet vpn off`.
+
+## Lift the lockdown
+
+```sh
+loquet lockdown --lift     # asks for your password
+```
+
+Not everything comes back:
+
+| | After lifting |
+| --- | --- |
+| Openings in progress | **lost**: run `loquet open` again |
+| Permanent groups | come back, except the ones you had closed |
+| Shares that have not ended yet | come back |
+
+## Cut or close?
+
+For a single group, `loquet close games` is enough. The lockdown is for when you no longer know what is open, or when something worries you.
+
+If you think a key has leaked, cut first, then [remove the person](/en/cas/retirer-quelquun/).

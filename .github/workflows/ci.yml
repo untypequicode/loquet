@@ -49,8 +49,8 @@ jobs:
           changed=$([ -z "$BASE" ] || git diff --name-only "$BASE"...HEAD)
           if [ -n "$BASE" ] && ! grep -qvE '^(android|site|docs)/|\.md$|^\.github/workflows/android\.yml$' <<< "$changed"; then
             # Sauf ces deux fichiers du site, comparés à ce que répond Loquet.
-            if grep -qE '^site/src/(content/docs/commandes\.mdx|data/simulateur\.json)$' <<< "$changed"; then
-              echo 'shards=["docs"]' >> "$GITHUB_OUTPUT"
+            if grep -qE '^site/src/(content/docs/(en/)?commandes\.mdx|data/simulateur\.json)$' <<< "$changed"; then
+              echo 'shards=["docs docs-en"]' >> "$GITHUB_OUTPUT"
             else
               echo 'shards=[]' >> "$GITHUB_OUTPUT"
             fi

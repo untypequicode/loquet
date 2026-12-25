@@ -1,0 +1,75 @@
+---
+title: Open a container
+description: A port published by Docker follows exactly the same rules as the others.
+outil: conteneur
+moteur:
+  titre: "Share a Docker container without exposing it"
+  description: "Docker publishes its ports without telling the firewall. With Loquet, they stay blocked on your WireGuard links, and you open them to the right person."
+---
+
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+Usually, a port published by Docker goes around the firewall, and becomes visible without you knowing. On your links, Loquet blocks it like everything else, until you open it.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Web container", port: "8080", passe: true, mot: "open for 2 h" },
+    { quoi: "Database container", port: "5432", passe: false, mot: "closed" },
+  ]}
+/>
+
+<EnBref
+  qui="The members of the group"
+  quoi="The published port you permit, not the other containers"
+  moi="Everything on their side, as usual"
+  duree="Two hours if you do not say"
+  annuler="loquet close relais"
+/>
+
+## Publish the port
+
+The container must publish its port on your PC:
+
+```yaml title="compose.yaml"
+services:
+  web:
+    image: nginx
+    ports:
+      - "8080:80"
+```
+
+The **first** number is the one that matters to Loquet: 8080, the port on your PC.
+
+## Open
+
+`relais` is the group Loquet creates when you accept an invitation ("relais" is French for relay):
+
+```sh
+loquet permission add relais in tcp 8080
+loquet open relais
+```
+
+Bob opens `http://10.20.0.2:8080`, with your own address as given by `loquet link list`.
+
+## Why "Cannot tell"?
+
+```sh
+loquet check bob 8080
+```
+
+<Sortie nom="docker-check" />
+
+The access is open. But it is the container that answers, and Loquet cannot see inside it. Check it yourself from your PC:
+
+```sh
+curl http://localhost:8080
+```
+
+## The traps
+
+- **`127.0.0.1:8080:80`**: the port is only published for your PC. Bob cannot reach it, even when it is open. Remove `127.0.0.1:`.
+- **On your local network**, Docker still publishes without asking: Loquet only takes care of your links. To avoid this, keep `127.0.0.1:` and do not open this port to others.
+- **Rootless Docker, Swarm and Podman** are not tested with Loquet.

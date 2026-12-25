@@ -1,5 +1,7 @@
 ---
 /** Les cinq questions auxquelles chaque cas répond. */
+import { langueDe } from "../langue";
+
 interface Props {
   qui: string;
   quoi: string;
@@ -8,17 +10,16 @@ interface Props {
   annuler: string;
 }
 const { qui, quoi, moi, duree, annuler } = Astro.props;
-const lignes = [
-  ["Qui peut entrer ?", qui],
-  ["Que joint-il ?", quoi],
-  ["Et moi, chez lui ?", moi],
-  ["Jusqu’à quand ?", duree],
-];
+const questions = {
+  fr: ["Qui peut entrer ?", "Que joint-il ?", "Et moi, chez lui ?", "Jusqu’à quand ?", "Pour annuler"],
+  en: ["Who can get in?", "What do they reach?", "And me, on their side?", "Until when?", "To undo it"],
+}[langueDe(Astro)];
+const lignes = [qui, quoi, moi, duree].map((reponse, i) => [questions[i], reponse]);
 ---
 
 <dl class="en-bref not-content" data-pagefind-ignore>
   {lignes.map(([question, reponse]) => <div><dt>{question}</dt><dd>{reponse}</dd></div>)}
-  <div class="annuler"><dt>Pour annuler</dt><dd>{annuler.startsWith("loquet") ? <code>{annuler}</code> : annuler}</dd></div>
+  <div class="annuler"><dt>{questions[4]}</dt><dd>{annuler.startsWith("loquet") ? <code>{annuler}</code> : annuler}</dd></div>
 </dl>
 
 <style>

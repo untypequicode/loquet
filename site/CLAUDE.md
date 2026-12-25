@@ -1,6 +1,6 @@
 # Le site de Loquet
 
-Documentation publique, pour quelqu'un qui découvre Loquet et ne connaît pas les réseaux. Astro 7 et Starlight, en français d'abord.
+Documentation publique, pour quelqu'un qui découvre Loquet et ne connaît pas les réseaux. Astro 7 et Starlight, en français à la racine et en anglais sous `/en/`.
 
 ## Tout changement visible de Loquet se documente
 
@@ -19,6 +19,7 @@ Avant de finir un changement dans `src/`, `nix/`, `relay/` ou `android/` qu'un u
 - La page reste complète sans la démo.
 - Chaque page a un bloc `moteur` : le titre et la description que montrent les moteurs de recherche et les liens partagés. Écris-y les mots que quelqu'un chercherait. L'image de partage en est faite toute seule.
 - Une nouvelle page de cas s'ajoute à `src/situations.ts` : le menu, l'accueil et la grille suivent. Sa tuile vient de `src/outils.ts`.
+- **Les deux langues changent ensemble** : chaque page de `src/content/docs/` a sa version dans `src/content/docs/en/`, au même chemin. `src/langue.ts` donne son adresse anglaise, et le texte des composants est dans leurs objets `fr` et `en`. En anglais, les exemples ont d'autres noms, listés dans `docs.nix`.
 - Toute commande de `loquet --help` est dans `commandes.mdx` : `docs.nix` le vérifie.
 
 ## Schémas et démos
@@ -31,7 +32,7 @@ Avant de finir un changement dans `src/`, `nix/`, `relay/` ou `android/` qu'un u
 - Les démos et les résultats montrés par `Sortie.astro` viennent de `docs.nix`, jamais écrits à la main. Pour les refaire :
 
   ```sh
-  ./recolter.sh    # une dizaine de minutes, puis relis le diff
+  ./recolter.sh    # dans les deux langues, une vingtaine de minutes, puis relis le diff
   ```
 
 ## Lancer

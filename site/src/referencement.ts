@@ -1,5 +1,6 @@
 /** Ce que lisent les moteurs de recherche et les aperçus de liens, ajouté à chaque page. */
 import { defineRouteMiddleware, type StarlightRouteData } from "@astrojs/starlight/route-data";
+import { adressesAnglaises, langueDuFichier, prefixe } from "./langue";
 
 const depot = "https://github.com/untypequicode/loquet";
 const auteur = { "@type": "Organization", name: "untypequicode", url: "https://github.com/untypequicode" };
@@ -32,15 +33,19 @@ function questions(texte: string) {
 
 export const onRequest = defineRouteMiddleware(({ locals, site, url }) => {
   const { entry, head } = locals.starlightRoute;
+  const langue = langueDuFichier(entry.id);
+  const anglais = langue === "en";
   const { title, moteur } = entry.data;
-  if (entry.id === "404" || !moteur) {
+  if (entry.id.endsWith("404") || !moteur) {
     poser(head, { tag: "meta", attrs: { name: "robots", content: "noindex" } });
     return;
   }
-  const accueil = entry.id === "" || entry.id === "index";
+  // Le chemin commun aux deux langues : vide pour l'accueil.
+  const page = entry.id.replace(/^en(\/|$)/, "").replace(/(^|\/)index$/, "");
+  const accueil = page === "";
   const adresse = new URL(url.pathname, site).href;
-  const racine = new URL("/", site).href;
-  const image = new URL(`/partage/${accueil ? "accueil" : entry.id}.png`, site).href;
+  const racine = new URL(`${prefixe(langue)}/`, site).href;
+  const image = new URL(`/partage${prefixe(langue)}/${accueil ? "accueil" : page}.png`, site).href;
   const nom = accueil ? moteur.titre : `${moteur.titre} | Loquet`;
 
   poser(head, { tag: "title", content: nom });
@@ -52,7 +57,8 @@ export const onRequest = defineRouteMiddleware(({ locals, site, url }) => {
     ["property", "og:title", moteur.titre],
     ["property", "og:description", moteur.description],
     ["property", "og:type", accueil ? "website" : "article"],
-    ["property", "og:locale", "fr_FR"],
+    ["property", "og:locale", anglais ? "en_US" : "fr_FR"],
+    ["property", "og:locale:alternate", anglais ? "fr_FR" : "en_US"],
     ["property", "og:image", image],
     ["property", "og:image:type", "image/png"],
     ["property", "og:image:width", "1200"],
@@ -64,13 +70,19 @@ export const onRequest = defineRouteMiddleware(({ locals, site, url }) => {
     ["name", "twitter:image:alt", moteur.titre],
   ];
   for (const [genre, cle, content] of metas) poser(head, { tag: "meta", attrs: { [genre]: cle, content } });
+  // Les deux versions se désignent l'une l'autre. L'adresse anglaise est ici la définitive.
+  const versions = { fr: accueil ? "/" : `/${page}/`, en: accueil ? "/en/" : `/en/${adressesAnglaises[page] ?? page}/` };
+  for (let i = head.length - 1; i >= 0; i--) if (head[i]!.attrs?.hreflang) head.splice(i, 1);
+  for (const [code, chemin] of [["fr", versions.fr], ["en", versions.en], ["x-default", versions.en]] as const) {
+    head.push({ tag: "link", attrs: { rel: "alternate", hreflang: code, href: new URL(chemin, site).href } });
+  }
   head.push(
     { tag: "link", attrs: { rel: "icon", href: "/favicon.ico", sizes: "48x48" } },
     { tag: "link", attrs: { rel: "apple-touch-icon", href: "/apple-touch-icon.png" } },
     { tag: "link", attrs: { rel: "manifest", href: "/manifest.webmanifest" } },
   );
 
-  const siteWeb = { "@type": "WebSite", "@id": `${racine}#site`, name: "Loquet", url: racine, inLanguage: "fr" };
+  const siteWeb = { "@type": "WebSite", "@id": `${racine}#site`, name: "Loquet", url: racine, inLanguage: langue };
   const logiciel = {
     "@type": "SoftwareApplication",
     "@id": `${racine}#logiciel`,
@@ -89,10 +101,10 @@ export const onRequest = defineRouteMiddleware(({ locals, site, url }) => {
     graphe.push({ ...logiciel, description: moteur.description, image });
   } else {
     // « Je veux… », dans le menu, mène à la liste des cas.
-    const cas = entry.id.startsWith("cas/");
+    const cas = page.startsWith("cas/");
     const chemin = [
       { name: "Loquet", item: racine },
-      ...(cas ? [{ name: "Situations", item: new URL("/cas/", site).href }] : []),
+      ...(cas ? [{ name: anglais ? "Use cases" : "Situations", item: new URL(`${prefixe(langue)}/cas/`, site).href }] : []),
       { name: title, item: adresse },
     ];
     graphe.push(
@@ -103,7 +115,7 @@ export const onRequest = defineRouteMiddleware(({ locals, site, url }) => {
         url: adresse,
         mainEntityOfPage: adresse,
         image,
-        inLanguage: "fr",
+        inLanguage: langue,
         isPartOf: { "@id": siteWeb["@id"] },
         about: { "@type": "SoftwareApplication", name: "Loquet", url: racine, operatingSystem: "NixOS", applicationCategory: "SecurityApplication" },
         author: auteur,
@@ -114,7 +126,7 @@ export const onRequest = defineRouteMiddleware(({ locals, site, url }) => {
         itemListElement: chemin.map((etape, i) => ({ "@type": "ListItem", position: i + 1, ...etape })),
       },
     );
-    const faq = entry.id === "invite" ? questions(entry.body ?? "") : [];
+    const faq = page === "invite" ? questions(entry.body ?? "") : [];
     if (faq.length) graphe.push({ "@type": "FAQPage", mainEntity: faq });
   }
   head.push({

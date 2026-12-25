@@ -1,6 +1,7 @@
 ---
 /** Un vrai terminal, filmé par nix/tests/docs.nix. La page doit rester complète sans lui. */
 import "asciinema-player/dist/bundle/asciinema-player.css";
+import { langueDe } from "../langue";
 
 interface Props {
   /** Le nom du fichier dans public/demos/, sans `.cast`. */
@@ -11,10 +12,11 @@ interface Props {
   affiche?: number;
 }
 const { scene, titre, affiche = 3 } = Astro.props;
+const dossier = langueDe(Astro) === "en" ? "/demos/en" : "/demos";
 ---
 
 <figure class="demo not-content">
-  <div class="ecran" role="group" aria-label={titre} data-scene={`/demos/${scene}.cast`} data-affiche={affiche}></div>
+  <div class="ecran" role="group" aria-label={titre} data-scene={`${dossier}/${scene}.cast`} data-affiche={affiche}></div>
   <figcaption>{titre}</figcaption>
 </figure>
 

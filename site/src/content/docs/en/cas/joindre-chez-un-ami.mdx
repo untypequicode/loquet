@@ -1,0 +1,83 @@
+---
+title: Reach a friend's PC
+description: Use what Bob opens to you, and choose what may leave your PC.
+outil: sortie
+moteur:
+  titre: "Connect to a service on a friend's PC"
+  description: "Open the website or server a friend lends you, by name instead of by address. And choose which ports are allowed to go out from your own PC."
+---
+
+import Demo from "../../../../components/Demo.astro";
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+This time, you are the one visiting Bob. He has a website on port 8080 of his PC, and you want to open it in your browser.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "His website", port: "8080", passe: true, mot: "you call it", sens: "sortant" },
+    { quoi: "Your PC", passe: false, mot: "not allowed" },
+  ]}
+/>
+
+<EnBref
+  qui="Nobody: opening this group allows nothing on your PC"
+  quoi="Nothing, if the group has no incoming permission"
+  moi="What Bob has allowed on his side"
+  duree="Two hours unless you say otherwise"
+  annuler="loquet close relais"
+/>
+
+## Both of you must agree
+
+The group is called `relais` here: Loquet creates it under that name when you accept an invitation ("relais" is French for relay).
+
+**Bob**, on his PC, allows the port and opens the group:
+
+```sh title="On Bob's PC"
+loquet permission add relais in tcp 8080
+loquet open relais
+```
+
+**You** open your own group, so that your PC is allowed to go out:
+
+```sh
+loquet open relais
+```
+
+Then open `http://bob:8080`.
+
+## Where does this name come from?
+
+Loquet gives each member and each device a simple name, **on your PC only**. `loquet status` shows them at the bottom:
+
+<Sortie nom="sortant-limite" titre="loquet status" parties={["Simple names"]} />
+
+If Bob has several machines, choose the one his name leads to:
+
+```sh
+loquet member primary bob bob-desktop
+```
+
+## Limit what goes out
+
+At first, everything can go out to the members of an open group. To let only port 8080 through:
+
+```sh
+loquet permission add relais out tcp 8080
+```
+
+Programs on your PC can then no longer reach anything else on Bob's side. To go back:
+
+```sh
+loquet permission add relais out all
+```
+
+## Not working?
+
+`loquet check` only answers for what comes in to **your PC**. For this direction, ask Bob to run `loquet check` with your name on his PC: he is the one who can see whether he is blocking you.
+
+- **The name leads nowhere in your browser**: try the numeric address instead. A browser that has been open for a long time keeps the old names.
+- **Nothing answers**: check that your group is open, then that Bob's is open too.

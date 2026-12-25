@@ -1,0 +1,84 @@
+---
+title: Use Tailscale
+description: Your machines find each other, and a shared device follows the same rules.
+outil: reseau
+moteur:
+  titre: "Limit which ports Tailscale devices can reach on NixOS"
+  description: "A device shared through Tailscale only reaches the ports you open, for as long as you choose. How to set it up on NixOS, still experimental."
+---
+
+import Demo from "../../../../components/Demo.astro";
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+:::caution[Experimental]
+This part is tested in virtual machines, with a compatible server. It has not been tested with real Tailscale accounts yet.
+:::
+
+With `services.tailscale.enable` in NixOS, Loquet reads the list of your Tailscale machines and splits it in two.
+
+<Passage
+  qui="Your machines"
+  acces={[{ quoi: "Your whole PC", passe: true, mot: "always open" }]}
+  legende="They are in Own devices."
+/>
+<Passage
+  qui="Shared device"
+  acces={[{ quoi: "Your whole PC", passe: false, mot: "closed at first" }]}
+/>
+
+<EnBref
+  qui="Your account, then the devices you attach to a member"
+  quoi="Everything for your machines, what you open for the others"
+  moi="The same thing in the other direction"
+  duree="Always for your machines, otherwise until the time you set"
+  annuler="loquet device detach bob laptop"
+/>
+
+## Your own machines
+
+There is nothing to do. They go into **Own devices**, where everything is open. So these machines are only as safe as your Tailscale account: protect it well.
+
+## A friend's device
+
+1. Bob shares his device with you, in the Tailscale console.
+2. Share **your PC** with him too. Otherwise, Tailscale keeps him from connecting to it.
+3. `loquet status` shows the device, not attached to a member yet:
+
+   ```text title="loquet status"
+   Devices shared through Tailscale, not attached to a member yet
+     bob (100.64.0.2)
+   ```
+
+4. Attach it to a member. The first word is the person, the second is the name you give the device, the third is its name in Tailscale:
+
+   ```sh
+   loquet group add friends
+   loquet member add friends bob
+   loquet device attach bob laptop bob
+   ```
+
+5. Allow and open, as usual:
+
+   ```sh
+   loquet permission add friends in tcp 80
+   loquet open friends
+   ```
+
+## Two links for the same device
+
+If Bob already reaches you through WireGuard, give his device the same name: it will have both. Choose which one its name follows:
+
+```sh
+loquet device prefer bob laptop tailscale
+```
+
+His permissions do not change. To remove only Tailscale: `loquet device detach bob laptop`.
+
+## What Loquet does not see
+
+- `tailscale ssh`, `serve`, `funnel` and Taildrop are handled by Tailscale before the firewall.
+- The rules of your Tailscale account add to those of Loquet: both must accept.
+- Your PC cannot be an exit node or a subnet router, nor use someone else's.
+- If Tailscale stops, your friends' devices are blocked, to be safe.

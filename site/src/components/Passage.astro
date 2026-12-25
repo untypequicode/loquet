@@ -3,6 +3,7 @@
  * Le schéma du site : ton PC à gauche, les autres à droite, et le logo au milieu, qui laisse
  * passer ou non. Tout est en unités `rem` : les traits tombent en face de chaque ligne.
  */
+import { langueDe } from "../langue";
 import type { Outil } from "../outils";
 import Barillet from "./Barillet.astro";
 import Tuile from "./Tuile.astro";
@@ -23,7 +24,7 @@ interface Props {
   qui: string;
   legende?: string;
 }
-const { acces, qui, chez = "Ton PC", legende } = Astro.props;
+const { acces, qui, chez = langueDe(Astro) === "en" ? "Your PC" : "Ton PC", legende } = Astro.props;
 
 const [tete, rang, pied] = [3.1, 4.25, 0.9];
 const hauteur = tete + acces.length * rang + pied;
@@ -34,13 +35,13 @@ const versDroite = (y: number) => `M32 ${milieu}C44 ${milieu} 42 ${y} 56 ${y}H10
 const versGauche = (y: number) => `M32 ${milieu}C18 ${milieu} 17 ${y} 6 ${y}H0`;
 
 const connus: [RegExp, Outil][] = [
-  [/autres fichiers|partages|^ton fichier/i, "dossier"],
-  [/sites? et/i, "site"],
+  [/autres fichiers|partages|^ton fichier|other files|shares$|^your file/i, "dossier"],
+  [/sites? (et|and)/i, "site"],
   [/minecraft/i, "jeu"],
   [/ssh/i, "ssh"],
-  [/base/i, "base"],
-  [/conteneur/i, "conteneur"],
-  [/site|serveur/i, "site"],
+  [/conteneur base|database/i, "base"],
+  [/conteneur|container/i, "conteneur"],
+  [/site|serveur|server/i, "site"],
 ];
 const tuile = (quoi: string) => connus.find(([motif]) => motif.test(quoi))?.[1];
 const etat = acces.some(({ passe }) => passe) ? "ouvert" : "ferme";

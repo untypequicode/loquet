@@ -181,9 +181,9 @@ in
 
     with subtest("sans aucun groupe, tout Internet passe par un lien importé"):
         with NoLeak("on"):
-            output = run("vpn on maison")
+            run("vpn on maison")
             box.succeed(": > /tmp/leaks")
-            t.assertIn("Tunnel complet (lq-maison)\n  actif", output)
+            tunnel_is("lq-maison", "active")
             exits_by(MAISON, MAISON6)
             dns_answers("maison")
             t.assertNotIn(BOX, resolv_conf())

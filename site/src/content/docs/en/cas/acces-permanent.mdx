@@ -1,0 +1,83 @@
+---
+title: Keep an access open
+description: A group written in your NixOS configuration, active from boot.
+outil: permanent
+moteur:
+  titre: "Keep ports open permanently on NixOS, over WireGuard"
+  description: "Declare in NixOS a group that stays open from boot: its members, its ports and its WireGuard link. With a complete example to copy."
+---
+
+import Demo from "../../../../components/Demo.astro";
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+Some access needs to last: a website for your family, a game server that is always on. Instead of opening it every day, write it in NixOS. This is a **permanent group**.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Your website", port: "80, 443", passe: true, mot: "from boot" },
+    { quoi: "Everything else", passe: false, mot: "closed" },
+  ]}
+/>
+
+<EnBref
+  qui="The members written in the configuration"
+  quoi="What the configuration allows"
+  moi="Everything on their side, unless you write outgoing"
+  duree="Always, even after a reboot"
+  annuler="loquet close web, until the next reboot"
+/>
+
+## Write it
+
+```nix
+services.loquet = {
+  links.wg-friends = {
+    addresses = [ "10.90.0.2" ];
+    privateKeyFile = "/etc/secrets/wg-friends.key";    # never the key itself
+    server = {
+      publicKey = "…";
+      endpoint = "vpn.example.org:51820";
+    };
+  };
+
+  groups.web = {
+    link = "wg-friends";
+    members.bob.devices.desktop.addresses = [ "10.90.0.4" ];
+    incoming.tcp = [ 80 443 ];
+  };
+};
+```
+
+Rebuild your system. The group is active, and stays that way:
+
+<Sortie nom="nixos-statut" titre="loquet status" parties={["web"]} />
+
+## What is different
+
+- **It can only be changed in NixOS.** `loquet member add` refuses:
+
+  <Sortie nom="nixos-modifier" titre="loquet member add web chloe" />
+
+- **You can still close it.** `loquet close web` cuts it until you reopen it, or until the next reboot. `loquet open web` reopens it with no time limit.
+- **No password** is asked for, even for a sensitive access such as SSH: you already needed root rights to write it. Think twice about it.
+
+## Start from a group that works
+
+Have you already created and tried a group by hand? Loquet writes the code for you:
+
+```sh
+loquet export-nix party > party.nix
+```
+
+<Sortie nom="export" titre="party.nix" />
+
+Import this file in your configuration, rebuild the system, then remove the old group with `loquet group remove party`.
+
+:::note[Not with a relay invitation]
+The key of a link created by `loquet relay join` never leaves your PC. Such a group cannot be exported. For permanent access through the relay, you have to declare the keys by hand: the [README](https://github.com/untypequicode/loquet/blob/main/README.md#without-any-reachable-machine-the-relay) explains how.
+:::
+
+All the options are in [NixOS options](/en/nixos/).

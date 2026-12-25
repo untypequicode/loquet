@@ -1,68 +1,77 @@
 ---
 /** Le schéma interactif. Ses réponses sont vérifiées avec Loquet par nix/tests/docs.nix. */
 import table from "../data/simulateur.json";
+import { langueDe } from "../langue";
 import Passage from "./Passage.astro";
 
 const cas = table.cas.filter((c) => c.etat === "ouvert" && c.qui === "bob");
-const noms: Record<number, string> = {
-  5173: "Ton site",
-  25565: "Minecraft",
-  22: "SSH",
-};
+const textes = {
+  fr: {
+    noms: { 5173: "Ton site", 25565: "Minecraft", 22: "SSH" } as Record<number, string>,
+    groupe: "Le groupe « soirée » est",
+    etats: ["éteint", "ouvert 2 h", "coupé d’urgence"],
+    essaie: "Qui essaie",
+    chloe: "Chloé",
+    mots: { group_off: "groupe éteint", not_permitted: "pas autorisé", lockdown: "tout est coupé", passe: "ça passe" },
+    reponses: {
+      "ferme bob": "Rien ne passe. Bob est bien dans le groupe, mais tu ne l’as pas ouvert.",
+      "ferme chloé": "Rien ne passe. Chloé est bien dans le groupe, mais tu ne l’as pas ouvert.",
+      "ouvert bob": "Bob joint ton site et Minecraft pendant 2 h. SSH reste fermé : ce groupe n’en a pas l’autorisation.",
+      "ouvert chloé": "Chloé joint Minecraft, comme tout le groupe. Ton site, tu ne l’as autorisé que pour Bob.",
+      "coupe bob": "Tout est coupé d’un coup, même après un redémarrage, jusqu’à ce que tu lèves la coupure.",
+      "coupe chloé": "Tout est coupé d’un coup, même après un redémarrage, jusqu’à ce que tu lèves la coupure.",
+    } as Record<string, string>,
+  },
+  en: {
+    noms: { 5173: "Your site", 25565: "Minecraft", 22: "SSH" } as Record<number, string>,
+    groupe: "The “party” group is",
+    etats: ["off", "open for 2 h", "in lockdown"],
+    essaie: "Who is trying",
+    chloe: "Chloe",
+    mots: { group_off: "group is off", not_permitted: "not allowed", lockdown: "all cut", passe: "goes through" },
+    reponses: {
+      "ferme bob": "Nothing goes through. Bob is in the group, but you have not opened it.",
+      "ferme chloé": "Nothing goes through. Chloe is in the group, but you have not opened it.",
+      "ouvert bob": "Bob reaches your site and Minecraft for 2 h. SSH stays closed: this group has no permission for it.",
+      "ouvert chloé": "Chloe reaches Minecraft, like the whole group. Your site is allowed for Bob only.",
+      "coupe bob": "Everything is cut at once, even after a reboot, until you lift the lockdown.",
+      "coupe chloé": "Everything is cut at once, even after a reboot, until you lift the lockdown.",
+    } as Record<string, string>,
+  },
+}[langueDe(Astro)];
 ---
 
-<div class="simulateur">
+<div class="simulateur" data-textes={JSON.stringify(textes)}>
   <div class="reglages">
     <fieldset>
-      <legend>Le groupe « soirée » est</legend>
-      <label><input type="radio" name="etat" value="ferme" />éteint</label>
-      <label><input type="radio" name="etat" value="ouvert" checked />ouvert 2 h</label>
-      <label><input type="radio" name="etat" value="coupe" />coupé d’urgence</label>
+      <legend>{textes.groupe}</legend>
+      <label><input type="radio" name="etat" value="ferme" />{textes.etats[0]}</label>
+      <label><input type="radio" name="etat" value="ouvert" checked />{textes.etats[1]}</label>
+      <label><input type="radio" name="etat" value="coupe" />{textes.etats[2]}</label>
     </fieldset>
     <fieldset>
-      <legend>Qui essaie</legend>
+      <legend>{textes.essaie}</legend>
       <label><input type="radio" name="qui" value="bob" checked />Bob</label>
-      <label><input type="radio" name="qui" value="chloé" />Chloé</label>
+      <label><input type="radio" name="qui" value="chloé" />{textes.chloe}</label>
     </fieldset>
   </div>
   <Passage
     qui="Bob"
     acces={cas.map((c) => ({
-      quoi: noms[c.port]!,
+      quoi: textes.noms[c.port]!,
       port: String(c.port),
       passe: c.reponse === "yes",
-      mot: c.reponse === "yes" ? "ça passe" : "pas autorisé",
+      mot: c.reponse === "yes" ? textes.mots.passe : textes.mots.not_permitted,
     }))}
   />
-  <p class="reponse" aria-live="polite">
-    Bob joint ton site et Minecraft pendant 2 h. SSH reste fermé : ce groupe n’en a pas l’autorisation.
-  </p>
+  <p class="reponse" aria-live="polite">{textes.reponses["ouvert bob"]}</p>
 </div>
 
 <script>
   import table from "../data/simulateur.json";
 
-  const mots: Record<string, string> = {
-    group_off: "groupe éteint",
-    not_permitted: "pas autorisé",
-    lockdown: "tout est coupé",
-  };
-  const reponses: Record<string, string> = {
-    "ferme bob":
-      "Rien ne passe. Bob est bien dans le groupe, mais tu ne l’as pas ouvert.",
-    "ferme chloé":
-      "Rien ne passe. Chloé est bien dans le groupe, mais tu ne l’as pas ouvert.",
-    "ouvert bob":
-      "Bob joint ton site et Minecraft pendant 2 h. SSH reste fermé : ce groupe n’en a pas l’autorisation.",
-    "ouvert chloé":
-      "Chloé joint Minecraft, comme tout le groupe. Ton site, tu ne l’as autorisé que pour Bob.",
-    "coupe bob":
-      "Tout est coupé d’un coup, même après un redémarrage, jusqu’à ce que tu lèves la coupure.",
-    "coupe chloé":
-      "Tout est coupé d’un coup, même après un redémarrage, jusqu’à ce que tu lèves la coupure.",
-  };
-
   for (const racine of document.querySelectorAll<HTMLElement>(".simulateur")) {
+    const textes: { chloe: string; mots: Record<string, string>; reponses: Record<string, string> } = JSON.parse(racine.dataset.textes!);
     const choix = (nom: string) =>
       racine.querySelector<HTMLInputElement>(`input[name="${nom}"]:checked`)!.value;
     const montrer = () => {
@@ -71,8 +80,8 @@ const noms: Record<number, string> = {
       // Avant l'arrivée du schéma à l'écran, seulement ce qu'il devra montrer.
       if (racine.querySelector(".attend")) verrou.dataset.but = etat;
       else verrou.dataset.etat = verrou.dataset.but = etat;
-      racine.querySelector("[data-qui]")!.textContent = qui === "bob" ? "Bob" : "Chloé";
-      racine.querySelector(".reponse")!.textContent = reponses[`${etat} ${qui}`]!;
+      racine.querySelector("[data-qui]")!.textContent = qui === "bob" ? "Bob" : textes.chloe;
+      racine.querySelector(".reponse")!.textContent = textes.reponses[`${etat} ${qui}`]!;
       for (const ligne of racine.querySelectorAll<HTMLElement>("[data-port]")) {
         const cas = table.cas.find(
           (c) => c.etat === etat && c.qui === qui && String(c.port) === ligne.dataset.port,
@@ -81,7 +90,7 @@ const noms: Record<number, string> = {
         for (const fil of racine.querySelectorAll<SVGElement>(`[data-ligne="${ligne.dataset.port}"]`)) {
           fil.dataset.passe = ligne.dataset.passe;
         }
-        ligne.querySelector(".mot")!.textContent = cas.raison ? mots[cas.raison]! : "ça passe";
+        ligne.querySelector(".mot")!.textContent = textes.mots[cas.raison ?? "passe"]!;
       }
     };
     racine.addEventListener("change", montrer);

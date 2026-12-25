@@ -5,8 +5,10 @@
  */
 import { readFileSync } from "node:fs";
 import "asciinema-player/dist/bundle/asciinema-player.css";
+import { langueDe } from "../langue";
 
-const scene = "accueil";
+const langue = langueDe(Astro);
+const scene = langue === "en" ? "en/accueil" : "accueil";
 const lignes = readFileSync(`public/demos/${scene}.cast`, "utf8").trim().split("\n");
 const evenements = lignes.slice(1).map((ligne) => JSON.parse(ligne) as [number, string, string]);
 /** Le lecteur raccourcit les attentes, comme l'enregistrement le demande : ses temps ne sont pas les nôtres. */
@@ -22,25 +24,51 @@ const instant = (texte: string) => {
   if (i < 0) throw new Error(`« ${texte} » n'est pas dans la démo ${scene}`);
   return temps[i]!;
 };
-const [ouvrir, ferme] = [instant("Ouvrir :"), instant("Fermé")];
+const [ouvrir, ferme] = langue === "en" ? [instant("Open: "), instant("Closed:")] : [instant("Ouvrir : "), instant("Fermé")];
 const fin = temps.at(-1)!;
+const textes = {
+  fr: {
+    titre: "Trois touches suffisent",
+    avant: "Tape",
+    apres: "dans ton terminal. Tout existe aussi en une commande, comme",
+    commande: "loquet open soirée",
+    demo: "L’interface de Loquet : ouvrir un groupe, le fermer, puis tout couper",
+    gestes: [
+      ["Ouvre", "Choisis à qui, quoi, et pour combien de temps. Deux heures, si tu ne dis rien."],
+      ["Ferme", "Tout de suite, sans mot de passe. Ce qui passait est coupé."],
+      ["Coupe tout", "Un doute ? Une touche ferme tous les accès, même après un redémarrage."],
+    ],
+  },
+  en: {
+    titre: "Three keys are enough",
+    avant: "Type",
+    apres: "in your terminal. Everything also exists as a command, such as",
+    commande: "loquet open party",
+    demo: "The Loquet interface: opening a group, closing it, then cutting everything",
+    gestes: [
+      ["Open", "Choose who, what, and for how long. Two hours, if you do not say."],
+      ["Close", "Right away, with no password. Whatever was going through is cut."],
+      ["Cut everything", "In doubt? One key closes all access, even after a reboot."],
+    ],
+  },
+}[langue];
 const gestes = [
-  { touche: "o", nom: "Ouvre", texte: "Choisis à qui, quoi, et pour combien de temps. Deux heures, si tu ne dis rien.", de: ouvrir - 0.4, a: ferme - 0.3, couleur: "#14804a" },
-  { touche: "f", nom: "Ferme", texte: "Tout de suite, sans mot de passe. Ce qui passait est coupé.", de: ferme - 0.6, a: ferme + 1.6, couleur: "#1c1c1e" },
-  { touche: "!", nom: "Coupe tout", texte: "Un doute ? Une touche ferme tous les accès, même après un redémarrage.", de: ferme + 1.8, a: fin, couleur: "#c02634" },
-];
+  { touche: "o", de: ouvrir - 0.4, a: ferme - 0.3, couleur: "#14804a" },
+  { touche: "f", de: ferme - 0.6, a: ferme + 1.6, couleur: "#1c1c1e" },
+  { touche: "!", de: ferme + 1.8, a: fin, couleur: "#c02634" },
+].map((geste, i) => ({ ...geste, nom: textes.gestes[i]![0]!, texte: textes.gestes[i]![1]! }));
 ---
 
 <section class="visite">
   <div class="tete">
-    <h2>Trois touches suffisent</h2>
+    <h2>{textes.titre}</h2>
     <p>
-      Tape <code>loquet</code> dans ton terminal. Tout existe aussi en une commande, comme <code>loquet open soirée</code>.
+      {textes.avant} <code>loquet</code> {textes.apres} <code>{textes.commande}</code>.
     </p>
   </div>
   <div class="colonnes">
     <figure class="cadre">
-      <div class="ecran-visite" role="group" aria-label="L’interface de Loquet : ouvrir un groupe, le fermer, puis tout couper" data-scene={`/demos/${scene}.cast`} data-affiche={ferme - 0.5}></div>
+      <div class="ecran-visite" role="group" aria-label={textes.demo} data-scene={`/demos/${scene}.cast`} data-affiche={ferme - 0.5}></div>
     </figure>
     <ol>
       {

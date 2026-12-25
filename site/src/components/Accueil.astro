@@ -1,10 +1,84 @@
 ---
 /** La page d’accueil. Elle remplace le « Hero » de Starlight, dont elle garde l’en-tête. */
+import { langueDe, prefixe } from "../langue";
 import Barillet from "./Barillet.astro";
 import Scene from "./Scene.astro";
 import Simulateur from "./Simulateur.astro";
 import Situations from "./Situations.astro";
 import Visite from "./Visite.astro";
+
+const langue = langueDe(Astro);
+const lien = prefixe(langue);
+const autre = langue === "en" ? { adresse: "/", nom: "Français", lang: "fr" } : { adresse: "/en/", nom: "English", lang: "en" };
+const depot = "https://github.com/untypequicode/loquet";
+const textes = {
+  fr: {
+    essaie: "À toi d’essayer",
+    chapeau: "Change l’état du groupe ou la personne : le schéma répond exactement comme Loquet.",
+    faire: "Que veux-tu faire ?",
+    oui: "C’est pour toi si",
+    pour: [
+      "ton PC est sous NixOS ;",
+      "tu veux laisser quelques personnes joindre une chose précise, pas tout le PC ;",
+      "tu ne veux pas ouvrir un port de ta box, ni oublier un accès pendant des mois.",
+    ],
+    amis: "Tes amis n’ont pas besoin de NixOS : l’application WireGuard suffit, même sur un téléphone.",
+    non: "Ce n’est pas pour toi si",
+    contre: [
+      "ton PC est sous Windows, macOS ou un autre Linux ;",
+      "tu veux publier un site pour tout le monde : il te faut un hébergeur ;",
+      "tu cherches une protection contre un programme malveillant déjà sur ton PC.",
+    ],
+    jeune: "Loquet est encore jeune, et son usage avec Tailscale est expérimental.",
+    fin: ["Relie ton PC à celui d’un ami, puis", "ouvre-lui", "une seule chose."],
+    commencer: "Commencer",
+    menu: "Pages principales",
+    pages: [
+      ["commencer", "Commencer"],
+      ["comprendre/idees", "Comprendre"],
+      ["cas", "Toutes les situations"],
+      ["invite", "On t’a donné un accès"],
+      ["depannage", "Ça ne marche pas"],
+      ["commandes", "Commandes"],
+      ["nixos", "Options NixOS"],
+    ],
+    licence: "Logiciel libre, sous licence",
+    code: "Code source sur GitHub",
+  },
+  en: {
+    essaie: "Your turn",
+    chapeau: "Change the state of the group or the person: the diagram answers exactly as Loquet does.",
+    faire: "What do you want to do?",
+    oui: "It is for you if",
+    pour: [
+      "your PC runs NixOS;",
+      "you want a few people to reach one precise thing, not the whole PC;",
+      "you do not want to open a port on your router, or forget an access for months.",
+    ],
+    amis: "Your friends do not need NixOS: the WireGuard app is enough, even on a phone.",
+    non: "It is not for you if",
+    contre: [
+      "your PC runs Windows, macOS or another Linux;",
+      "you want to publish a site for everyone: you need a web host;",
+      "you want protection against malware that is already on your PC.",
+    ],
+    jeune: "Loquet is still young, and using it with Tailscale is experimental.",
+    fin: ["Connect your PC to a friend's, then", "open", "just one thing."],
+    commencer: "Get started",
+    menu: "Main pages",
+    pages: [
+      ["commencer", "Get started"],
+      ["comprendre/idees", "Understand"],
+      ["cas", "All use cases"],
+      ["invite", "You were given access"],
+      ["depannage", "It does not work"],
+      ["commandes", "Commands"],
+      ["nixos", "NixOS options"],
+    ],
+    licence: "Free software, under the",
+    code: "Source code on GitHub",
+  },
+}[langue];
 ---
 
 <div class="accueil">
@@ -12,69 +86,59 @@ import Visite from "./Visite.astro";
 
   <section class="nuit bande">
     <div class="contenu">
-      <h2>À toi d’essayer</h2>
-      <p class="chapeau">
-        Change l’état du groupe ou la personne : le schéma répond exactement comme Loquet.
-      </p>
+      <h2>{textes.essaie}</h2>
+      <p class="chapeau">{textes.chapeau}</p>
       <Simulateur />
     </div>
   </section>
 
+
   <Visite />
 
   <section class="contenu situations-accueil">
-    <h2>Que veux-tu faire ?</h2>
-    <Situations />
+    <h2>{textes.faire}</h2>
+    <Situations niveau="h3" />
   </section>
 
   <section class="contenu publics">
     <div class="oui">
       <Barillet etat="ouvert" class="filigrane" />
-      <h2>C’est pour toi si</h2>
+      <h2>{textes.oui}</h2>
       <ul>
-        <li>ton PC est sous NixOS ;</li>
-        <li>tu veux laisser quelques personnes joindre une chose précise, pas tout le PC ;</li>
-        <li>tu ne veux pas ouvrir un port de ta box, ni oublier un accès pendant des mois.</li>
+        {textes.pour.map((raison) => <li>{raison}</li>)}
       </ul>
-      <p>
-        Tes amis n’ont pas besoin de NixOS : l’application WireGuard suffit, même sur un téléphone.
-      </p>
+      <p>{textes.amis}</p>
     </div>
     <div class="non">
       <Barillet etat="ferme" class="filigrane" />
-      <h2>Ce n’est pas pour toi si</h2>
+      <h2>{textes.non}</h2>
       <ul>
-        <li>ton PC est sous Windows, macOS ou un autre Linux ;</li>
-        <li>tu veux publier un site pour tout le monde : il te faut un hébergeur ;</li>
-        <li>tu cherches une protection contre un programme malveillant déjà sur ton PC.</li>
+        {textes.contre.map((raison) => <li>{raison}</li>)}
       </ul>
-      <p>Loquet est encore jeune, et son usage avec Tailscale est expérimental.</p>
+      <p>{textes.jeune}</p>
     </div>
   </section>
 
+
   <section class="depart">
     <div class="contenu">
-      <h2>Relie ton PC à celui d’un ami, puis <span class="ensemble">ouvre-lui</span> une seule chose.</h2>
-      <a class="bouton" href="/commencer/">Commencer</a>
+      <h2>{textes.fin[0]} <span class="ensemble">{textes.fin[1]}</span> {textes.fin[2]}</h2>
+      <a class="bouton" href={`${lien}/commencer/`}>{textes.commencer}</a>
     </div>
     <Barillet class="geant" />
   </section>
 
   <footer class="nuit">
-    <nav aria-label="Pages principales">
-      <a href="/commencer/">Commencer</a>
-      <a href="/comprendre/idees/">Comprendre</a>
-      <a href="/cas/">Toutes les situations</a>
-      <a href="/invite/">On t’a donné un accès</a>
-      <a href="/depannage/">Ça ne marche pas</a>
-      <a href="/commandes/">Commandes</a>
-      <a href="/nixos/">Options NixOS</a>
+    <nav aria-label={textes.menu}>
+      {textes.pages.map(([page, nom]) => <a href={`${lien}/${page}/`}>{nom}</a>)}
+      <a href={autre.adresse} lang={autre.lang} hreflang={autre.lang}>{autre.nom}</a>
     </nav>
     <p>
-      Logiciel libre, sous licence <a href="https://github.com/untypequicode/loquet/blob/main/LICENSE">GPL-3.0</a>.{" "}
-      <a href="https://github.com/untypequicode/loquet">Code source sur GitHub</a>
+      {textes.licence} <a href={`${depot}/blob/main/LICENSE`}>GPL-3.0</a>.{" "}
+      <a href={depot}>{textes.code}</a>
     </p>
   </footer>
+
 </div>
 
 <script>

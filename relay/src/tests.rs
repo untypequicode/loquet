@@ -871,8 +871,10 @@ mod invitations {
     #[test]
     fn the_network_stays_once_chosen() {
         let mut state = relay();
-        assert!(state.choose_network(Some([10, 91, 0, 0].into())).is_err());
         let control = state.control();
+        // Le réseau est tiré au hasard : celui-ci n'est jamais le même.
+        let other = [10, control.octets()[1] ^ 1, 0, 0];
+        assert!(state.choose_network(Some(other.into())).is_err());
         state.choose_network(None).unwrap();
         assert_eq!(state.control(), control);
         assert!(control.is_private());

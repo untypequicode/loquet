@@ -20,8 +20,8 @@ Des accès par personne et par port sur des liens privés, qui se referment seul
 
 ## Capabilities and Constraints
 
-- Français d'abord ; l'anglais viendra sous `/en/`.
-- Adresse prévue : `loquet.untypequicode.fr`. Mesure d'audience par Umami, sans cookie.
+- Français à la racine, anglais sous `/en/`.
+- Adresse : `loquet.untypequicode.fr`. Mesure d'audience par Umami, sans cookie.
 - Démos de terminal courtes, sans voix. La page reste complète sans elles.
 - Les termes sont ceux de `../GLOSSARY.md`.
 
