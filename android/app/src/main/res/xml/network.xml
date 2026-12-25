@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- La page d'un PC est en HTTP, mais ne passe que dans WireGuard, qui la chiffre. Android ne
+     permet pas de le dire pour une plage d'adresses. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>
