@@ -1,0 +1,644 @@
+---
+/**
+ * L'ouverture du site : tout ce qui tourne sur ton PC descend dans le loquet, s'y fond, et seul
+ * ce que tu ouvres ressort chez Bob. Le défilement conduit tout, dans les deux sens.
+ * Sans script, ou si le lecteur préfère moins d'animations, il reste l'accroche et les étapes.
+ */
+interface Tuile {
+  nom: string;
+  port: string;
+  couleur: string;
+  trace: string;
+  /** Du centre, en fraction de l'écran : large, puis téléphone. */
+  large: [number, number];
+  etroit: [number, number];
+  ouverte?: boolean;
+}
+const tuiles: Tuile[] = [
+  { nom: "Ton site", port: "5173", couleur: "#2456f0", large: [-0.39, -0.2], etroit: [-0.35, -0.36], ouverte: true, trace: "M3 5.5h18v13H3zM3 9.5h18M6 7.5h.01M8.5 7.5h.01M10 12.5l-2 2 2 2M14 12.5l2 2-2 2" },
+  { nom: "Minecraft", port: "25565", couleur: "#14804a", large: [0.4, -0.16], etroit: [0.35, -0.365], ouverte: true, trace: "M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9" },
+  { nom: "Un dossier", port: "8000", couleur: "#e2562c", large: [-0.31, 0.3], etroit: [-0.34, 0.27], ouverte: true, trace: "M3 6.5a1.5 1.5 0 0 1 1.5-1.5H9l2.5 3h8A1.5 1.5 0 0 1 21 9.500v8a1.5 1.5 0 0 1-1.5 1.500h-15A1.5 1.5 0 0 1 3 17.500z" },
+  { nom: "SSH", port: "22", couleur: "#1c1c1e", large: [0.3, 0.31], etroit: [0.33, 0.29], trace: "M4 6l6 6-6 6M12.5 18.500H20" },
+  { nom: "Base de données", port: "5432", couleur: "#6d3fd4", large: [-0.42, 0.09], etroit: [0, -0.395], trace: "M4.5 6c0-1.7 3.4-3 7.5-3s7.5 1.3 7.5 3-3.4 3-7.5 3-7.5-1.3-7.5-3zM4.5 6v12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3V6M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3" },
+  { nom: "Conteneur", port: "8080", couleur: "#0b7a94", large: [0.445, 0.12], etroit: [0, 0.35], trace: "M3 6.500h18v11H3zM7.5 9.500v5M12 9.500v5M16.5 9.500v5" },
+  { nom: "Bureau à distance", port: "3389", couleur: "#c02634", large: [-0.17, -0.36], etroit: [0.17, -0.3], trace: "M3 4.500h18v12H3zM9 20.500h6M12 16.500v4M9 8l5.5 2.2-2.3.9-.9 2.300z" },
+  { nom: "Photos", port: "2283", couleur: "#c22a80", large: [0.19, -0.37], etroit: [-0.17, -0.295], trace: "M3 5h18v14H3zM3 16l5-5 4.5 4.500L15.5 12l5.5 5M16 8.700h.01" },
+  { nom: "Films", port: "8096", couleur: "#3d4a5c", large: [0.02, 0.4], etroit: [-0.18, 0.4], trace: "M3 5h18v14H3zM10 9l5 3-5 3z" },
+];
+const etapes = [
+  "Tout passe par Loquet. Rien n’entre tout seul.",
+  "Tu ouvres trois choses à Bob, pour deux heures.",
+  "Il les retrouve sur sa machine. Le reste est bloqué.",
+  "À l’heure prévue, tout se referme.",
+];
+---
+
+<section class="scene">
+  <div class="plateau">
+    <div class="accroche">
+      <h1 id="_top" data-page-title>Ouvre ton PC à un ami, pas à tout Internet.</h1>
+      <p>
+        Ton site, une partie de Minecraft, un dossier : choisis ce qu’il peut joindre, et pour
+        combien de temps. Ensuite, Loquet referme tout.
+      </p>
+      <p class="actions">
+        <a class="bouton" href="/commencer/">Commencer</a>
+        <a class="lien" href="https://github.com/untypequicode/loquet">Voir le code</a>
+      </p>
+    </div>
+
+    <ol class="etapes">
+      {etapes.map((texte) => <li>{texte}</li>)}
+    </ol>
+
+    <div class="mecanique" aria-hidden="true">
+      <div class="ondes"><i></i><i></i><i></i></div>
+      <div class="conduit"><i></i></div>
+      <div class="ordinateur">
+        <div class="ecran-bob">
+          <span>PC de Bob</span>
+          <div class="places"><i></i><i></i><i></i></div>
+        </div>
+        <div class="socle"></div>
+      </div>
+      <div class="fusion"><b class="coeur"></b>{tuiles.map(() => <b class="goutte" />)}</div>
+      <svg class="cadenas" viewBox="0 0 200 230">
+        <path class="anse" d="M52 112V72a48 48 0 0 1 96 0v40" />
+        <rect x="18" y="98" width="164" height="124" rx="30" />
+        <path class="serrure" d="M100 142v36" />
+      </svg>
+      <div class="minuterie"><span>2 h 00</span></div>
+      {
+        tuiles.map(({ nom, port, couleur, trace, large, etroit, ouverte }) => (
+          <div
+            class="tuile"
+            data-ouverte={ouverte}
+            data-large={large.join()}
+            data-etroit={etroit.join()}
+            style={`--c:${couleur};--lx:${large[0]};--ly:${large[1]};--ex:${etroit[0]};--ey:${etroit[1]}`}
+          >
+            <div class="flotte">
+              <svg viewBox="0 0 24 24">
+                <path d={trace} />
+              </svg>
+              <span>
+                {nom} <b>{port}</b>
+              </span>
+            </div>
+          </div>
+        ))
+      }
+    </div>
+    <svg width="0" height="0" class="filtre" aria-hidden="true">
+      <filter id="fondre">
+        <feGaussianBlur in="SourceGraphic" stdDeviation="11" />
+        <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 24 -10" />
+      </filter>
+    </svg>
+  </div>
+</section>
+
+<script>
+  const borne = (v: number) => Math.min(1, Math.max(0, v));
+  /** L'avancement entre deux moments du défilement, adouci aux deux bouts. */
+  const entre = (p: number, a: number, b: number) => {
+    const t = borne((p - a) / (b - a));
+    return t * t * (3 - 2 * t);
+  };
+  const mele = (a: number, b: number, t: number) => a + (b - a) * t;
+
+  const scene = document.querySelector<HTMLElement>(".scene");
+  const calme = matchMedia("(prefers-reduced-motion: reduce)");
+  if (scene && !calme.matches) animer(scene);
+  // Un changement de réglage en cours de visite : la page repart dans le bon mode.
+  calme.addEventListener("change", () => location.reload());
+
+  function animer(scene: HTMLElement) {
+    const un = (s: string) => scene.querySelector<HTMLElement>(s)!;
+    const tous = (s: string) => [...scene.querySelectorAll<HTMLElement>(s)];
+    const [plateau, accroche, coeur, conduit, ordinateur, minuterie] = [
+      ".plateau", ".accroche", ".coeur", ".conduit", ".ordinateur", ".minuterie",
+    ].map(un) as [HTMLElement, HTMLElement, HTMLElement, HTMLElement, HTMLElement, HTMLElement];
+    const cadenas = scene.querySelector<SVGElement>(".cadenas")!;
+    const anse = scene.querySelector<SVGElement>(".anse")!;
+    const heure = minuterie.querySelector("span")!;
+    const gouttes = tous(".goutte");
+    const etapes = tous(".etapes li");
+    const places = tous(".places i");
+    const tuiles = tous(".tuile").map((el, i) => ({ el, i, x: 0, y: 0 }));
+    const ouvertes = tuiles.filter(({ el }) => el.dataset.ouverte !== undefined);
+    const fermees = tuiles.filter((t) => !ouvertes.includes(t));
+    const ondes = tous(".ondes i");
+
+    scene.classList.add("animee");
+
+    // Le pointeur déplace un peu les outils, tant qu'ils n'ont pas commencé à descendre.
+    let souris = { x: 0, y: 0 };
+    let [W, H, course, haut, cote] = [0, 0, 1, 0, 0];
+    let verrou = { x: 0, y: 0 };
+    let arrivee: { x: number; y: number }[] = [];
+
+    function mesurer() {
+      W = plateau.clientWidth;
+      H = plateau.clientHeight;
+      haut = scene.getBoundingClientRect().top + scrollY;
+      course = scene.offsetHeight - H;
+      const etroit = W < 720;
+      for (const t of tuiles) {
+        const [x, y] = t.el.dataset[etroit ? "etroit" : "large"]!.split(",").map(Number) as [number, number];
+        t.x = x * W;
+        t.y = y * H;
+      }
+      cote = tuiles[0]!.el.offsetWidth;
+      verrou = { x: 0, y: -H * 0.03 };
+      // Les places sont mesurées ordinateur en place, sans sa transformation.
+      const base = ordinateur.offsetTop - H / 2;
+      arrivee = places.map((p) => {
+        let [x, y] = [p.offsetWidth / 2, p.offsetHeight / 2];
+        for (let e: HTMLElement | null = p; e && e !== ordinateur; e = e.offsetParent as HTMLElement | null) {
+          x += e.offsetLeft;
+          y += e.offsetTop;
+        }
+        return { x: x - ordinateur.offsetWidth / 2, y: base + y };
+      });
+      const depart = verrou.y + H / 2 + cadenas.clientHeight * 0.4;
+      conduit.style.top = `${depart}px`;
+      conduit.style.height = `${ordinateur.offsetTop - depart + 4}px`;
+    }
+
+    function dessiner(p: number) {
+      const sortie = entre(p, 0.04, 0.15);
+      accroche.style.opacity = String(1 - sortie);
+      accroche.style.transform = `translateY(${-sortie * 90}px) scale(${1 - sortie * 0.08})`;
+      accroche.style.filter = sortie > 0 && sortie < 1 ? `blur(${sortie * 8}px)` : "";
+      accroche.style.visibility = sortie === 1 ? "hidden" : "";
+
+      // Tout descend en spirale vers le loquet, et s'y fond.
+      let fondues = 0;
+      for (const { el, i, x, y } of tuiles) {
+        const t = entre(p, 0.06 + i * 0.013, 0.26 + i * 0.013);
+        const [cx, cy] = [-y * 0.9 * (W / H > 1 ? 1 : 0.4), y * 0.4 + x * 0.3];
+        const bx = mele(mele(x, cx, t), mele(cx, verrou.x, t), t) + souris.x * (1 - t) * (12 + i * 4);
+        const by = mele(mele(y, cy, t), mele(cy, verrou.y, t), t) + souris.y * (1 - t) * (12 + i * 4);
+        const cache = entre(t, 0.72, 0.94);
+        el.style.transform = `translate(${bx}px,${by}px) scale(${mele(1, 0.42, t)}) rotate(${(i % 2 ? 1 : -1) * t * 50}deg)`;
+        el.style.opacity = String(1 - cache);
+        const goutte = gouttes[i]!;
+        goutte.style.transform = `translate(${bx - verrou.x}px,${by - verrou.y}px) scale(${entre(t, 0.66, 0.86)})`;
+        fondues += entre(t, 0.8, 1);
+      }
+      const masse = fondues / tuiles.length;
+
+      // La masse devient le cadenas.
+      const forme = entre(p, 0.345, 0.405);
+      coeur.style.transform = `scale(${masse * (1 - forme * 0.45)})`;
+      un(".fusion").style.opacity = String(1 - entre(p, 0.375, 0.405));
+      const ouvre = entre(p, 0.45, 0.51) * (1 - entre(p, 0.92, 0.95));
+      const choc = Math.sin(entre(p, 0.92, 0.97) * Math.PI) * 0.09;
+      cadenas.style.transform = `translate(-50%,-50%) translateY(${verrou.y}px) scale(${mele(0.35, 1, forme) + choc})`;
+      cadenas.style.opacity = String(entre(p, 0.345, 0.37));
+      anse.style.transform = `translateY(${-30 * ouvre}px) rotate(${24 * ouvre}deg)`;
+
+      // Chaque choc, à la fusion puis à la fermeture, part en ondes.
+      ondes.forEach((onde, n) => {
+        const t = p < 0.7 ? borne((p - 0.25 - n * 0.045) / 0.14) : borne((p - 0.925 - n * 0.012) / 0.075);
+        onde.style.transform = `scale(${mele(0.7, 5.5, 1 - (1 - t) ** 2)})`;
+        onde.style.opacity = String(t > 0 ? (1 - t) * 0.5 : 0);
+      });
+
+      // La machine de Bob monte, et le conduit la rejoint.
+      const venue = entre(p, 0.42, 0.53);
+      ordinateur.style.transform = `translate(-50%,${(1 - venue) * (H - ordinateur.offsetTop + 40)}px)`;
+      conduit.style.transform = `translateX(-50%) scaleY(${entre(p, 0.52, 0.57) * (1 - entre(p, 0.9, 0.93))})`;
+
+      // Seul ce qui est ouvert en ressort, puis y retourne à la fin.
+      ouvertes.forEach(({ el }, n) => {
+        const q = entre(p, 0.56 + n * 0.025, 0.65 + n * 0.025) * (1 - entre(p, 0.85 + n * 0.012, 0.9 + n * 0.012));
+        if (q <= 0) return;
+        const but = arrivee[n]!;
+        const x = mele(verrou.x, but.x, entre(q, 0.35, 1));
+        el.style.transform = `translate(${x}px,${mele(verrou.y, but.y, q)}px) scale(${mele(0.3, (places[n]!.offsetWidth / cote) * 0.94, q)})`;
+        el.style.opacity = String(entre(q, 0.12, 0.4));
+      });
+      // Le reste attend de ce côté du loquet, éteint.
+      fermees.forEach(({ el }, n) => {
+        const q = entre(p, 0.58 + n * 0.008, 0.66 + n * 0.008) * (1 - entre(p, 0.85, 0.9));
+        if (q <= 0) return;
+        const rang = n < 3 ? n - 3 : n - 2;
+        const [x, y] = W < 720 ? [(n - 2.5) * W * 0.145, -H * 0.205] : [(rang + Math.sign(rang) * 2.2) * Math.min(W, 1500) * 0.066, verrou.y];
+        el.style.transform = `translate(${mele(verrou.x, x, q)}px,${mele(verrou.y, y, q)}px) scale(${mele(0.2, W < 720 ? 0.66 : 0.7, q)})`;
+        el.style.opacity = String(q * 0.62);
+      });
+      scene.classList.toggle("chez-bob", p > 0.55 && p < 0.95);
+
+      const reste = Math.round(120 * (1 - borne((p - 0.67) / 0.19)));
+      heure.textContent = reste ? `${Math.floor(reste / 60)} h ${String(reste % 60).padStart(2, "0")}` : "fermé";
+      minuterie.style.opacity = String(entre(p, 0.49, 0.53));
+
+      [[0.14, 0.4], [0.42, 0.55], [0.57, 0.84], [0.87, 2]].forEach(([a, b], n) => {
+        const vu = entre(p, a!, a! + 0.03) * (1 - entre(p, b! - 0.02, b! + 0.01));
+        etapes[n]!.style.opacity = String(vu);
+        etapes[n]!.style.transform = `translateY(${(1 - vu) * (p < (a! + b!) / 2 ? 28 : -28)}px)`;
+      });
+    }
+
+    // L'image suit le défilement avec un léger retard, puis la boucle s'arrête.
+    let [vu, boucle] = [-1, 0];
+    const but = () => borne((scrollY - haut) / course);
+    function image() {
+      const ecart = but() - vu;
+      vu = Math.abs(ecart) < 0.0004 ? but() : vu + ecart * 0.16;
+      dessiner(vu);
+      boucle = vu === but() ? 0 : requestAnimationFrame(image);
+    }
+    const reveiller = () => (boucle ||= requestAnimationFrame(image));
+    const refaire = () => {
+      mesurer();
+      vu = but();
+      dessiner(vu);
+    };
+    refaire();
+    addEventListener("scroll", reveiller, { passive: true });
+    if (matchMedia("(hover: hover)").matches) {
+      plateau.addEventListener("pointermove", (e) => {
+        souris = { x: e.clientX / W - 0.5, y: e.clientY / H - 0.5 };
+        reveiller();
+      });
+    }
+    new ResizeObserver(refaire).observe(plateau);
+    document.fonts.ready.then(refaire);
+
+    // Rien ne bouge hors de l'écran, et l'en-tête prend la couleur de la scène.
+    new IntersectionObserver(([e]) => scene.classList.toggle("dehors", !e!.isIntersecting)).observe(scene);
+    new IntersectionObserver(
+      ([e]) => document.documentElement.toggleAttribute("data-sur-scene", e!.isIntersecting),
+      { rootMargin: "0px 0px -95% 0px" },
+    ).observe(scene);
+  }
+</script>
+
+<style>
+  .scene {
+    --encre: #1c1c1e;
+    position: relative;
+    width: 100vw;
+    margin-inline: calc(50% - 50vw);
+    margin-top: calc(-1 * var(--sl-nav-height));
+    background: #ffbb2b;
+    color: var(--encre);
+  }
+  .scene.animee {
+    height: 560vh;
+  }
+  .plateau {
+    background: radial-gradient(60rem 42rem at 50% 47%, #ffdc85, transparent) #ffbb2b;
+    position: relative;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    min-height: 100vh;
+    padding: 6rem 1rem 3rem;
+    overflow: hidden;
+  }
+  .animee .plateau {
+    position: sticky;
+    top: 0;
+    height: 100vh;
+    height: 100svh;
+    min-height: 34rem;
+    padding: 0 1rem;
+  }
+  .accroche {
+    position: relative;
+    z-index: 3;
+    max-width: 60rem;
+    text-align: center;
+  }
+  h1 {
+    margin: 0;
+    font-size: clamp(2.5rem, 1.1rem + 5vw, 5.4rem);
+    font-weight: 800;
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+    text-wrap: balance;
+    color: var(--encre);
+  }
+  .accroche p {
+    max-width: 38rem;
+    margin: 1.4rem auto 0;
+    font-size: clamp(1.1rem, 1rem + 0.4vw, 1.35rem);
+    line-height: 1.5;
+    text-wrap: balance;
+  }
+  .accroche .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 1rem 1.75rem;
+    margin-top: 2rem;
+  }
+  .bouton {
+    padding: 0.85rem 1.8rem;
+    border-radius: 0.75rem;
+    background: var(--encre);
+    color: #fff;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 0 0.6rem 1.4rem -0.5rem #6b4200b3;
+    transition:
+      background 0.15s,
+      box-shadow 0.15s;
+  }
+  .bouton:hover {
+    background: #38383d;
+    box-shadow: 0 0.8rem 1.8rem -0.4rem #6b4200cc;
+  }
+  .lien {
+    color: var(--encre);
+    font-weight: 600;
+    text-underline-offset: 0.25em;
+    text-decoration-thickness: 0.12em;
+  }
+  .scene :focus-visible {
+    outline-color: var(--encre);
+  }
+
+  .etapes {
+    display: grid;
+    gap: 0.5rem;
+    margin: 3rem 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 1.15rem;
+    font-weight: 600;
+    text-align: center;
+  }
+  .animee .etapes {
+    position: absolute;
+    z-index: 4;
+    inset: calc(var(--sl-nav-height) + 3.5vh) 1rem auto;
+    margin: 0;
+    pointer-events: none;
+  }
+  .animee .etapes li {
+    grid-area: 1 / 1;
+    max-width: 22ch;
+    margin: 0 auto;
+    font-size: clamp(1.7rem, 1rem + 2.6vw, 3.1rem);
+    font-weight: 800;
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    text-wrap: balance;
+    opacity: 0;
+  }
+
+  .mecanique {
+    display: contents;
+  }
+  .filtre {
+    position: absolute;
+  }
+  .scene:not(.animee) :is(.cadenas, .ondes, .ordinateur, .conduit, .fusion, .minuterie, .tuile) {
+    display: none;
+  }
+
+  .tuile {
+    --cote: clamp(3.5rem, 2.4rem + 3vw, 5.75rem);
+    position: absolute;
+    z-index: 2;
+    top: calc(50% - var(--cote) / 2);
+    left: calc(50% - var(--cote) / 2);
+    width: var(--cote);
+    height: var(--cote);
+    will-change: transform, opacity;
+  }
+  .flotte {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    border-radius: 27%;
+    background: linear-gradient(160deg, color-mix(in oklab, var(--c), #fff 20%), var(--c) 65%);
+    box-shadow:
+      inset 0 1.5px 0 #ffffff66,
+      0 1.4rem 2rem -0.9rem color-mix(in oklab, var(--c), #6b4200 45%);
+    animation:
+      flotter 6s ease-in-out infinite alternate,
+      apparaitre 0.8s cubic-bezier(0.16, 1, 0.3, 1) backwards;
+  }
+  .tuile:nth-of-type(3n) .flotte {
+    animation-duration: 7.5s, 0.8s;
+    animation-delay: -3s, 0.12s;
+  }
+  .tuile:nth-of-type(3n + 1) .flotte {
+    animation-duration: 5s, 0.8s;
+    animation-delay: -2s, 0.24s;
+  }
+  .dehors .flotte,
+  .dehors .conduit i {
+    animation-play-state: paused;
+  }
+  .chez-bob .flotte {
+    animation: none;
+  }
+  .chez-bob .tuile:not([data-ouverte]) span {
+    display: none;
+  }
+  .chez-bob .tuile:not([data-ouverte]) .flotte {
+    filter: grayscale(1);
+  }
+  @keyframes apparaitre {
+    from {
+      scale: 0;
+      opacity: 0;
+    }
+  }
+  @keyframes flotter {
+    from {
+      transform: translateY(-0.45rem) rotate(-3deg);
+    }
+    to {
+      transform: translateY(0.45rem) rotate(3deg);
+    }
+  }
+  .tuile svg {
+    width: 52%;
+    fill: none;
+    stroke: #fff;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .tuile span {
+    position: absolute;
+    top: calc(100% + 0.5rem);
+    font-size: 0.9rem;
+    font-weight: 600;
+    line-height: 1.2;
+    white-space: nowrap;
+  }
+  .tuile span b {
+    margin-left: 0.2rem;
+    font-family: var(--__sl-font-mono);
+    font-weight: 500;
+  }
+
+  .fusion {
+    position: absolute;
+    z-index: 1;
+    top: calc(47% - 16rem);
+    left: calc(50% - 16rem);
+    width: 32rem;
+    height: 32rem;
+    overflow: hidden;
+    filter: url(#fondre);
+  }
+  .fusion b {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4rem;
+    height: 4rem;
+    margin: -2rem;
+    border-radius: 50%;
+    background: var(--encre);
+    transform: scale(0);
+  }
+  .fusion .coeur {
+    width: 12rem;
+    height: 12rem;
+    margin: -6rem;
+  }
+
+  .cadenas {
+    position: absolute;
+    z-index: 3;
+    top: 50%;
+    left: 50%;
+    width: clamp(6.5rem, 17svh, 10.5rem);
+    overflow: visible;
+    opacity: 0;
+    filter: drop-shadow(0 1.4rem 1.2rem #6b420059);
+  }
+  .cadenas rect {
+    fill: var(--encre);
+  }
+  .anse {
+    fill: none;
+    stroke: var(--encre);
+    stroke-width: 24;
+    stroke-linecap: round;
+    transform-origin: 148px 112px;
+  }
+  .serrure {
+    stroke: #ffbb2b;
+    stroke-width: 22;
+    stroke-linecap: round;
+  }
+  .minuterie {
+    position: absolute;
+    z-index: 3;
+    top: 47%;
+    left: calc(50% + clamp(4.5rem, 12svh, 7.5rem));
+    translate: 0 -50%;
+    padding: 0.45rem 0.9rem;
+    border-radius: 0.6rem;
+    background: #fff;
+    font-family: var(--__sl-font-mono);
+    font-size: 1.15rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+    box-shadow: 0 0.8rem 1.4rem -0.7rem #6b4200b3;
+    opacity: 0;
+  }
+
+  .ondes i {
+    position: absolute;
+    top: calc(47% - 6rem);
+    left: calc(50% - 6rem);
+    width: 12rem;
+    height: 12rem;
+    border: 2px solid var(--encre);
+    border-radius: 50%;
+    opacity: 0;
+  }
+  .conduit {
+    position: absolute;
+    left: 50%;
+    width: 1.1rem;
+    border-radius: 0.55rem;
+    background: var(--encre);
+    transform: translateX(-50%) scaleY(0);
+    transform-origin: top;
+    overflow: hidden;
+  }
+  .conduit i {
+    position: absolute;
+    inset: -2rem 0 0;
+    background: radial-gradient(circle, #ffbb2b 0.22rem, transparent 0.25rem) center / 100% 1.25rem;
+    animation: couler 0.7s linear infinite;
+  }
+  @keyframes couler {
+    to {
+      transform: translateY(1.25rem);
+    }
+  }
+
+  .ordinateur {
+    position: absolute;
+    top: 65%;
+    left: 50%;
+    width: min(33rem, 92vw);
+    transform: translate(-50%, 60vh);
+  }
+  .ecran-bob {
+    padding: 0.8rem 1rem 1.9rem;
+    border: 0.65rem solid var(--encre);
+    border-radius: 1.4rem 1.4rem 0 0;
+    background: #fff;
+    box-shadow: 0 2rem 3rem -1rem #6b420080;
+  }
+  .ecran-bob > span {
+    display: block;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+  .places {
+    display: flex;
+    justify-content: space-evenly;
+    margin-top: 0.7rem;
+  }
+  .places i {
+    width: clamp(3.4rem, 9.5svh, 5.25rem);
+    aspect-ratio: 1;
+    border: 2px dashed #b9b9c1;
+    border-radius: 27%;
+  }
+  .socle {
+    height: 0.9rem;
+    margin-inline: -2rem;
+    border-radius: 0 0 1rem 1rem;
+    background: #38383d;
+  }
+  @media (max-width: 45rem) {
+    .tuile span {
+      font-size: 0;
+    }
+    .tuile span b {
+      font-size: 0.8rem;
+      margin: 0;
+    }
+    .fusion {
+      zoom: 0.75;
+    }
+    .minuterie {
+      left: calc(50% + 4.1rem);
+      padding-inline: 0.6rem;
+      font-size: 1rem;
+    }
+    .socle {
+      margin-inline: -0.5rem;
+    }
+  }
+</style>

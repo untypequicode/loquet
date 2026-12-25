@@ -182,6 +182,22 @@ const { acces, qui, chez = "Ton PC", legende } = Astro.props;
   [data-passe="false"] .trait {
     border-top-style: dashed;
   }
+  [data-passe="true"] .trait::after {
+    content: "";
+    position: absolute;
+    inset: calc(-0.3rem - 1.5px) 0 auto 0.9rem;
+    height: 0.6rem;
+    background: radial-gradient(circle, var(--couleur) 0.28rem, transparent 0.31rem) 0 50% / 4rem 100%;
+    animation: circuler 1.4s linear infinite;
+  }
+  @keyframes circuler {
+    from {
+      background-position-x: 4rem;
+    }
+    to {
+      background-position-x: 0;
+    }
+  }
   [data-passe="false"] svg {
     opacity: 0;
   }
@@ -203,6 +219,9 @@ const { acces, qui, chez = "Ton PC", legende } = Astro.props;
     }
   }
   @media (prefers-reduced-motion: reduce) {
+    [data-passe="true"] .trait::after {
+      animation: none;
+    }
     .loquet,
     .trait {
       transition: none;

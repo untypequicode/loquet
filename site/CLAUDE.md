@@ -22,6 +22,7 @@ Avant de finir un changement dans `src/`, `nix/`, `relay/` ou `android/` qu'un u
 
 - Un accès se montre avec `Passage.astro` : ton PC à gauche, les autres à droite, vert si ça passe, et toujours un mot sur la flèche.
 - Les réponses du schéma de l'accueil sont dans `src/data/simulateur.json`. `docs.nix` les compare à celles de `loquet check`.
+- L’ouverture de l’accueil est `Scene.astro`, sans bibliothèque : tout y dépend de l’avancement du défilement, entre 0 et 1. Vérifie-la aussi sur téléphone et avec `prefers-reduced-motion`.
 - Les démos sont filmées par `docs.nix`, jamais écrites à la main :
 
   ```sh

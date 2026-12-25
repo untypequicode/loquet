@@ -11,7 +11,8 @@
   --encre: #1c1c1e;
   --passe: #4cc38a;
   --coupe: #ff8f8f;
-  --panneau: #232326;
+  --panneau: #26262a;
+  --fond-passe: #17301f;
   --trait: #6f6f78;
 
   --sl-color-white: #fafafa;
@@ -35,7 +36,8 @@
 :root[data-theme="light"] {
   --passe: #18754a;
   --coupe: #b4232a;
-  --panneau: #f1f1f3;
+  --panneau: #efeff2;
+  --fond-passe: #d9f2e2;
   --trait: #85858f;
 
   --sl-color-white: #1c1c1e;
@@ -92,15 +94,6 @@ h3 {
   margin-top: 2.4em;
 }
 
-[data-has-hero] {
-  --sl-content-width: 76rem;
-}
-
-/* L'accueil finit sur « Commencer » : ni pages voisines, ni fond différent de l'en-tête. */
-[data-has-hero] .pagination-links {
-  display: none;
-}
-
 .sl-markdown-content :is(figure.passage, figure.relais, figure.demo) {
   margin-block: 1.75rem;
 }
@@ -120,4 +113,59 @@ h3 {
 .sidebar-content a[aria-current="page"]:is(:hover, :focus) {
   background: var(--jaune);
   color: var(--encre);
+}
+
+/* Toujours sombre, quel que soit le thème choisi. */
+.nuit {
+  --passe: #4cc38a;
+  --panneau: #2b2b30;
+  --trait: #85858f;
+  --sl-color-white: #fafafa;
+  --sl-color-gray-2: #d3d3d8;
+  --sl-color-gray-3: #b0b0b9;
+  --sl-color-gray-5: #4b4b53;
+}
+
+/* L'accueil occupe toute la largeur, et finit sur « Commencer ». */
+[data-has-hero] {
+  --sl-content-width: none;
+  --sl-content-pad-x: 0rem;
+  --sl-main-pad: 0;
+  --sl-nav-gap: 0.75rem;
+}
+[data-has-hero] .content-panel {
+  padding: 0;
+  overflow-x: clip;
+}
+[data-has-hero] :is(footer, .content-panel .sl-markdown-content) {
+  display: none;
+}
+[data-has-hero] .page > .header {
+  transition: background 0.25s;
+}
+[data-has-hero][data-sur-scene] .page > .header {
+  --sl-color-white: #1c1c1e;
+  --sl-color-text-accent: #1c1c1e;
+  --sl-color-gray-1: #1c1c1e;
+  --sl-color-gray-2: #1c1c1e;
+  --sl-color-gray-3: #1c1c1e;
+  --sl-color-gray-5: #1c1c1e59;
+  --sl-color-gray-6: #1c1c1e1f;
+  --sl-color-black: transparent;
+  background: transparent;
+  border-color: transparent;
+}
+
+/* Le titre de chaque page. */
+html:not([data-has-hero]) .content-panel:has(#_top) {
+  padding-block: clamp(2.5rem, 6vw, 4.5rem) 2rem;
+  background: radial-gradient(40rem 20rem at 30% 0%, #ffd672, transparent) #ffbb2b;
+  border: 0;
+}
+html:not([data-has-hero]) .content-panel #_top {
+  color: #1c1c1e;
+  font-size: clamp(2.2rem, 1.4rem + 2.6vw, 3.5rem);
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
 }

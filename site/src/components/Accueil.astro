@@ -1,42 +1,43 @@
 ---
 /** La page d’accueil. Elle remplace le « Hero » de Starlight, dont elle garde l’en-tête. */
 import Demo from "./Demo.astro";
+import Scene from "./Scene.astro";
 import Simulateur from "./Simulateur.astro";
 ---
 
 <div class="accueil">
-  <section class="ouverture">
-    <div class="propos">
-      <h1 id="_top" data-page-title>Décide qui peut joindre quoi sur ton PC, et jusqu’à quand.</h1>
-      <p>
-        Montre à un ami le site que tu développes, héberge une partie pour la soirée ou prête un accès
-        SSH pendant une heure. Tu choisis qui, quoi et pour combien de temps, puis tout se referme seul.
+  <Scene />
+
+  <section class="nuit bande">
+    <div class="contenu">
+      <h2>À toi d’essayer</h2>
+      <p class="chapeau">
+        Change l’état du groupe ou la personne : le schéma répond exactement comme Loquet.
       </p>
-      <p class="actions">
-        <a class="bouton" href="/commencer/">Commencer</a>
-        <a href="https://github.com/untypequicode/loquet">Voir le code</a>
-      </p>
-      <p class="note">Logiciel libre et gratuit, pour NixOS.</p>
+      <Simulateur />
     </div>
-    <Simulateur />
   </section>
 
-  <section class="demonstration">
-    <div>
-      <h2>Tout se fait dans ton terminal</h2>
-      <p>
-        Tape <code>loquet</code> pour ouvrir l’interface. Dans cette démo, on ouvre un groupe pour
-        2 heures, on le referme, puis on coupe tout d’urgence.
-      </p>
-      <p>
-        Chaque action existe aussi en une commande, comme <code>loquet open soirée --for 2h</code>.
-      </p>
+  <section class="terminal">
+    <div class="contenu">
+      <Demo scene="accueil" titre="Un vrai terminal, filmé dans une machine de test" affiche={9} />
+      <div class="texte">
+        <h2>Tout se fait dans ton terminal</h2>
+        <div>
+          <p>
+            Tape <code>loquet</code> pour ouvrir l’interface. Dans cette démo, on ouvre un groupe pour
+            2 heures, on le referme, puis on coupe tout d’urgence.
+          </p>
+          <p>
+            Chaque action existe aussi en une commande, comme <code>loquet open soirée --for 2h</code>.
+          </p>
+        </div>
+      </div>
     </div>
-    <Demo scene="accueil" titre="Un vrai terminal, filmé dans une machine de test" affiche={9} />
   </section>
 
-  <section class="publics">
-    <div>
+  <section class="contenu publics">
+    <div class="oui">
       <h2>C’est pour toi si</h2>
       <ul>
         <li>ton PC est sous NixOS ;</li>
@@ -47,7 +48,7 @@ import Simulateur from "./Simulateur.astro";
         Tes amis n’ont pas besoin de NixOS : l’application WireGuard suffit, même sur un téléphone.
       </p>
     </div>
-    <div>
+    <div class="non">
       <h2>Ce n’est pas pour toi si</h2>
       <ul>
         <li>ton PC est sous Windows, macOS ou un autre Linux ;</li>
@@ -59,71 +60,66 @@ import Simulateur from "./Simulateur.astro";
   </section>
 
   <section class="depart">
-    <h2>Relie ton PC à celui d’un ami, puis ouvre-lui une seule chose.</h2>
-    <a class="bouton" href="/commencer/">Commencer</a>
+    <div class="contenu">
+      <h2>Relie ton PC à celui d’un ami, puis <span class="ensemble">ouvre-lui</span> une seule chose.</h2>
+      <a class="bouton" href="/commencer/">Commencer</a>
+      <p>Logiciel libre et gratuit.</p>
+    </div>
   </section>
 </div>
 
 <style>
   .accueil {
-    padding-block: clamp(1.5rem, 5vw, 4rem) 2rem;
     font-size: 1.125rem;
   }
-  h1,
+  .accueil > section {
+    width: 100vw;
+    margin-inline: calc(50% - 50vw);
+  }
+  .contenu {
+    max-width: 74rem;
+    margin-inline: auto;
+    padding-inline: clamp(1rem, 4vw, 3rem);
+  }
   h2 {
     margin: 0;
     color: var(--sl-color-white);
-    font-weight: 700;
-    line-height: 1.1;
-  }
-  h1 {
-    font-size: clamp(2.2rem, 1.3rem + 3.2vw, 3.6rem);
+    font-size: clamp(2rem, 1.2rem + 3vw, 3.6rem);
+    font-weight: 800;
+    line-height: 1.05;
     letter-spacing: -0.03em;
-  }
-  h2 {
-    font-size: clamp(1.5rem, 1.2rem + 1vw, 2.1rem);
-    letter-spacing: -0.02em;
+    text-wrap: balance;
   }
   p {
     margin: 1rem 0 0;
     text-wrap: pretty;
   }
-  .ouverture {
+  .bande {
+    position: relative;
+    padding-block: clamp(4rem, 9vw, 8rem) clamp(12rem, 24vw, 20rem);
+    border-radius: 2.5rem 2.5rem 0 0;
+    margin-top: -2.5rem !important;
+    background: #1c1c1e;
+    color: var(--sl-color-gray-2);
+  }
+  .chapeau {
+    max-width: 34rem;
+    margin-bottom: 2.75rem;
+    font-size: 1.25rem;
+  }
+  .terminal .contenu {
+    margin-top: clamp(-15rem, -18vw, -8rem);
+  }
+  .terminal :global(.ecran) {
+    box-shadow: 0 2.5rem 5rem -1.5rem #000000a6;
+  }
+  .texte {
     display: grid;
-    gap: 2.5rem clamp(2rem, 5vw, 5rem);
+    gap: 1.5rem clamp(2rem, 6vw, 6rem);
+    margin-top: 3rem;
   }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 1rem 1.75rem;
-    margin-top: 1.75rem;
-  }
-  .bouton {
-    display: inline-block;
-    padding: 0.7rem 1.4rem;
-    border-radius: 0.5rem;
-    background: var(--jaune);
-    color: var(--encre) !important;
-    font-weight: 700;
-    line-height: 1.4;
-    text-decoration: none;
-    transition: background 0.15s;
-  }
-  .bouton:hover {
-    background: #ffd36f;
-  }
-  .note {
-    font-size: 1rem;
-    color: var(--sl-color-gray-3);
-  }
-  .demonstration > * {
-    min-width: 0;
-  }
-  .demonstration {
-    display: grid;
-    gap: 2rem clamp(2rem, 4vw, 4rem);
-    margin-top: clamp(4.5rem, 11vw, 8rem);
+  .texte p:first-child {
+    margin-top: 0;
   }
   code {
     padding: 0.1em 0.35em;
@@ -134,49 +130,103 @@ import Simulateur from "./Simulateur.astro";
   }
   .publics {
     display: grid;
-    gap: 2.5rem clamp(2rem, 5vw, 5rem);
-    margin-top: clamp(4.5rem, 11vw, 8rem);
+    gap: 1.25rem;
+    margin-block: clamp(5rem, 11vw, 9rem);
+  }
+  .accueil > .publics {
+    width: auto;
+    margin-inline: auto;
+  }
+  .publics > div {
+    padding: clamp(1.5rem, 4vw, 3rem);
+    border-radius: 1.5rem;
+  }
+  .publics h2 {
+    font-size: clamp(1.7rem, 1.2rem + 1.6vw, 2.5rem);
+  }
+  .oui {
+    background: var(--fond-passe);
+  }
+  .non {
+    background: var(--panneau);
   }
   ul {
-    margin: 1rem 0 0;
-    padding-left: 1.2rem;
+    display: grid;
+    gap: 0.9rem;
+    margin: 1.75rem 0 1.75rem;
+    padding: 0;
+    list-style: none;
+    color: var(--sl-color-white);
   }
-  li + li {
-    margin-top: 0.5rem;
+  li {
+    position: relative;
+    padding-left: 2.2rem;
+    line-height: 1.45;
+  }
+  li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 0.12em;
+    width: 1.35rem;
+    height: 1.35rem;
+    background: var(--passe);
+    mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12.5l5.5 5.5L20 6.5"/></svg>');
+  }
+  .non li::before {
+    background: var(--coupe);
+    mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="3.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>');
   }
   .depart {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1.5rem 3rem;
-    margin-top: clamp(4.5rem, 11vw, 8rem);
-    padding: clamp(1.75rem, 5vw, 3.5rem);
-    border-radius: 0.75rem;
-    background: var(--jaune);
+    padding-block: clamp(5rem, 11vw, 9rem);
+    background: radial-gradient(50rem 30rem at 50% 100%, #ffd672, transparent) #ffbb2b;
+    text-align: center;
+    color: #1c1c1e;
   }
   .depart h2 {
-    max-width: 24ch;
-    color: var(--encre);
+    max-width: 20ch;
+    margin-inline: auto;
+    color: #1c1c1e;
   }
-  .depart .bouton {
-    background: var(--encre);
-    color: #fafafa !important;
+  .ensemble {
+    white-space: nowrap;
   }
-  .depart .bouton:hover {
-    background: #36363b;
+  .bouton {
+    display: inline-block;
+    margin-top: 2.25rem;
+    padding: 0.85rem 1.8rem;
+    border-radius: 0.75rem;
+    background: #1c1c1e;
+    color: #fff;
+    font-weight: 700;
+    text-decoration: none;
+    transition: background 0.15s;
   }
-  @media (min-width: 60rem) {
-    .ouverture {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
-      align-items: center;
-    }
-    .demonstration {
-      grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
-      align-items: center;
-    }
+  .bouton:hover {
+    background: #38383d;
+  }
+  .depart :focus-visible {
+    outline-color: #1c1c1e;
+  }
+  @media (min-width: 50rem) {
+    .texte,
     .publics {
       grid-template-columns: 1fr 1fr;
+    }
+  }
+  /* Le terminal se redresse en arrivant. */
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .terminal :global(.ecran) {
+        animation: redresser linear both;
+        animation-timeline: view();
+        animation-range: entry 0% cover 45%;
+      }
+      @keyframes redresser {
+        from {
+          transform: perspective(75rem) rotateX(26deg) scale(0.9);
+        }
+      }
     }
   }
 </style>
