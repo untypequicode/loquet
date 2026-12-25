@@ -54,7 +54,11 @@ const etapes = [
 
     <div class="mecanique" aria-hidden="true">
       <div class="ondes"><i></i><i></i><i></i></div>
-      <div class="conduit"><i></i></div>
+      {/* Dans le même repère que le logo : le conduit tombe juste à toutes les tailles. */}
+      <svg class="conduit" viewBox="0 0 32 32">
+        <path class="paroi" />
+        <path class="flux" />
+      </svg>
       <div class="ordinateur">
         <div class="ecran-bob">
           <span>PC de Bob</span>
@@ -119,7 +123,8 @@ const etapes = [
   const mele = (a: number, b: number, t: number) => a + (b - a) * t;
 
   const scene = document.querySelector<HTMLElement>(".scene");
-  const calme = matchMedia("(prefers-reduced-motion: reduce)");
+  // Un téléphone couché est trop bas pour la scène : il garde aussi la version immobile.
+  const calme = matchMedia("(prefers-reduced-motion: reduce), (orientation: landscape) and (max-height: 30rem)");
   if (scene && !calme.matches) animer(scene);
   // Un changement de réglage en cours de visite : la page repart dans le bon mode.
   calme.addEventListener("change", () => location.reload());
@@ -127,9 +132,11 @@ const etapes = [
   function animer(scene: HTMLElement) {
     const un = (s: string) => scene.querySelector<HTMLElement>(s)!;
     const tous = (s: string) => [...scene.querySelectorAll<HTMLElement>(s)];
-    const [plateau, accroche, coeur, conduit, ordinateur, minuterie] = [
-      ".plateau", ".accroche", ".coeur", ".conduit", ".ordinateur", ".minuterie",
-    ].map(un) as [HTMLElement, HTMLElement, HTMLElement, HTMLElement, HTMLElement, HTMLElement];
+    const [plateau, accroche, coeur, ordinateur, minuterie] = [
+      ".plateau", ".accroche", ".coeur", ".ordinateur", ".minuterie",
+    ].map(un) as [HTMLElement, HTMLElement, HTMLElement, HTMLElement, HTMLElement];
+    const conduit = scene.querySelector<SVGElement>(".conduit")!;
+    const [paroi, flux] = [".paroi", ".flux"].map((s) => conduit.querySelector(s)!) as [Element, Element];
     const barillet = scene.querySelector<SVGElement>(".barillet")!;
     const tour = scene.querySelector<SVGElement>(".tour")!;
     const moities = [...scene.querySelectorAll<SVGElement>(".moitie")];
@@ -149,6 +156,7 @@ const etapes = [
     let souris = { x: 0, y: 0 };
     let [W, H, course, haut, cote] = [0, 0, 1, 0, 0];
     let verrou = { x: 0, y: 0 };
+    let fond = 0;
     let arrivee: { x: number; y: number }[] = [];
 
     function mesurer() {
@@ -174,9 +182,8 @@ const etapes = [
         }
         return { x: x - ordinateur.offsetWidth / 2, y: base + y };
       });
-      const depart = verrou.y + H / 2 + barillet.clientHeight * 0.485;
-      conduit.style.top = `${depart}px`;
-      conduit.style.height = `${ordinateur.offsetTop - depart + 4}px`;
+      // Le haut de l'ordinateur, en unités du logo.
+      fond = 16 + ((ordinateur.offsetTop + 2 - H / 2 - verrou.y) * 32) / barillet.clientHeight;
     }
 
     function dessiner(p: number) {
@@ -215,7 +222,7 @@ const etapes = [
       const tourne = entre(p, 0.492, 0.53) * (1 - entre(p, 0.918, 0.945));
       const ecart = entre(p, 0.528, 0.556) * (1 - entre(p, 0.9, 0.92));
       const choc = Math.sin(entre(p, 0.915, 0.95) * Math.PI) * 0.07 + Math.sin(entre(p, 0.35, 0.4) * Math.PI) * 0.05;
-      barillet.style.transform = `translate(-50%,-50%) translateY(${verrou.y}px) scale(${1 + choc})`;
+      barillet.style.transform = conduit.style.transform = `translate(-50%,-50%) translateY(${verrou.y}px) scale(${1 + choc})`;
       tour.setAttribute("transform", `rotate(${tourne * 90} 16 16)`);
       moities.forEach((m, n) => m.setAttribute("transform", `translate(0 ${(n ? 1 : -1) * ecart * 3})`));
       goupilles.forEach((g, n) => {
@@ -238,7 +245,12 @@ const etapes = [
       // La machine de Bob monte, et le conduit la rejoint.
       const venue = entre(p, 0.42, 0.53);
       ordinateur.style.transform = `translate(-50%,${(1 - venue) * (H - ordinateur.offsetTop + 40)}px)`;
-      conduit.style.clipPath = `inset(0 0 ${100 * (1 - entre(p, 0.55, 0.585) * (1 - entre(p, 0.885, 0.905)))}% 0)`;
+      const descente = entre(p, 0.55, 0.585) * (1 - entre(p, 0.885, 0.905));
+      const bas = mele(31.5, fond, descente).toFixed(3);
+      conduit.style.opacity = descente > 0 ? "1" : "0";
+      // Les bords du passage ouvert sont à 12 et 20 : les parois partent de là.
+      paroi.setAttribute("d", `M10.6 31.5H12V${bas}H10.6zM20 31.5h1.4V${bas}H20z`);
+      flux.setAttribute("d", `M16 32V${bas}`);
 
       // Seul ce qui est ouvert en ressort, puis y retourne à la fin.
       ouvertes.forEach(({ el }, n) => {
@@ -336,7 +348,7 @@ const etapes = [
     top: 0;
     height: 100vh;
     height: 100svh;
-    min-height: 34rem;
+    min-height: 30rem;
     padding: 0 1rem;
   }
   .accroche {
@@ -466,7 +478,7 @@ const etapes = [
     animation-delay: -2s, 0.24s;
   }
   .dehors .flotte,
-  .dehors .conduit i {
+  .dehors .flux {
     animation-play-state: paused;
   }
   .chez-bob .flotte {
@@ -583,26 +595,29 @@ const etapes = [
     border-radius: 50%;
     opacity: 0;
   }
-  /* Le passage du disque, prolongé : même largeur, entre deux parois. */
   .conduit {
-    --paroi: calc(var(--d) * 0.045);
     position: absolute;
+    top: 50%;
     left: 50%;
-    width: calc(var(--d) / 4 + 2 * var(--paroi));
-    border: solid var(--encre);
-    border-width: 0 var(--paroi);
-    transform: translateX(-50%);
-    clip-path: inset(0 0 100% 0);
+    width: var(--d);
+    height: var(--d);
+    overflow: visible;
+    opacity: 0;
   }
-  .conduit i {
-    position: absolute;
-    inset: -2rem 0 0;
-    background: radial-gradient(circle, var(--encre) 0.2rem, transparent 0.23rem) center / 100% 1.25rem;
+  .paroi {
+    fill: var(--encre);
+  }
+  .flux {
+    fill: none;
+    stroke: var(--encre);
+    stroke-width: 1.1;
+    stroke-linecap: round;
+    stroke-dasharray: 0 3.2;
     animation: couler 0.7s linear infinite;
   }
   @keyframes couler {
     to {
-      transform: translateY(1.25rem);
+      stroke-dashoffset: -3.2;
     }
   }
 
@@ -614,7 +629,7 @@ const etapes = [
     transform: translate(-50%, 60vh);
   }
   .ecran-bob {
-    padding: 0.8rem 1rem 1.9rem;
+    padding: 0.8rem 1rem 2.2rem;
     border: 0.65rem solid var(--encre);
     border-radius: 1.4rem 1.4rem 0 0;
     background: #fff;
@@ -641,6 +656,11 @@ const etapes = [
     margin-inline: -2rem;
     border-radius: 0 0 1rem 1rem;
     background: #38383d;
+  }
+  @media (max-width: 22rem) {
+    .animee .etapes li {
+      font-size: 1.4rem;
+    }
   }
   @media (max-width: 45rem) {
     .animee .plateau {
