@@ -117,7 +117,7 @@ impl Board {
         members_of(self.entries.iter().filter(|entry| !entry.is_own))
     }
 
-    /// Avec qui partager : les membres, les groupes, puis Mes PC.
+    /// Avec qui partager : les membres, les groupes, puis Mes PC, tous ou un seul.
     pub fn recipients(&self) -> Vec<Recipient> {
         let (own, groups): (Vec<_>, Vec<_>) = self.entries.iter().partition(|entry| entry.is_own);
         let mut names: Vec<&String> = groups.iter().map(|entry| &entry.group.name).collect();
@@ -125,7 +125,15 @@ impl Board {
         names.dedup();
         let members = self.members().into_iter().map(Recipient::Member);
         let groups = names.into_iter().cloned().map(Recipient::Group);
-        let own = own.iter().map(|_| Recipient::OwnDevices);
+        let own = own.iter().flat_map(|entry| {
+            let mut devices = members_of(std::iter::once(*entry));
+            // Seul, il est déjà tout Mes PC.
+            if devices.len() < 2 {
+                devices.clear();
+            }
+            let devices = devices.into_iter().map(Recipient::OwnDevice);
+            std::iter::once(Recipient::OwnDevices).chain(devices)
+        });
         members.chain(groups).chain(own).collect()
     }
 
@@ -162,7 +170,7 @@ impl Board {
             entry.group.openings.clear();
         }
         for share in &mut self.shares {
-            share.active = share.with == Recipient::OwnDevices;
+            share.active = share.with.is_own();
         }
     }
 }

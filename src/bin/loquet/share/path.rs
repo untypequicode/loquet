@@ -223,6 +223,10 @@ fn problem(path: &Path, home: Option<&Path>) -> Option<Problem> {
 /// Ce qu'on ne trouve que dans un dossier personnel, ou dans sa copie.
 const HOME_SIGNS: [&str; 3] = [".ssh", ".gnupg", ".config"];
 
+/// Ce qui montre que ce dossier est un projet. Beaucoup y rangent leurs réglages dans
+/// `.config`, qui n'est de toute façon jamais servi.
+const PROJECT_SIGNS: [&str; 3] = [".git", ".jj", ".hg"];
+
 /// Un dossier de dossiers personnels n'en a pas davantage.
 const MAX_CHILDREN: usize = 1000;
 
@@ -255,7 +259,11 @@ impl Homes {
             return Some(HomeProblem::IsHome);
         }
         let mut signs = HOME_SIGNS.into_iter();
-        if let Some(found) = signs.find(|sign| folder.join(sign).is_dir()) {
+        // Un fichier dans un autre arbre de travail de git.
+        let is_project = || PROJECT_SIGNS.iter().any(|sign| folder.join(sign).exists());
+        if let Some(found) =
+            signs.find(|sign| folder.join(sign).is_dir() && !(*sign == ".config" && is_project()))
+        {
             return Some(HomeProblem::LooksLike(found));
         }
         // `/persist/home`, puis `/persist`.
@@ -350,6 +358,12 @@ mod tests {
             "copie/.gnupg",
             "projet/src",
             "vieux/disque/bob/.ssh",
+            "depot/.git",
+            "depot/.config",
+            "reglages/.git",
+            "reglages/.config",
+            "reglages/.gnupg",
+            "restes/.config",
         ] {
             fs::create_dir_all(at(path)).unwrap();
         }
@@ -369,13 +383,18 @@ mod tests {
                 "{path}"
             );
         }
-        for (path, found) in [("copie", ".gnupg"), ("vieux/disque/bob", ".ssh")] {
+        for (path, found) in [
+            ("copie", ".gnupg"),
+            ("vieux/disque/bob", ".ssh"),
+            ("reglages", ".gnupg"),
+            ("restes", ".config"),
+        ] {
             assert_eq!(
                 homes.problem(&at(path)),
                 Some(HomeProblem::LooksLike(found))
             );
         }
-        for path in ["persist/home/moi/photos", "projet"] {
+        for path in ["persist/home/moi/photos", "projet", "depot"] {
             assert_eq!(homes.problem(&at(path)), None, "{path}");
         }
         fs::remove_dir_all(folder).unwrap();

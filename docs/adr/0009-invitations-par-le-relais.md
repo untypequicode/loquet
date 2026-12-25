@@ -20,6 +20,8 @@ Le code vaut donc une clé : celui qui l'intercepte et s'en sert le premier pren
 
 Une fois sa dernière paire retirée, une clé qui n'administre pas le relais est oubliée.
 
+Un téléphone n'y répond pas : il a sa propre commande (ADR 13).
+
 ## Comment les PC parlent au relais
 
 Dans leur session WireGuard, par quelques messages UDP : une demande, une réponse, sans rien de plus à ouvrir. Le relais est la seule adresse autorisée pour sa clé. Le pare-feu ne laisse passer que les demandes d'un compte réservé et leurs réponses : **le relais ne peut rien demander à ce PC**. La coupure d'urgence coupe aussi ces échanges.

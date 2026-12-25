@@ -83,7 +83,7 @@ loquet close games
 
 ```sh
 loquet share ./mockup.html --with bob          # 2 hours by default, prints the address to send
-loquet share ./photos --with games --for 1d    # a member, a group, or own-devices
+loquet share ./photos --with games --for 1d    # a member, a group, one of your PCs, or own-devices
 loquet share list
 loquet share stop
 ```
@@ -91,6 +91,10 @@ loquet share stop
 In the interface, press `p` or drop the file into the terminal. Only the people you chose can open the address, with or without Loquet on their side. It is read-only: hidden files are never served, and nothing leads out of the folder. A folder shows its `index.html`, or its list of files, and large downloads can resume.
 
 The share goes on when you close the terminal. It ends at its time, with `share stop`, when you log out, or on reboot, and downloads in progress are cut. A single file that your editor replaces has to be shared again: share its folder to keep editing.
+
+### What a member sees
+
+`services.loquet.memberPage.enable = true;` gives each member a web page, at `http://<address of this PC>:7070`: the shares and ports open to them, with the time left. They only see their own. Once nothing is open to them, the page no longer answers.
 
 ### Groups declared in NixOS
 
@@ -199,6 +203,8 @@ loquet relay join               # on Bob's PC, then the code
 ```
 
 You and Bob are now members on each other's PC, in a group named `relais`, with nothing open: `loquet permission add relais in Minecraft`, then `loquet open relais`. The code works once, for 24 hours. Give it to Bob through a safe channel: whoever uses it first takes his place. The relay itself cannot swap a key. If Bob's PC or yours is off, everything finishes by itself later. `loquet relay list` shows where things stand, and removing Bob also removes him from the relay.
+
+**A phone** only needs the WireGuard app: `loquet relay phone bob` shows a QR code to scan with it, and gives the phone to Bob, with the same access as his other devices. It then reaches this PC by its address, for example the one that `loquet share` gives. To a file (`umask 077; loquet relay phone bob > bob.conf`, as it contains a key), the same command writes the config, for a tablet or a Windows PC. The relay must be up to date.
 
 PCs only see each other in pairs, so one relay can serve several circles of friends. Back up its volume: with a new key, every link has to be made again.
 

@@ -21,6 +21,7 @@ in
 
     laptop = open network.nodes.alice;
     friend = open network.nodes.bob;
+    desktop = open (network.publicInterface "192.168.1.50");
 
     pc = { pkgs, ... }: {
       imports = [
@@ -64,12 +65,13 @@ in
         pc.wait_until_succeeds("! ss -Hlnt sport = :8000 | grep -q .", timeout=20)
         t.assertEqual(shares(), [])
 
-    start_headscale(["owner", "bob"], [laptop, friend, pc])
+    start_headscale(["owner", "bob"], [laptop, friend, desktop, pc])
     pc.wait_for_unit("user@1000.service")
     PC = join(pc, "owner")
     LAPTOP = join(laptop, "owner")
+    join(desktop, "owner")
     FRIEND = join(friend, "bob")
-    for machine in [laptop, friend]:
+    for machine in [laptop, friend, desktop]:
         tunnel_works(machine, PC[0])
     pc.wait_until_succeeds("loquet status | grep laptop", timeout=30)
     pc.wait_until_succeeds("loquet status --json | grep shared_devices", timeout=30)
@@ -97,6 +99,24 @@ in
         laptop.succeed(get(share["urls"][0]))
         t.assertTrue(shares()[0]["active"])
         run("share extend")
+        run("lockdown --lift", user="root")
+        run("share stop")
+        is_closed(share["urls"][0])
+
+    with subtest("avec un seul de Mes PC : pas les autres"):
+        pc.wait_until_succeeds("loquet status | grep desktop", timeout=30)
+        output = run("share page.html --with Laptop")
+        t.assertIn("partagé avec laptop", output)
+        [share] = shares()
+        t.assertEqual(share["with"], {"own_device": "laptop"})
+        t.assertEqual([reader["name"] for reader in share["readers"]], ["laptop"])
+        for url in share["urls"]:
+            t.assertEqual(laptop.wait_until_succeeds(get(url), timeout=30), "page\n")
+            for other in [desktop, friend]:
+                other.fail(get(url))
+        run("lockdown")
+        laptop.succeed(get(share["urls"][0]))
+        desktop.fail(get(share["urls"][0]))
         run("lockdown --lift", user="root")
         run("share stop")
         is_closed(share["urls"][0])

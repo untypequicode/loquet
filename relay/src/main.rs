@@ -309,6 +309,9 @@ fn answer_pc(
     let Ok(Envelope { id, body }) = serde_json::from_slice(&question.message) else {
         return;
     };
+    if matches!(body, loquet_control::Request::Register { key, .. } if key == relay.public_key()) {
+        return;
+    }
     let mut changed = state.clone();
     let body = changed.answer(question.from, body, unix_time());
     if changed != *state {

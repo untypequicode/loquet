@@ -83,7 +83,7 @@ loquet close jeux
 
 ```sh
 loquet share ./maquette.html --with bob        # 2 heures par défaut, donne l'adresse à envoyer
-loquet share ./photos --with jeux --for 1j     # un membre, un groupe, ou mes-pc
+loquet share ./photos --with jeux --for 1j     # un membre, un groupe, un de tes PC, ou mes-pc
 loquet share list
 loquet share stop
 ```
@@ -91,6 +91,10 @@ loquet share stop
 Dans l'interface, appuie sur `p` ou glisse le fichier dans le terminal. Seuls ceux que tu as choisis peuvent ouvrir l'adresse, avec ou sans Loquet de leur côté. C'est en lecture seule : les fichiers cachés ne sont jamais servis, et rien ne mène hors du dossier. Un dossier montre son `index.html`, ou la liste de ses fichiers, et un gros téléchargement peut reprendre.
 
 Le partage continue quand tu fermes le terminal. Il finit à l'heure prévue, avec `share stop`, à la déconnexion ou au redémarrage, et les téléchargements en cours sont coupés. Un fichier seul que ton éditeur remplace est à partager à nouveau : partage son dossier pour continuer à le modifier.
+
+### Ce que voit un membre
+
+`services.loquet.memberPage.enable = true;` donne à chaque membre une page web, à `http://<adresse de ce PC>:7070` : les partages et les ports qui lui sont ouverts, avec le temps qui reste. Il ne voit que les siens. Quand plus rien ne lui est ouvert, la page ne répond plus.
 
 ### Des groupes déclarés dans NixOS
 
@@ -199,6 +203,8 @@ loquet relay join               # sur le PC de Bob, puis le code
 ```
 
 Toi et Bob êtes maintenant membres sur le PC l'un de l'autre, dans un groupe nommé `relais`, sans que rien ne soit ouvert : `loquet permission add relais in Minecraft`, puis `loquet open relais`. Le code sert une fois, pendant 24 heures. Donne-le à Bob par un moyen sûr : le premier qui s'en sert prend sa place. Le relais, lui, ne peut pas remplacer une clé. Si le PC de Bob ou le tien est éteint, tout se termine seul plus tard. `loquet relay list` dit où cela en est, et retirer Bob le retire aussi du relais.
+
+**Un téléphone** n'a besoin que de l'application WireGuard : `loquet relay phone bob` montre un QR code à scanner avec elle, et ajoute le téléphone à Bob, avec les mêmes accès que ses autres appareils. Il joint ensuite ce PC par son adresse, par exemple celle que donne `loquet share`. Vers un fichier (`umask 077; loquet relay phone bob > bob.conf`, car il contient une clé), la même commande écrit la config, pour une tablette ou un PC sous Windows. Le relais doit être à jour.
 
 Les PC ne se voient que par paires : un même relais peut servir à plusieurs cercles d'amis. Sauvegarde son volume : avec une nouvelle clé, tous les liens sont à refaire.
 
