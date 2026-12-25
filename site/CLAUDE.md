@@ -17,14 +17,17 @@ Avant de finir un changement dans `src/`, `nix/`, `relay/` ou `android/` qu'un u
 - Les mots sont ceux de `../GLOSSARY.md`. Une phrase explique un terme la première fois.
 - Exemples inventés seulement : alice (le lecteur), bob, chloé, et des adresses de test. Jamais une clé, une adresse ou un nom réels.
 - La page reste complète sans la démo.
+- Chaque page a un bloc `moteur` : le titre et la description que montrent les moteurs de recherche et les liens partagés. Écris-y les mots que quelqu'un chercherait. L'image de partage en est faite toute seule.
 - Une nouvelle page de cas s'ajoute à `src/situations.ts` : le menu, l'accueil et la grille suivent. Sa tuile vient de `src/outils.ts`.
 - Toute commande de `loquet --help` est dans `commandes.mdx` : `docs.nix` le vérifie.
 
 ## Schémas et démos
 
-- Un accès se montre avec `Passage.astro` : ton PC à gauche, les autres à droite, vert si ça passe, et toujours un mot sur la flèche.
+- Un accès se montre avec `Passage.astro` : ton PC à gauche, les autres à droite, le logo au milieu, vert si ça passe, et toujours un mot sur le trait.
+- Le logo qui bouge est `Barillet.astro` : `ferme`, `ouvert` ou `coupe`. Il dit toujours un vrai état, il ne décore pas.
 - Les réponses du schéma de l'accueil sont dans `src/data/simulateur.json`. `docs.nix` les compare à celles de `loquet check`.
 - L’ouverture de l’accueil est `Scene.astro`, sans bibliothèque : tout y dépend de l’avancement du défilement, entre 0 et 1. Vérifie-la aussi sur téléphone et avec `prefers-reduced-motion`.
+- `Visite.astro` mène la démo de l'accueil au défilement. Elle retrouve ses moments dans l'enregistrement : garde les textes qu'elle cherche, comme « Ouvrir : ».
 - Les démos et les résultats montrés par `Sortie.astro` viennent de `docs.nix`, jamais écrits à la main. Pour les refaire :
 
   ```sh

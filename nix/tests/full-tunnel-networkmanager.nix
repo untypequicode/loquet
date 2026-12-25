@@ -244,8 +244,9 @@ in
     with subtest("changer la config de Loquet ne laisse rien passer"):
         with NoLeak("switch"):
             pc.succeed(SWITCH.format("change"))
+            # Le lien redémarre un peu après la fin de la commande.
+            pc.wait_until_succeeds("ip link show wg-maison | grep 'mtu 1400'", timeout=60)
             works()
-            pc.succeed("ip link show wg-maison | grep 'mtu 1400'")
 
     with subtest("la coupure d'urgence n'attend pas un DNS bloqué"):
         run("vpn off")

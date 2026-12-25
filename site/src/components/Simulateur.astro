@@ -67,6 +67,10 @@ const noms: Record<number, string> = {
       racine.querySelector<HTMLInputElement>(`input[name="${nom}"]:checked`)!.value;
     const montrer = () => {
       const [etat, qui] = [choix("etat"), choix("qui")];
+      const verrou = racine.querySelector<SVGElement>(".verrou")!;
+      // Avant l'arrivée du schéma à l'écran, seulement ce qu'il devra montrer.
+      if (racine.querySelector(".attend")) verrou.dataset.but = etat;
+      else verrou.dataset.etat = verrou.dataset.but = etat;
       racine.querySelector("[data-qui]")!.textContent = qui === "bob" ? "Bob" : "Chloé";
       racine.querySelector(".reponse")!.textContent = reponses[`${etat} ${qui}`]!;
       for (const ligne of racine.querySelectorAll<HTMLElement>("[data-port]")) {
@@ -74,6 +78,9 @@ const noms: Record<number, string> = {
           (c) => c.etat === etat && c.qui === qui && String(c.port) === ligne.dataset.port,
         )!;
         ligne.dataset.passe = String(cas.reponse === "yes");
+        for (const fil of racine.querySelectorAll<SVGElement>(`[data-ligne="${ligne.dataset.port}"]`)) {
+          fil.dataset.passe = ligne.dataset.passe;
+        }
         ligne.querySelector(".mot")!.textContent = cas.raison ? mots[cas.raison]! : "ça passe";
       }
     };

@@ -1,44 +1,114 @@
 ---
-/** Le titre d'une page, avec sa tuile et sa description. */
+/** Le titre d'une page : sa tuile, qui vient de la grille des situations, et son dessin en grand. */
+import { outils } from "../outils";
 import Tuile from "./Tuile.astro";
 
 const { title, description, outil } = Astro.locals.starlightRoute.entry.data;
 ---
 
 <div class="titre">
-  {outil && <Tuile outil={outil} taille="clamp(3.75rem, 9vw, 5.75rem)" />}
-  <div>
+  {
+    outil && (
+      <svg class="grand" viewBox="0 0 24 24" aria-hidden="true">
+        <path d={outils[outil][1]} pathLength="1" />
+      </svg>
+    )
+  }
+  {outil && <Tuile outil={outil} taille="clamp(4.25rem, 10vw, 6.75rem)" class="tuile-titre" />}
+  <div class="texte">
     <h1 id="_top">{title}</h1>
     {description && <p>{description}</p>}
   </div>
 </div>
+<div class="lecture" aria-hidden="true"></div>
 
 <style>
   .titre {
+    position: relative;
     display: flex;
-    gap: 1.25rem 1.75rem;
+    gap: 1.25rem 2rem;
     align-items: center;
     color: #1c1c1e;
+  }
+  .titre :global(.tuile-titre) {
+    z-index: 1;
+    rotate: -6deg;
+    view-transition-name: tuile-ouverte;
+  }
+  .texte {
+    position: relative;
+    z-index: 1;
   }
   h1 {
     margin: 0;
     color: #1c1c1e;
-    font-size: clamp(2.1rem, 1.4rem + 2.4vw, 3.2rem);
+    font-size: clamp(2.3rem, 1.4rem + 3vw, 3.9rem);
     font-weight: 800;
-    letter-spacing: -0.03em;
-    line-height: 1.05;
+    letter-spacing: -0.035em;
+    line-height: 1.02;
+    text-wrap: balance;
   }
   p {
     max-width: 34rem;
-    margin: 0.7rem 0 0;
-    font-size: 1.125rem;
+    margin: 0.8rem 0 0;
+    font-size: 1.2rem;
     line-height: 1.45;
     text-wrap: pretty;
+  }
+  /* Le même dessin, immense, qui se trace dans le jaune. */
+  .grand {
+    position: absolute;
+    right: -4rem;
+    top: 50%;
+    width: 21rem;
+    translate: 0 -50%;
+    rotate: -8deg;
+    fill: none;
+    stroke: #f2a100;
+    stroke-width: 0.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.55;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .grand path {
+      stroke-dasharray: 1;
+      animation: tracer 1.6s cubic-bezier(0.5, 0, 0.1, 1) 0.15s backwards;
+    }
+  }
+  @keyframes tracer {
+    from {
+      stroke-dashoffset: 1;
+    }
+  }
+  .lecture {
+    position: fixed;
+    z-index: 11;
+    inset: var(--sl-nav-height) 0 auto;
+    height: 3px;
+    background: var(--jaune);
+    transform: scaleX(0);
+    transform-origin: left;
+  }
+  @supports (animation-timeline: scroll()) {
+    .lecture {
+      animation: avancer-lecture linear both;
+      animation-timeline: scroll(root);
+    }
+    @keyframes avancer-lecture {
+      to {
+        transform: none;
+      }
+    }
   }
   @media (max-width: 40rem) {
     .titre {
       flex-direction: column;
       align-items: flex-start;
+    }
+    .grand {
+      top: 30%;
+      right: -6rem;
     }
   }
 </style>

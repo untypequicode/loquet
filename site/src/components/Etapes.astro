@@ -15,7 +15,7 @@ interface Props {
 const { noeuds, traits, legende } = Astro.props;
 ---
 
-<figure class="chemin not-content">
+<figure class="chemin not-content" data-pagefind-ignore>
   <ol style={`--n: ${noeuds.length}`}>
     {
       noeuds.map(({ nom, note, relais }, i) => (

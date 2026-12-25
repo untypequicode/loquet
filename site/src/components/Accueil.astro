@@ -1,9 +1,10 @@
 ---
 /** La page d’accueil. Elle remplace le « Hero » de Starlight, dont elle garde l’en-tête. */
-import Demo from "./Demo.astro";
+import Barillet from "./Barillet.astro";
 import Scene from "./Scene.astro";
 import Simulateur from "./Simulateur.astro";
 import Situations from "./Situations.astro";
+import Visite from "./Visite.astro";
 ---
 
 <div class="accueil">
@@ -19,23 +20,7 @@ import Situations from "./Situations.astro";
     </div>
   </section>
 
-  <section class="terminal">
-    <div class="contenu">
-      <Demo scene="accueil" titre="Un vrai terminal, filmé dans une machine de test" affiche={9} />
-      <div class="texte">
-        <h2>Tout se fait dans ton terminal</h2>
-        <div>
-          <p>
-            Tape <code>loquet</code> pour ouvrir l’interface. Dans cette démo, on ouvre un groupe pour
-            2 heures, on le referme, puis on coupe tout d’urgence.
-          </p>
-          <p>
-            Chaque action existe aussi en une commande, comme <code>loquet open soirée --for 2h</code>.
-          </p>
-        </div>
-      </div>
-    </div>
-  </section>
+  <Visite />
 
   <section class="contenu situations-accueil">
     <h2>Que veux-tu faire ?</h2>
@@ -44,6 +29,7 @@ import Situations from "./Situations.astro";
 
   <section class="contenu publics">
     <div class="oui">
+      <Barillet etat="ouvert" class="filigrane" />
       <h2>C’est pour toi si</h2>
       <ul>
         <li>ton PC est sous NixOS ;</li>
@@ -55,6 +41,7 @@ import Situations from "./Situations.astro";
       </p>
     </div>
     <div class="non">
+      <Barillet etat="ferme" class="filigrane" />
       <h2>Ce n’est pas pour toi si</h2>
       <ul>
         <li>ton PC est sous Windows, macOS ou un autre Linux ;</li>
@@ -69,10 +56,34 @@ import Situations from "./Situations.astro";
     <div class="contenu">
       <h2>Relie ton PC à celui d’un ami, puis <span class="ensemble">ouvre-lui</span> une seule chose.</h2>
       <a class="bouton" href="/commencer/">Commencer</a>
-      <p>Logiciel libre et gratuit.</p>
     </div>
+    <Barillet class="geant" />
   </section>
+
+  <footer class="nuit">
+    <nav aria-label="Pages principales">
+      <a href="/commencer/">Commencer</a>
+      <a href="/comprendre/idees/">Comprendre</a>
+      <a href="/cas/">Toutes les situations</a>
+      <a href="/invite/">On t’a donné un accès</a>
+      <a href="/depannage/">Ça ne marche pas</a>
+      <a href="/commandes/">Commandes</a>
+      <a href="/nixos/">Options NixOS</a>
+    </nav>
+    <p>
+      Logiciel libre, sous licence <a href="https://github.com/untypequicode/loquet/blob/main/LICENSE">GPL-3.0</a>.{" "}
+      <a href="https://github.com/untypequicode/loquet">Code source sur GitHub</a>
+    </p>
+  </footer>
 </div>
+
+<script>
+  // Le grand logo s’ouvre quand on arrive en bas.
+  const geant = document.querySelector<SVGElement>(".geant");
+  if (geant) {
+    new IntersectionObserver(([e]) => (geant.dataset.etat = e!.isIntersecting ? "ouvert" : "ferme"), { threshold: 0.55 }).observe(geant);
+  }
+</script>
 
 <style>
   .accueil {
@@ -102,7 +113,7 @@ import Situations from "./Situations.astro";
   }
   .bande {
     position: relative;
-    padding-block: clamp(4rem, 9vw, 8rem) clamp(12rem, 24vw, 20rem);
+    padding-block: clamp(4rem, 9vw, 8rem) clamp(4rem, 9vw, 8rem);
     border-radius: 2.5rem 2.5rem 0 0;
     margin-top: -2.5rem !important;
     background: #1c1c1e;
@@ -112,20 +123,6 @@ import Situations from "./Situations.astro";
     max-width: 34rem;
     margin-bottom: 2.75rem;
     font-size: 1.25rem;
-  }
-  .terminal .contenu {
-    margin-top: clamp(-15rem, -18vw, -8rem);
-  }
-  .terminal :global(.ecran) {
-    box-shadow: 0 2.5rem 5rem -1.5rem #000000a6;
-  }
-  .texte {
-    display: grid;
-    gap: 1.5rem clamp(2rem, 6vw, 6rem);
-    margin-top: 3rem;
-  }
-  .texte p:first-child {
-    margin-top: 0;
   }
   code {
     padding: 0.1em 0.35em;
@@ -146,12 +143,32 @@ import Situations from "./Situations.astro";
     width: auto;
     margin-inline: auto;
   }
+  /* Ouvert d'un côté, fermé de l'autre. */
+  .publics :global(.filigrane) {
+    position: absolute;
+    right: -6rem;
+    bottom: -7rem;
+    width: 17rem;
+    height: 17rem;
+    color: var(--passe);
+    opacity: 0.16;
+  }
+  .publics .non :global(.filigrane) {
+    color: var(--sl-color-white);
+    opacity: 0.1;
+  }
   .publics > div {
+    position: relative;
+    overflow: hidden;
     padding: clamp(1.5rem, 4vw, 3rem);
     border-radius: 1.5rem;
   }
+  .publics > div > :not(:global(.filigrane)) {
+    position: relative;
+    z-index: 1;
+  }
   .publics h2 {
-    font-size: clamp(1.7rem, 1.2rem + 1.6vw, 2.5rem);
+    font-size: clamp(2rem, 1.2rem + 2.4vw, 3.2rem);
   }
   .oui {
     background: var(--fond-passe);
@@ -187,15 +204,61 @@ import Situations from "./Situations.astro";
     mask: url('data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="3.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>');
   }
   .depart {
-    padding-block: clamp(5rem, 11vw, 9rem);
-    background: radial-gradient(50rem 30rem at 50% 100%, #ffd672, transparent) #ffbb2b;
+    position: relative;
+    overflow: hidden;
+    padding-block: clamp(5rem, 11vw, 9rem) 0;
+    background: radial-gradient(50rem 34rem at 50% 75%, #ffdc85, transparent) #ffbb2b;
     text-align: center;
     color: #1c1c1e;
   }
   .depart h2 {
-    max-width: 20ch;
+    max-width: 18ch;
     margin-inline: auto;
     color: #1c1c1e;
+    font-size: clamp(2.4rem, 1.2rem + 4.4vw, 4.8rem);
+  }
+  /* Le logo sort du bas de la page, et tourne avec le défilement. */
+  .depart :global(.geant) {
+    width: min(46rem, 92vw);
+    margin: clamp(3rem, 7vw, 6rem) auto calc(min(46rem, 92vw) * -0.46);
+  }
+  @supports (animation-timeline: view()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .depart :global(.geant) {
+        animation: rouler linear both;
+        animation-timeline: view();
+        animation-range: entry 0% exit 0%;
+      }
+      @keyframes rouler {
+        from {
+          rotate: -120deg;
+          translate: 0 30%;
+        }
+      }
+    }
+  }
+  footer {
+    display: flex !important;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 1.25rem 3rem;
+    width: 100vw;
+    margin-inline: calc(50% - 50vw);
+    padding: 2.5rem clamp(1rem, 4vw, 3rem);
+    background: #1c1c1e;
+    color: var(--sl-color-gray-3);
+    font-size: 1rem;
+  }
+  footer nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem 1.6rem;
+  }
+  footer a {
+    color: #fafafa !important;
+  }
+  footer p {
+    margin: 0;
   }
   .ensemble {
     white-space: nowrap;
@@ -218,24 +281,8 @@ import Situations from "./Situations.astro";
     outline-color: #1c1c1e;
   }
   @media (min-width: 50rem) {
-    .texte,
     .publics {
       grid-template-columns: 1fr 1fr;
-    }
-  }
-  /* Le terminal se redresse en arrivant. */
-  @supports (animation-timeline: view()) {
-    @media (prefers-reduced-motion: no-preference) {
-      .terminal :global(.ecran) {
-        animation: redresser linear both;
-        animation-timeline: view();
-        animation-range: entry 0% cover 45%;
-      }
-      @keyframes redresser {
-        from {
-          transform: perspective(75rem) rotateX(26deg) scale(0.9);
-        }
-      }
     }
   }
 </style>

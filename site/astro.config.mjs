@@ -1,8 +1,16 @@
 import { satteri } from "@astrojs/markdown-satteri";
 import starlight from "@astrojs/starlight";
 import { defineConfig } from "astro/config";
+import { outils } from "./src/outils.ts";
 import { situations } from "./src/situations.ts";
 import { typographie } from "./typographie.mjs";
+
+/** La petite tuile d'une page, dans le menu. */
+const pastille = (outil) => {
+  const [couleur, trace] = outils[outil];
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="${trace}"/></svg>`;
+  return `--c:${couleur};--dessin:url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+};
 
 const depot = "https://github.com/untypequicode/loquet";
 
@@ -38,6 +46,7 @@ export default defineConfig({
         "Décide qui peut joindre quoi sur ton PC NixOS, et jusqu'à quand.",
       logo: { light: "./src/assets/loquet.svg", dark: "./src/assets/loquet-jaune.svg", alt: "" },
       favicon: "/favicon.svg",
+      routeMiddleware: "./src/referencement.ts",
       // L'anglais viendra sous /en/, sans changer les adresses françaises.
       defaultLocale: "root",
       locales: { root: { label: "Français", lang: "fr" } },
@@ -51,11 +60,12 @@ export default defineConfig({
       expressiveCode: {
         // Sur un téléphone, une commande passe à la ligne au lieu d’être coupée.
         defaultProps: { wrap: true, overridesByLang: { sh: { frame: "code" } } },
-        styleOverrides: { borderRadius: "0.5rem" },
+        styleOverrides: { borderRadius: "1rem" },
       },
       components: {
         Hero: "./src/components/Accueil.astro",
         PageTitle: "./src/components/Titre.astro",
+        Search: "./src/components/Recherche.astro",
       },
       sidebar: [
         "commencer",
@@ -69,7 +79,11 @@ export default defineConfig({
           label: "Je veux…",
           items: [
             { slug: "cas", label: "Toutes les situations" },
-            ...situations.map(({ adresse, nom }) => ({ slug: `cas/${adresse}`, label: nom })),
+            ...situations.map(({ adresse, nom, outil }) => ({
+              slug: `cas/${adresse}`,
+              label: nom,
+              attrs: { class: "avec-tuile", style: pastille(outil) },
+            })),
           ],
         },
         "invite",

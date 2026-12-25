@@ -1,14 +1,18 @@
 ---
 /**
- * Le schéma du site : ton PC à gauche, les autres à droite, une ligne par accès.
- * Un accès fermé s'arrête sur le loquet, au bord de la machine qu'on cherche à joindre.
+ * Le schéma du site : ton PC à gauche, les autres à droite, et le logo au milieu, qui laisse
+ * passer ou non. Tout est en unités `rem` : les traits tombent en face de chaque ligne.
  */
+import type { Outil } from "../outils";
+import Barillet from "./Barillet.astro";
+import Tuile from "./Tuile.astro";
+
 interface Acces {
   /** Ce qu'on cherche à joindre. */
   quoi: string;
   port?: string;
   passe: boolean;
-  /** Quelques mots, écrits sur la flèche. */
+  /** Quelques mots, écrits sur le trait. */
   mot: string;
   /** `sortant` : ce PC joint quelque chose chez l'autre. */
   sens?: "entrant" | "sortant";
@@ -20,35 +24,67 @@ interface Props {
   legende?: string;
 }
 const { acces, qui, chez = "Ton PC", legende } = Astro.props;
+
+const [tete, rang, pied] = [3.1, 4.25, 0.9];
+const hauteur = tete + acces.length * rang + pied;
+const milieu = tete + (acces.length * rang) / 2;
+const hauteurDe = (i: number) => tete + (i + 0.5) * rang;
+/** Le logo est à 32 % de l'espace entre les deux machines : il garde la porte de ton PC. */
+const versDroite = (y: number) => `M32 ${milieu}C44 ${milieu} 42 ${y} 56 ${y}H100`;
+const versGauche = (y: number) => `M32 ${milieu}C18 ${milieu} 17 ${y} 6 ${y}H0`;
+
+const connus: [RegExp, Outil][] = [
+  [/autres fichiers|partages|^ton fichier/i, "dossier"],
+  [/sites? et/i, "site"],
+  [/minecraft/i, "jeu"],
+  [/ssh/i, "ssh"],
+  [/base/i, "base"],
+  [/conteneur/i, "conteneur"],
+  [/site|serveur/i, "site"],
+];
+const tuile = (quoi: string) => connus.find(([motif]) => motif.test(quoi))?.[1];
+const etat = acces.some(({ passe }) => passe) ? "ouvert" : "ferme";
 ---
 
-<figure class="passage not-content">
-  <div class="plan" style={`--lignes: ${acces.length}`}>
-    <div class="machine ici"></div>
-    <div class="machine la"></div>
-    <strong class="nom ici">{chez}</strong>
-    <strong class="nom la" data-qui>{qui}</strong>
+<figure class="passage not-content" data-pagefind-ignore style={`--n:${acces.length};--h:${hauteur}rem;--milieu:${milieu}rem`}>
+  <div class="plan">
+    <div class="machine ici">
+      <strong class="nom">{chez}</strong>
+    </div>
+    <div class="machine la">
+      <strong class="nom" data-qui>{qui}</strong>
+    </div>
+    <div class="entre" aria-hidden="true">
+      {
+        [
+          { cote: "droite", trace: versDroite },
+          { cote: "gauche", trace: versGauche },
+        ].map(({ cote, trace }) => (
+          <svg class={cote} viewBox={`0 0 100 ${hauteur}`} preserveAspectRatio="none">
+            {acces.map(({ passe, port, sens = "entrant" }, i) => (
+              <g class={sens} data-ligne={port} data-passe={String(passe)}>
+                <path class="fil" d={trace(hauteurDe(i))} />
+                <path class="paquets" d={trace(hauteurDe(i))} />
+              </g>
+            ))}
+          </svg>
+        ))
+      }
+      <Barillet etat={etat} class="verrou" />
+    </div>
     {
       acces.map(({ quoi, port, passe, mot, sens = "entrant" }, i) => (
-        <div
-          class:list={["acces", sens]}
-          data-passe={String(passe)}
-          data-port={port}
-          style={`--ligne: ${i + 2}`}
-        >
+        <div class:list={["acces", sens]} data-passe={String(passe)} data-port={port} style={`--y:${hauteurDe(i)}rem`}>
           <span class="quoi">
-            {quoi}
-            {port && <code>{port}</code>}
-          </span>
-          <span class="chemin">
-            <span class="mot">{mot}</span>
-            <span class="trait" aria-hidden="true">
-              <svg viewBox="0 0 10 14">
-                <path d="M9 1 2 7l7 6" />
-              </svg>
-              <i class="loquet" />
+            {tuile(quoi) && <Tuile outil={tuile(quoi)!} taille="2.4rem" />}
+            <span>
+              {quoi} {port && <code>{port}</code>}
             </span>
           </span>
+          <span class="mot">{mot}</span>
+          <svg class="fleche" viewBox="0 0 10 14" aria-hidden="true">
+            <path d="M9 1 2 7l7 6" />
+          </svg>
         </div>
       ))
     }
@@ -56,149 +92,205 @@ const { acces, qui, chez = "Ton PC", legende } = Astro.props;
   {legende && <figcaption>{legende}</figcaption>}
 </figure>
 
+<script>
+  // Les traits se tracent quand le schéma arrive à l'écran, une seule fois. Sans script, tout est déjà là.
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const vue = new IntersectionObserver(
+      (entrees) => {
+        for (const { isIntersecting, target } of entrees) {
+          if (!isIntersecting) continue;
+          vue.unobserve(target);
+          const verrou = target.querySelector<SVGElement>(".verrou")!;
+          target.classList.remove("attend");
+          target.classList.add("arrive");
+          // Le logo décide quand les traits l'atteignent.
+          setTimeout(() => (verrou.dataset.etat = verrou.dataset.but!), 520);
+          // Ensuite, un changement d'état ne doit plus attendre.
+          setTimeout(() => target.classList.remove("arrive"), 1800);
+        }
+      },
+      { threshold: 0.35 },
+    );
+    for (const schema of document.querySelectorAll<HTMLElement>(".passage")) {
+      const verrou = schema.querySelector<SVGElement>(".verrou")!;
+      verrou.dataset.but = verrou.dataset.etat;
+      verrou.dataset.etat = "ferme";
+      schema.classList.add("attend");
+      vue.observe(schema);
+    }
+  }
+</script>
+
 <style>
   .passage {
+    --gauche: 31%;
+    --droite: 22%;
+    --verrou: min(7.5rem, calc(var(--n) * 2.1rem + 2.2rem));
     margin: 0;
+    container-type: inline-size;
   }
   .plan {
-    display: grid;
-    grid-template-columns: minmax(0, 1.15fr) minmax(7rem, 1.5fr) minmax(0, 0.75fr);
-    grid-template-rows: auto repeat(var(--lignes), minmax(4.25rem, auto)) 0.75rem;
+    position: relative;
+    height: calc(var(--h) + 3rem);
+    padding: 1.5rem;
+    border-radius: 1.5rem;
+    background: radial-gradient(30rem 18rem at 48% 50%, var(--scene-a), var(--scene-b));
+    color: var(--sl-color-white);
   }
   .machine {
-    grid-row: 1 / -1;
-    border: 2px solid var(--sl-color-white);
-    border-radius: 0.75rem;
-    background: var(--panneau);
+    position: absolute;
+    top: 1.5rem;
+    height: var(--h);
+    border-radius: 1rem;
+    background: var(--scene-panneau);
+    box-shadow: 0 1.2rem 2rem -1.2rem var(--scene-ombre);
   }
   .machine.ici {
-    grid-column: 1;
+    left: 1.5rem;
+    width: calc((100% - 3rem) * 0.31);
   }
   .machine.la {
-    grid-column: 3;
-    border-color: var(--trait);
-    background: none;
+    right: 1.5rem;
+    width: calc((100% - 3rem) * 0.22);
   }
   .nom {
-    grid-row: 1;
-    padding: 0.8rem 1rem 0.2rem;
+    display: block;
+    padding: 1rem 1.15rem 0;
+    font-size: 1.1rem;
+    font-weight: 800;
+    line-height: 1.2;
     color: var(--sl-color-white);
-    line-height: 1.3;
   }
-  .nom.ici {
-    grid-column: 1;
+  .entre {
+    position: absolute;
+    top: 1.5rem;
+    left: calc(1.5rem + (100% - 3rem) * 0.31);
+    width: calc((100% - 3rem) * 0.47);
+    height: var(--h);
   }
-  .nom.la {
-    grid-column: 3;
+  .entre > svg:not(:global(.verrou)) {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
   }
+  .entre path {
+    fill: none;
+    stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+  }
+  .fil {
+    stroke: var(--passe);
+    stroke-width: 3;
+    transition: stroke 0.3s;
+  }
+  .paquets {
+    stroke: var(--passe);
+    stroke-width: 9;
+    stroke-dasharray: 0 34;
+    animation: circuler 1.3s linear infinite;
+  }
+  /* Vers la machine jointe : à droite, le tracé part du logo, donc à l'envers. */
+  .droite .entrant .paquets,
+  .gauche .sortant .paquets {
+    animation-direction: reverse;
+  }
+  @keyframes circuler {
+    to {
+      stroke-dashoffset: -34;
+    }
+  }
+  /* Un accès bloqué arrive jusqu'au logo, et s'y arrête. */
+  [data-passe="false"] .paquets,
+  .gauche .entrant[data-passe="false"],
+  .droite .sortant[data-passe="false"] {
+    opacity: 0;
+  }
+  [data-passe="false"] .fil {
+    stroke: var(--sl-color-gray-3);
+    stroke-dasharray: 7 7;
+  }
+  .entre :global(.verrou) {
+    position: absolute;
+    top: calc(var(--milieu) - var(--verrou) / 2);
+    left: calc(32% - var(--verrou) / 2);
+    width: var(--verrou);
+    height: var(--verrou);
+    color: var(--scene-logo);
+    /* Un anneau de la couleur du fond détache les traits du disque. */
+    box-shadow: 0 0 0 0.35rem var(--scene-a);
+    background: var(--scene-a);
+  }
+
   .acces {
-    display: grid;
-    grid-column: 1 / -1;
-    grid-row: var(--ligne);
-    grid-template-columns: subgrid;
-    align-items: center;
+    position: absolute;
+    top: calc(1.5rem + var(--y));
+    left: 1.5rem;
+    right: 1.5rem;
+    height: 0;
     --couleur: var(--sl-color-gray-3);
   }
   .acces[data-passe="true"] {
     --couleur: var(--passe);
   }
   .quoi {
-    grid-row: 1;
-    grid-column: 1;
+    position: absolute;
+    left: 0;
     display: flex;
-    flex-wrap: wrap;
-    gap: 0 0.6rem;
-    align-items: baseline;
-    padding-inline: 1rem;
-    line-height: 1.3;
+    align-items: center;
+    gap: 0.75rem;
+    width: 31%;
+    padding-inline: 1.15rem 0.6rem;
+    font-weight: 500;
+    line-height: 1.25;
+    translate: 0 -50%;
   }
   .quoi code {
+    display: inline-block;
     font-size: 0.875em;
     color: var(--sl-color-gray-3);
   }
   .sortant .quoi {
-    grid-column: 3;
-  }
-  .chemin {
-    grid-row: 1;
-    grid-column: 2;
-    position: relative;
-    display: block;
-    height: 100%;
+    left: auto;
+    right: 0;
+    width: 22%;
   }
   .mot {
     position: absolute;
-    inset: auto 0 calc(50% + 0.45rem);
-    padding-inline: 1.1rem 0.6rem;
+    bottom: 0.5rem;
+    right: 22%;
+    width: 22%;
+    padding-inline: 0.2rem 0.5rem;
     text-align: center;
-    font-size: var(--sl-text-sm);
-    font-weight: 600;
-    line-height: 1.2;
+    font-size: 0.95rem;
+    font-weight: 700;
+    line-height: 1.15;
     color: var(--couleur);
+    transition: color 0.3s;
   }
-  .trait {
+  .sortant .mot {
+    padding-inline: 0 0.9rem;
+  }
+  .fleche {
     position: absolute;
-    top: 50%;
-    inset-inline: 0;
-    border-top: 3px solid var(--couleur);
-    translate: 0 -50%;
-    transition: margin 0.35s cubic-bezier(0.16, 1, 0.3, 1);
-  }
-  .sortant .trait {
-    rotate: 180deg;
-  }
-  .trait svg {
-    position: absolute;
-    left: -0.1rem;
-    top: calc(-0.55rem - 1.5px);
-    width: 0.8rem;
-    height: 1.1rem;
+    left: calc(31% - 0.1rem);
+    top: -0.6rem;
+    width: 0.85rem;
+    height: 1.2rem;
     fill: none;
     stroke: var(--couleur);
     stroke-width: 2.6;
     stroke-linecap: round;
     stroke-linejoin: round;
+    transition: opacity 0.2s;
   }
-  /* Le loquet : devant le passage, ou glissé au-dessus. */
-  .loquet {
-    position: absolute;
-    left: -0.35rem;
-    top: calc(-1rem - 1.5px);
-    width: 0.5rem;
-    height: 2rem;
-    border-radius: 0.2rem;
-    background: var(--sl-color-white);
-    transition:
-      translate 0.35s cubic-bezier(0.16, 1, 0.3, 1),
-      opacity 0.2s;
+  .sortant .fleche {
+    left: auto;
+    right: calc(22% - 0.1rem);
+    rotate: 180deg;
   }
-  [data-passe="true"] .loquet {
-    translate: 0 -1.6rem;
-    opacity: 0;
-  }
-  .sortant[data-passe="true"] .loquet {
-    translate: 0 1.6rem;
-  }
-  [data-passe="false"] .trait {
-    border-top-style: dashed;
-  }
-  [data-passe="true"] .trait::after {
-    content: "";
-    position: absolute;
-    inset: calc(-0.3rem - 1.5px) 0 auto 0.9rem;
-    height: 0.6rem;
-    background: radial-gradient(circle, var(--couleur) 0.28rem, transparent 0.31rem) 0 50% / 4rem 100%;
-    animation: circuler 1.4s linear infinite;
-  }
-  @keyframes circuler {
-    from {
-      background-position-x: 4rem;
-    }
-    to {
-      background-position-x: 0;
-    }
-  }
-  [data-passe="false"] svg {
+  [data-passe="false"] .fleche {
     opacity: 0;
   }
   figcaption {
@@ -206,25 +298,92 @@ const { acces, qui, chez = "Ton PC", legende } = Astro.props;
     font-size: var(--sl-text-sm);
     color: var(--sl-color-gray-3);
   }
-  @media (max-width: 34rem) {
+
+  .entre > svg:not(:global(.verrou)) {
+    clip-path: inset(-1rem -1rem -1rem -1rem);
+  }
+  .attend .droite {
+    clip-path: inset(-1rem -1rem -1rem 101%) !important;
+  }
+  .attend .gauche {
+    clip-path: inset(-1rem -1rem -1rem 101%) !important;
+  }
+  .arrive .droite {
+    transition: clip-path 0.65s cubic-bezier(0.3, 0, 0.3, 1);
+  }
+  .arrive .gauche {
+    transition: clip-path 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.75s;
+  }
+  .attend :is(.mot, .fleche) {
+    opacity: 0;
+  }
+  .arrive .mot {
+    transition: opacity 0.4s 0.3s;
+  }
+  .arrive .fleche {
+    transition: opacity 0.3s 1.1s;
+  }
+
+  @container (max-width: 38rem) {
     .plan {
-      grid-template-columns: minmax(0, 1.05fr) minmax(6.5rem, 1.1fr) minmax(0, 0.7fr);
+      height: calc(var(--h) + 1.7rem);
+      padding: 0.85rem;
     }
-    .quoi,
+    .machine {
+      top: 0.85rem;
+    }
+    .machine.ici {
+      left: 0.85rem;
+      width: calc((100% - 1.7rem) * 0.3);
+    }
+    .machine.la {
+      right: 0.85rem;
+      width: calc((100% - 1.7rem) * 0.21);
+    }
     .nom {
-      padding-inline: 0.65rem;
+      padding: 0.8rem 0.6rem 0;
+      font-size: 0.95rem;
+    }
+    .entre {
+      top: 0.85rem;
+      left: calc(0.85rem + (100% - 1.7rem) * 0.3);
+      width: calc((100% - 1.7rem) * 0.49);
+    }
+    .entre :global(.verrou) {
+      --verrou: 3.25rem;
+    }
+    .acces {
+      top: calc(0.85rem + var(--y));
+      left: 0.85rem;
+      right: 0.85rem;
+    }
+    .quoi {
+      width: 30%;
+      padding-inline: 0.6rem 0.3rem;
+      font-size: 0.875rem;
+    }
+    .quoi :global(.tuile-outil) {
+      display: none;
+    }
+    .sortant .quoi {
+      width: 21%;
     }
     .mot {
-      padding-inline: 0.6rem 0.2rem;
+      right: 21%;
+      width: 24%;
+      padding-inline: 0 0.3rem;
+      font-size: 0.8rem;
+    }
+    .fleche {
+      left: calc(30% - 0.1rem);
+    }
+    .sortant .fleche {
+      right: calc(21% - 0.1rem);
     }
   }
   @media (prefers-reduced-motion: reduce) {
-    [data-passe="true"] .trait::after {
+    .paquets {
       animation: none;
-    }
-    .loquet,
-    .trait {
-      transition: none;
     }
   }
 </style>

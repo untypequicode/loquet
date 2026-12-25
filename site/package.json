@@ -15,8 +15,10 @@
     "@astrojs/starlight": "0.43.4",
     "@fontsource-variable/atkinson-hyperlegible-mono": "5.3.0",
     "@fontsource-variable/atkinson-hyperlegible-next": "5.3.0",
+    "@fontsource/atkinson-hyperlegible-next": "5.3.0",
     "asciinema-player": "3.19.0",
     "astro": "7.5.3",
+    "satori": "0.64.2",
     "sharp": "0.35.6"
   },
   "devDependencies": {

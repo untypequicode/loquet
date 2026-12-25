@@ -4,12 +4,15 @@ import { outils, type Outil } from "../outils";
 interface Props {
   outil: Outil;
   taille?: string;
+  class?: string;
+  /** Le nom de la tuile d'une page à l'autre : elle voyage de la grille au titre. */
+  style?: string;
 }
-const { outil, taille = "3.5rem" } = Astro.props;
+const { outil, taille = "3.5rem", class: classe, style = "" } = Astro.props;
 const [couleur, trace] = outils[outil];
 ---
 
-<span class="tuile-outil" style={`--c:${couleur};--t:${taille}`} aria-hidden="true">
+<span class:list={["tuile-outil", classe]} style={`--c:${couleur};--t:${taille};${style}`} aria-hidden="true">
   <svg viewBox="0 0 24 24"><path d={trace} /></svg>
 </span>
 

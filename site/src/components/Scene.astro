@@ -35,6 +35,12 @@ const etapes = [
 ---
 
 <section class="scene">
+  {/* Avant le premier affichage : la page ne bouge pas quand le reste du script arrive. */}
+  <script is:inline>
+    if (!matchMedia("(prefers-reduced-motion: reduce), (orientation: landscape) and (max-height: 30rem)").matches) {
+      document.currentScript.parentElement.classList.add("animee");
+    }
+  </script>
   <div class="plateau">
     <div class="accroche">
       <h1 id="_top" data-page-title>Ouvre ton PC à un ami, pas à tout Internet.</h1>
@@ -455,6 +461,7 @@ const etapes = [
     width: var(--cote);
     height: var(--cote);
     will-change: transform, opacity;
+    transform: translate(calc(var(--lx) * 100vw), calc(var(--ly) * 100svh));
   }
   .flotte {
     display: grid;
@@ -663,6 +670,9 @@ const etapes = [
     }
   }
   @media (max-width: 45rem) {
+    .tuile {
+      transform: translate(calc(var(--ex) * 100vw), calc(var(--ey) * 100svh));
+    }
     .animee .plateau {
       --d: clamp(6.5rem, 17svh, 9rem);
     }

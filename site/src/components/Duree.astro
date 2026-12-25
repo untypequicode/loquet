@@ -6,7 +6,7 @@ interface Props {
 const { moments } = Astro.props;
 ---
 
-<figure class="duree not-content">
+<figure class="duree not-content" data-pagefind-ignore>
   <ol>
     {
       moments.map(({ quand, quoi, ouvert }) => (

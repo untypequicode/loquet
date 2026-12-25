@@ -16,7 +16,7 @@ const lignes = [
 ];
 ---
 
-<dl class="en-bref not-content">
+<dl class="en-bref not-content" data-pagefind-ignore>
   {lignes.map(([question, reponse]) => <div><dt>{question}</dt><dd>{reponse}</dd></div>)}
   <div class="annuler"><dt>Pour annuler</dt><dd>{annuler.startsWith("loquet") ? <code>{annuler}</code> : annuler}</dd></div>
 </dl>

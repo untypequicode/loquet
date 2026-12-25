@@ -12,6 +12,11 @@
   --passe: #4cc38a;
   --coupe: #ff8f8f;
   --panneau: #26262a;
+  --scene-a: #34343b;
+  --scene-b: #222226;
+  --scene-panneau: #19191b;
+  --scene-logo: #ffc23d;
+  --scene-ombre: #000000b3;
   --fond-passe: #17301f;
   --trait: #6f6f78;
 
@@ -34,9 +39,14 @@
 }
 
 :root[data-theme="light"] {
-  --passe: #18754a;
+  --passe: #0f6b3f;
   --coupe: #b4232a;
   --panneau: #efeff2;
+  --scene-a: #fff3d1;
+  --scene-b: #ffe09a;
+  --scene-panneau: #ffffff;
+  --scene-logo: #1c1c1e;
+  --scene-ombre: #6b420080;
   --fond-passe: #d9f2e2;
   --trait: #85858f;
 
@@ -137,7 +147,7 @@ h3 {
   padding: 0;
   overflow-x: clip;
 }
-[data-has-hero] :is(footer, .content-panel .sl-markdown-content) {
+[data-has-hero] :is(footer:not(.nuit), .content-panel .sl-markdown-content) {
   display: none;
 }
 [data-has-hero] .page > .header {
@@ -182,7 +192,114 @@ html:not([data-has-hero]) .content-panel #_top {
   filter: brightness(0);
 }
 
-/* Toute la ligne du résultat choisi est déjà encadrée. */
-.pagefind-ui__result-link:focus-visible {
-  outline: none;
+/* D'une page à l'autre, la tuile voyage jusqu'au titre. */
+@view-transition {
+  navigation: auto;
+}
+::view-transition-group(tuile-ouverte) {
+  animation-duration: 0.5s;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  @view-transition {
+    navigation: none;
+  }
+}
+
+/* Les tuiles, en petit, dans le menu. */
+.sidebar-content a.avec-tuile {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding-block: 0.3rem;
+}
+.sidebar-content a.avec-tuile::before {
+  content: "";
+  flex: none;
+  width: 1.5rem;
+  height: 1.5rem;
+  border-radius: 27%;
+  background:
+    var(--dessin) center / 62% no-repeat,
+    var(--c);
+}
+.content-panel:has(#_top):not([data-has-hero] *) {
+  position: relative;
+  overflow: hidden;
+}
+
+/* Les couleurs des démos de terminal. */
+:root .asciinema-player-theme-loquet {
+  --term-color-foreground: #dcdce0;
+  --term-color-background: #19191b;
+  --term-color-0: #2b2b2f;
+  --term-color-1: #ff8f8f;
+  --term-color-2: #4cc38a;
+  --term-color-3: #ffc23d;
+  --term-color-4: #8ab4ff;
+  --term-color-5: #d0a8ff;
+  --term-color-6: #6fd3dd;
+  --term-color-7: #dcdce0;
+  --term-color-8: #8d8d97;
+  --term-color-9: #ffb0b0;
+  --term-color-10: #7fdcae;
+  --term-color-11: #ffdc92;
+  --term-color-12: #b3ceff;
+  --term-color-13: #e2c9ff;
+  --term-color-14: #a4e6ec;
+  --term-color-15: #ffffff;
+}
+.asciinema-player-theme-loquet {
+  --term-color-foreground: #dcdce0;
+  --term-color-background: #19191b;
+  --term-color-0: #2b2b2f;
+  --term-color-1: #ff8f8f;
+  --term-color-2: #4cc38a;
+  --term-color-3: #ffc23d;
+  --term-color-4: #8ab4ff;
+  --term-color-5: #d0a8ff;
+  --term-color-6: #6fd3dd;
+  --term-color-7: #dcdce0;
+  --term-color-8: #8d8d97;
+  --term-color-9: #ffb0b0;
+  --term-color-10: #7fdcae;
+  --term-color-11: #ffdc92;
+  --term-color-12: #b3ceff;
+  --term-color-13: #e2c9ff;
+  --term-color-14: #a4e6ec;
+  --term-color-15: #ffffff;
+}
+
+/* Sur l'accueil, le schéma est la même scène jaune que l'ouverture. */
+.nuit .passage {
+  --scene-a: #ffdc85;
+  --scene-b: #ffbb2b;
+  --scene-panneau: #ffffff;
+  --scene-logo: #1c1c1e;
+  --scene-ombre: #6b4200a6;
+  --passe: #0a5c32;
+  --sl-color-white: #1c1c1e;
+  --sl-color-gray-3: #4d4636;
+}
+
+.sl-markdown-content :is(h2, h3):not(:where(.not-content *)) {
+  font-weight: 800;
+  letter-spacing: -0.025em;
+}
+.sl-markdown-content h2:not(:where(.not-content *)) {
+  font-size: clamp(1.75rem, 1.4rem + 1.2vw, 2.4rem);
+  line-height: 1.1;
+}
+.pagination-links a {
+  border: 0;
+  border-radius: 1.25rem;
+  background: var(--panneau);
+  box-shadow: none;
+}
+.pagination-links a:hover {
+  background: var(--jaune);
+  color: var(--encre);
+}
+.pagination-links a:hover * {
+  color: var(--encre);
 }
