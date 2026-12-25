@@ -220,6 +220,7 @@ pub struct Messages {
     pub stopped: &'static str,
     pub full_tunnel_not_allowed: &'static str,
     pub relay_is_no_tunnel: &'static str,
+    pub no_full_tunnel_here: &'static str,
     pub not_whole_internet: &'static str,
     pub link_not_started: &'static str,
     pub tunnel_failed: &'static str,
@@ -286,6 +287,7 @@ pub struct Messages {
     pub several_shares: &'static str,
     pub share_as_root: &'static str,
     pub share_not_started: &'static str,
+    pub share_has_no_sandbox: &'static str,
     pub share_no_file: &'static str,
     pub share_unreadable: &'static str,
     pub share_not_a_file: &'static str,
@@ -638,6 +640,7 @@ Internet, ou active fullTunnel.allow dans services.loquet.links.",
     full_tunnel_not_allowed: "Le lien « {} » est déclaré dans la config NixOS sans tunnel complet : active \
 services.loquet.links.<lien>.fullTunnel.allow, puis reconstruis le système.",
     relay_is_no_tunnel: "« {} » passe par un relais, qui ne transmet que d'un PC à l'autre : il ne peut pas servir de tunnel complet. Rien n'a changé.",
+    no_full_tunnel_here: "Le tunnel complet ne marche pour l'instant que sous NixOS. Rien n'a changé.",
     not_whole_internet: "Le lien « {} » ne peut pas servir de tunnel complet : sa config ne fait pas passer tout Internet \
 (AllowedIPs = 0.0.0.0/0), ou elle a été importée avant que Loquet ne le retienne. Dans ce cas, retire-le \
 avec « loquet link remove » et importe-la à nouveau.",
@@ -704,6 +707,8 @@ ou ajoute « --force » en ligne de commande s'il n'existe plus.",
     several_shares: "Plusieurs partages correspondent. Donne le numéro d'un seul :",
     share_as_root: "Un partage ne se fait jamais en root. Lance cette commande avec ton compte.",
     share_not_started: "Le partage n'a pas démarré. Il faut une session ouverte avec ton compte. ({})",
+    share_has_no_sandbox: "Ce système interdit le bac à sable qui isole un partage du reste de tes fichiers \
+(kernel.apparmor_restrict_unprivileged_userns, comme Ubuntu) : loquet share n'y marche pas. Rien n'a changé.",
     share_no_file: "Il n'y a rien ici : {}",
     share_unreadable: "Ton compte ne peut pas lire : {}",
     share_not_a_file: "Ce n'est ni un fichier, ni un dossier : {}",
@@ -1053,6 +1058,7 @@ Internet, or turn on fullTunnel.allow in services.loquet.links.",
     full_tunnel_not_allowed: "The link \"{}\" is declared in the NixOS config without a full tunnel: turn on \
 services.loquet.links.<link>.fullTunnel.allow, then rebuild the system.",
     relay_is_no_tunnel: "\"{}\" goes through a relay, which only forwards from one PC to another: it cannot be used as a full tunnel. Nothing changed.",
+    no_full_tunnel_here: "The full tunnel only works on NixOS for now. Nothing changed.",
     not_whole_internet: "The link \"{}\" cannot be used as a full tunnel: its config does not carry the whole Internet \
 (AllowedIPs = 0.0.0.0/0), or it was imported before Loquet kept track of it. In that case, remove it \
 with \"loquet link remove\" and import it again.",
@@ -1119,6 +1125,8 @@ or add \"--force\" on the command line if it no longer exists.",
     several_shares: "Several shares match. Give the number of only one:",
     share_as_root: "Sharing is never done as root. Run this command from your own account.",
     share_not_started: "The share did not start. Your account needs an open session. ({})",
+    share_has_no_sandbox: "This system forbids the sandbox that keeps a share away from the rest of your files \
+(kernel.apparmor_restrict_unprivileged_userns, as on Ubuntu): loquet share does not work here. Nothing changed.",
     share_no_file: "There is nothing here: {}",
     share_unreadable: "Your account cannot read: {}",
     share_not_a_file: "This is neither a file nor a folder: {}",
@@ -1223,6 +1231,7 @@ impl Messages {
             Refusal::OnlyTailscale(group) => (self.only_tailscale, group.clone()),
             Refusal::FullTunnelNotAllowed(link) => (self.full_tunnel_not_allowed, link.clone()),
             Refusal::RelayIsNoTunnel(link) => (self.relay_is_no_tunnel, link.clone()),
+            Refusal::NoFullTunnelHere => (self.no_full_tunnel_here, String::new()),
             Refusal::NotWholeInternet(link) => (self.not_whole_internet, link.clone()),
             Refusal::LinkNotStarted(link) => (self.link_not_started, link.clone()),
             Refusal::TunnelFailed(error) => (self.tunnel_failed, error.clone()),

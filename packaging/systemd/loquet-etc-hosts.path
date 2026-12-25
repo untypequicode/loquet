@@ -1,0 +1,8 @@
+[Unit]
+Description=Noms de Loquet à recopier dans /etc/hosts
+
+[Path]
+PathChanged=/var/lib/loquet-names/hosts
+
+[Install]
+WantedBy=multi-user.target

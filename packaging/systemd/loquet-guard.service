@@ -1,0 +1,32 @@
+# Bloque les liens dès que la table de Loquet manque, même effacée par un autre programme. Le noyau
+# garde cette table tant que ce service tourne, et les liens s'arrêtent avec lui.
+[Unit]
+Description=Garde des liens de Loquet
+DefaultDependencies=false
+After=local-fs.target systemd-modules-load.service
+Before=shutdown.target
+Conflicts=shutdown.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=notify
+ExecStart=/usr/bin/loquetd hold-guard /usr/lib/loquet/guard.nft
+Restart=always
+RestartSec=1
+
+CapabilityBoundingSet=CAP_NET_ADMIN
+LockPersonality=true
+MemoryDenyWriteExecute=true
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

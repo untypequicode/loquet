@@ -1,0 +1,20 @@
+[Unit]
+Description=Noms de Loquet dans /etc/hosts
+After=loquet-hosts.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/loquetd merge-hosts
+CapabilityBoundingSet=CAP_CHOWN CAP_FOWNER
+NoNewPrivileges=true
+PrivateNetwork=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/etc
+SystemCallArchitectures=native
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,16 @@
+[Unit]
+Description=Retour de la table de Loquet, si un autre programme l'a effacée
+After=loquet-firewall.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/loquetd restore-firewall /usr/lib/loquet/firewall.nft
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+RestrictAddressFamilies=AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+UMask=0077

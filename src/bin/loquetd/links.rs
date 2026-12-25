@@ -197,6 +197,13 @@ fn route(
     Ok(())
 }
 
+/// Le service qui charge la table de Loquet. Les paquets des autres distributions ont le leur
+/// (`nix/linux-packages.nix`), car `nftables.service` y est au propriétaire.
+pub const FIREWALL_UNIT: &str = match option_env!("LOQUET_FIREWALL_UNIT") {
+    Some(unit) => unit,
+    None => "nftables.service",
+};
+
 /// Le service qui monte ce lien.
 pub fn unit(link: &str) -> String {
     if is_imported(link) {
@@ -212,7 +219,7 @@ pub fn is_firewall_stopping() -> io::Result<bool> {
     let jobs = run("systemctl", &["list-jobs", "--no-legend"])?;
     let jobs = String::from_utf8_lossy(&jobs.stdout);
     let mut jobs = jobs.lines().map(|job| job.split_whitespace().skip(1));
-    Ok(jobs.any(|mut job| job.next() == Some("nftables.service") && job.next() == Some("stop")))
+    Ok(jobs.any(|mut job| job.next() == Some(FIREWALL_UNIT) && job.next() == Some("stop")))
 }
 
 /// Démarre un lien arrêté, sans attendre. Démarrer son service ne ferait rien si seule

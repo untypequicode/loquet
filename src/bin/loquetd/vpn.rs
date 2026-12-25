@@ -94,6 +94,9 @@ fn choose(config: &Config, name: &str) -> Result<String, Refusal> {
         .into_iter()
         .find_map(|name| config.links.get_key_value(name));
     let (link, settings) = known.ok_or_else(|| Refusal::UnknownLink(name.to_owned()))?;
+    if !config.full_tunnel {
+        return Err(Refusal::NoFullTunnelHere);
+    }
     if settings.peers.is_some() {
         Err(Refusal::RelayIsNoTunnel(link.clone()))
     } else if settings.full_tunnel.allow {

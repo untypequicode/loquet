@@ -49,7 +49,11 @@ L'usage d'un **Lien** par lequel passe tout Internet, en plus de ses **Membres**
 _À éviter_ : VPN (sauf dans la commande `loquet vpn`), nœud de sortie
 
 **Blocage** (`Barrier`):
-Ce qui empêche Internet de passer à côté du **Tunnel complet**, même quand il tombe. À ne pas confondre avec la **Coupure d'urgence**, qui coupe les accès.
+Ce qui empêche Internet de passer à côté du **Tunnel complet**, même quand il tombe. À ne pas confondre avec la **Garde** (`Guard`):
+Hors de NixOS, ce qui bloque les **Liens** quand la table du pare-feu de Loquet manque, même effacée par un autre programme.
+_À éviter_ : chien de garde, watchdog
+
+**Coupure d'urgence**, qui coupe les accès.
 _À éviter_ : kill switch
 
 **Réseau connu** (`Home`):

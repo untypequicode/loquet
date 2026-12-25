@@ -2,7 +2,7 @@
 
 [![The Loquet logo: open your PC to a friend, not to the whole Internet](docs/images/banner.en.png)](https://loquet.untypequicode.fr/en/)
 
-**Decide who can reach what on your NixOS machine, through WireGuard and Tailscale.**
+**Decide who can reach what on your Linux machine, through WireGuard and Tailscale.**
 
 **[loquet.untypequicode.fr](https://loquet.untypequicode.fr/en/)**: the documentation, with diagrams and use cases · [Français](README.fr.md)
 
@@ -32,6 +32,8 @@ It also filters the ports published by Docker, warns you with a notification 5 m
 
 ## Install
 
+### NixOS
+
 Loquet is a NixOS module, distributed as a flake.
 
 ```nix
@@ -58,6 +60,29 @@ Loquet is a NixOS module, distributed as a flake.
 Rebuild, then **log out and back in**, so that your account joins the `loquet` group.
 
 Loquet turns on nftables. It refuses to build if one of its links is also in `networking.firewall.trustedInterfaces`: only one of the two can decide.
+
+### Debian, Ubuntu, Fedora, Arch
+
+Debian 13, Ubuntu 24.04, Fedora 45 and Arch are tested. Download the package from the [releases](https://github.com/untypequicode/loquet/releases), after version 1.2.0. With Nix, `nix build github:untypequicode/loquet#linux-packages` builds all three in `result/`. Then:
+
+```sh
+sudo apt install ./loquet_*.deb                # Debian, Ubuntu
+sudo dnf install --nogpgcheck ./loquet-*.rpm   # Fedora
+sudo pacman -U ./loquet-*.pkg.tar.zst          # Arch
+
+sudo usermod -aG loquet $USER                  # then log out and back in
+```
+
+If one of these firewalls is on, let the links through it: Loquet then decides what may pass.
+
+```sh
+sudo ufw allow in on lq-+
+sudo firewall-cmd --permanent --zone=trusted --add-interface=lq-+ && sudo firewall-cmd --reload
+```
+
+With your own `nftables.conf`, or the one of Arch, the rule is `iifname "lq-*" accept` in the `input` chain.
+
+Groups, openings, shares, the emergency cut, imported links and the relay work as on NixOS. For now, the full tunnel, your own machines, the member page and everything declared in NixOS do not, and **Loquet does not filter Tailscale there**. On Ubuntu, `loquet share` refuses to run: the system forbids the sandbox that keeps a share away from the rest of your files. Uninstalling closes the links first and keeps your groups in `/var/lib/loquet`; `apt purge` deletes them.
 
 ## Use
 

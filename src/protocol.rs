@@ -1102,6 +1102,8 @@ pub enum Refusal {
     FullTunnelNotAllowed(String),
     /// Un relais ne transmet que d'un PC à l'autre : il ne mène pas à Internet.
     RelayIsNoTunnel(String),
+    /// `loquet vpn` ne marche que sous NixOS.
+    NoFullTunnelHere,
     /// La config importée ne fait pas passer tout Internet, ou Loquet n'en sait rien.
     NotWholeInternet(String),
     /// Le lien n'a pas démarré.
