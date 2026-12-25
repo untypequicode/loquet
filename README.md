@@ -207,7 +207,7 @@ You and Bob are now members on each other's PC, in a group named `relais`, with 
 
 **A phone** only needs the WireGuard app: `loquet relay phone bob` shows a QR code to scan with it, and gives the phone to Bob, with the same access as his other devices. It then reaches this PC by its address, for example the one that `loquet share` gives. To a file (`umask 077; loquet relay phone bob > bob.conf`, as it contains a key), the same command writes the config, for a tablet or a Windows PC. The relay must be up to date. On GrapheneOS, turn off *Always-on VPN* and *Block connections without VPN* for the WireGuard app in the VPN settings: they are on by default, and would cut the Internet of the phone.
 
-An **Android app** is in [`android`](android), still experimental and with no published APK: it scans the same QR code, connects, and shows what is open with the time left.
+An **Android app** is in [`android`](android), still experimental, with a [signed APK](https://github.com/untypequicode/loquet/releases/tag/android-v0.1.1): it scans the same QR code, connects, and shows what is open with the time left.
 
 PCs only see each other in pairs, so one relay can serve several circles of friends. Back up its volume: with a new key, every link has to be made again.
 
