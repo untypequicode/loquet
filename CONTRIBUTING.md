@@ -23,4 +23,4 @@ Your commits will show their e-mail address: GitHub can give you a [private one]
 
 Open a pull request that changes `version` in `Cargo.toml` and `Cargo.lock`. Its description becomes the release notes, followed by the list of pull requests since the previous version. Once it is merged and the tests pass on `main`, the tag and the release are created.
 
-The image of the relay is published at each change on `main`. The APK is signed and published by hand.
+The image of the relay is published at each change on `main`. The Android app works the same way, with `versionName` in `android/app/build.gradle.kts`: raise `versionCode` too, or phones refuse the update.

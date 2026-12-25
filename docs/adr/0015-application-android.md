@@ -34,4 +34,4 @@ Elle est dans le dossier privé de l'application, hors des sauvegardes d'Android
 - Jamais en VPN permanent. GrapheneOS active ce mode, et le blocage de tout ce qui n'y passe pas, dès qu'un VPN est accepté : Internet était coupé à la déconnexion. L'application déclare donc qu'elle ne le gère pas.
 - Le réseau local n'est vérifié qu'à la connexion, pas quand le téléphone en change ensuite.
 - Un groupe fermé et un PC éteint se ressemblent, exprès : la page se tait dans les deux cas.
-- Les APK sont signés à la main, hors de la CI : la clé n'est ni dans le dépôt ni chez GitHub. Il faut la garder : Android refuse une mise à jour signée par une autre.
+- Les APK sont signés par la CI, dans une étape à part que seule `main` peut lancer. La clé est un secret de GitHub : qui contrôle le dépôt peut publier une fausse mise à jour. Il faut aussi en garder une copie, car Android refuse une mise à jour signée par une autre.

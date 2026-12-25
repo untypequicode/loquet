@@ -1,6 +1,6 @@
 name: Application Android
 
-# Teste et construit l'application. L'APK obtenu n'est signé que pour des essais.
+# Teste et construit l'application. Sur main, signe et publie aussi une version nouvelle.
 on:
   push:
     branches: [main]
@@ -32,3 +32,72 @@ jobs:
           name: loquet-android-essai
           path: android/app/build/outputs/apk/debug/app-universal-debug.apk
           if-no-files-found: error
+      # Sans signature : la clé n'est jamais là où tournent Gradle et ses dépendances.
+      - uses: actions/upload-artifact@v5
+        if: github.event_name != 'pull_request'
+        with:
+          name: loquet-android-a-signer
+          path: |
+            android/app/build/outputs/apk/release/app-arm64-v8a-release-unsigned.apk
+            android/app/build/outputs/apk/release/app-universal-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  # Signe à chaque fois sur main, pour savoir que la clé va, et publie si versionName est nouvelle.
+  publier:
+    needs: apk
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Les secrets de cet environnement ne sont donnés qu'à main.
+    environment: android
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v5
+        with:
+          name: loquet-android-a-signer
+          path: unsigned
+      - name: Signer
+        env:
+          KEYSTORE: ${{ secrets.KEYSTORE }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          # Celle de toutes les versions : avec une autre, les téléphones refuseraient la mise à jour.
+          CERTIFICATE: 2a8dbe0b887133ca7999e927f35eb6d72c546535540102ea62c70a4b6d50f9b4
+        run: |
+          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -1)
+          version=$(sed -n 's/.*versionName = "\(.*\)"/\1/p' android/app/build.gradle.kts)
+          [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          umask 077
+          key=$RUNNER_TEMP/loquet.p12
+          base64 -d <<< "$KEYSTORE" > "$key"
+          mkdir signed
+          for kind in arm64-v8a:arm64 universal:universal; do
+            out=signed/loquet-$version-${kind#*:}.apk
+            "$tools/apksigner" sign --ks "$key" --ks-key-alias loquet --ks-pass env:KEYSTORE_PASSWORD \
+              --out "$out" "unsigned/app-${kind%:*}-release-unsigned.apk"
+            "$tools/apksigner" verify --print-certs "$out" | grep -F "SHA-256 digest: $CERTIFICATE"
+            "$tools/zipalign" -c -P 16 4 "$out"
+          done
+      - name: Publier, si cette version est nouvelle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=android-v$VERSION
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" --silent 2> /dev/null; then
+            echo "$tag est déjà publiée."
+            exit
+          fi
+          {
+            gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" --jq '.[0].body // ""' | sed '/Generated with \[Claude Code\]/d'
+            echo
+            echo "**loquet-$VERSION-arm64.apk** is for almost every recent phone. Use the universal one if it does not install."
+          } > notes.md
+          # Jamais « latest » : c'est la place de la version pour NixOS.
+          gh release create "$tag" --target "$GITHUB_SHA" --latest=false --title "Android app $VERSION" \
+            --notes-file notes.md signed/*.apk
