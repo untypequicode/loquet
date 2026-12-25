@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="no_pcs_title">Aucun PC pour l\'instant</string>
+    <string name="no_pcs">Demande à ton ami de lancer « loquet relay phone » sur son PC, puis scanne le QR code affiché.</string>
+    <string name="scan">Scanner un QR code</string>
+    <string name="open_file">Ouvrir un fichier de config</string>
+    <string name="connected">Connecté</string>
+    <string name="disconnected">Déconnecté</string>
+    <string name="connecting">Connexion…</string>
+    <string name="open_now">Ouvert pour toi</string>
+    <string name="nothing_open">Rien à joindre pour l\'instant, ou ce PC est éteint.</string>
+    <string name="no_page">Ce PC ne dit pas ce qu\'il t\'ouvre. Son adresse : %1$s</string>
+    <string name="looking">Recherche…</string>
+    <string name="no_limit">sans limite</string>
+    <string name="left">encore %1$s</string>
+    <string name="days">%1$d j</string>
+    <string name="folder">Dossier</string>
+    <string name="file">Fichier</string>
+    <string name="copied">Adresse copiée : %1$s</string>
+    <string name="copy_hint">Appuie pour copier l\'adresse</string>
+    <string name="remove">Retirer</string>
+    <string name="remove_title">Retirer %1$s ?</string>
+    <string name="remove_text">Sa clé est effacée de ce téléphone. Pour revenir, il faudra un nouveau QR code.</string>
+    <string name="cancel">Annuler</string>
+    <string name="added">%1$s ajouté</string>
+    <string name="not_a_config">Ce n\'est pas une config WireGuard.</string>
+    <string name="takes_everything">Cette config fait passer plus qu\'un PC, peut-être tout ton Internet. Utilise l\'application WireGuard pour celle-ci.</string>
+    <string name="refused_vpn">Android n\'a pas autorisé la connexion.</string>
+    <string name="cannot_connect">Connexion impossible. Vérifie ta connexion Internet.</string>
+    <string name="already_here">Ce PC utilise la même adresse qu\'un appareil du réseau où tu es. Connecte-toi depuis un autre.</string>
+    <string name="no_browser">Aucune application ne sait ouvrir cette adresse.</string>
+    <string name="one_vpn">Android ne garde qu\'un VPN actif à la fois : se connecter en arrête un autre.</string>
+</resources>
