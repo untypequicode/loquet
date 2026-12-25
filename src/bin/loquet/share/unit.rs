@@ -6,7 +6,7 @@
 
 use std::{
     env,
-    fs::File,
+    fs::{self, File},
     io,
     os::{fd::OwnedFd, unix::net::UnixStream},
     process,
@@ -45,6 +45,9 @@ pub fn start(shared: File, job: &Job, messages: &Messages) -> Result<Response, S
     let explain = |error: &dyn std::fmt::Display| {
         messages.share_not_started.replace("{}", &error.to_string())
     };
+    if forbids_sandbox() {
+        return Err(messages.share_has_no_sandbox.to_owned());
+    }
     let mut bus = connect().map_err(|error| explain(&error))?;
     let (ours, theirs) = UnixStream::pair().map_err(|error| explain(&error))?;
     let since = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -69,6 +72,13 @@ pub fn start(shared: File, job: &Job, messages: &Messages) -> Result<Response, S
         }
     }
     server.receive().map_err(|error| explain(&error))
+}
+
+/// Ubuntu ne laisse que quelques programmes créer un espace de comptes, et le systemd du compte n'en
+/// fait pas partie. Mieux vaut aucun partage qu'un partage sans bac à sable.
+fn forbids_sandbox() -> bool {
+    fs::read_to_string("/proc/sys/kernel/apparmor_restrict_unprivileged_userns")
+        .is_ok_and(|setting| setting.trim() != "0")
 }
 
 fn is_readable(stream: &UnixStream) -> io::Result<bool> {
@@ -132,8 +142,15 @@ fn properties(shared: File, answers: UnixStream) -> io::Result<Vec<Property>> {
     let service = OPENINGS_CHANGED_PATH
         .rsplit_once('/')
         .map_or("", |(dir, _)| dir);
+    // Sous NixOS, le programme a besoin de ses bibliothèques. Ailleurs, il est complet.
+    let store = "/nix/store";
+    let whole = if program.starts_with(store) {
+        store
+    } else {
+        program
+    };
     let visible = [
-        "/nix/store".to_owned(),
+        whole.to_owned(),
         service.to_owned(),
         format!("{runtime}/systemd/notify"),
     ];

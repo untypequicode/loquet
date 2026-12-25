@@ -17,10 +17,13 @@ use loquet::{
     text::without_accent,
 };
 
-use crate::{Config, links::run, network::Network, own_devices, store::Store, tunnel::Tunnel};
+use crate::{
+    Config, links::run, network::Network, own_devices, packaged::read_hosts, store::Store,
+    tunnel::Tunnel,
+};
 
 /// Le même chemin que dans `nix/names.nix`. Tout le monde doit pouvoir le lire.
-const HOSTS_FILE: &str = "/var/lib/loquet-names/hosts";
+pub const HOSTS_FILE: &str = "/var/lib/loquet-names/hosts";
 
 /// Présent si systemd-resolved tourne.
 const RESOLVED_SOCKET: &str = "/run/systemd/resolve/io.systemd.Resolve";
@@ -41,7 +44,7 @@ struct Reserved {
 
 impl Reserved {
     fn read(config: &Config) -> io::Result<Self> {
-        let hosts = fs::read_to_string(&config.hosts)?;
+        let hosts = read_hosts(&config.hosts)?;
         let own_devices = own_devices::on_tailscale(config);
         let pc = fs::read_to_string("/proc/sys/kernel/hostname")?;
         Ok(Self {
@@ -240,7 +243,7 @@ pub fn write(
     network: &Network,
     tunnel: Option<&Tunnel>,
 ) -> io::Result<()> {
-    let mut hosts = fs::read_to_string(&config.hosts)?;
+    let mut hosts = read_hosts(&config.hosts)?;
     hosts += "\n# Loquet\n";
     for name in list(config, store, network)? {
         if let Some(host) = &name.host {
@@ -278,11 +281,12 @@ fn replace(hosts: &str) -> io::Result<()> {
     fs::rename(temporary, path)?;
 
     if Path::new(RESOLVED_SOCKET).exists() {
-        // Sinon, il garde l'ancien fichier jusqu'à 2 s.
-        run(
-            "systemctl",
-            &["reload", "--no-block", "systemd-resolved.service"],
-        )?;
+        // Sinon, il garde l'ancien fichier jusqu'à 2 s, comme avant systemd 256, qui ne sait pas
+        // le recharger.
+        let reload = ["reload", "--no-block", "systemd-resolved.service"];
+        if let Err(error) = run("systemctl", &reload) {
+            eprintln!("{error}");
+        }
     }
     Ok(())
 }

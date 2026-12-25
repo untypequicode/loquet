@@ -405,7 +405,7 @@ pub fn watch(config_file: &Path, store_file: &Path) -> Result<(), Box<dyn Error>
 }
 
 /// Voir `sd_notify(3)`.
-fn tell_ready() -> io::Result<()> {
+pub fn tell_ready() -> io::Result<()> {
     let Some(socket) = env::var_os("NOTIFY_SOCKET") else {
         return Ok(());
     };

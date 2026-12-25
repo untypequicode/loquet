@@ -1,0 +1,26 @@
+# À part du `nftables.service` de la distribution, dont la configuration est au propriétaire.
+[Unit]
+Description=Pare-feu de Loquet
+DefaultDependencies=false
+After=local-fs.target systemd-modules-load.service loquet-guard.service
+Wants=network-pre.target loquet-guard.service
+Before=network-pre.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=true
+# Lancé par `sh`, et sans nouveau droit : sinon, SELinux lui interdit de lire /run/loquetd.
+ExecStart=/bin/sh -c 'exec nft -f /usr/lib/loquet/firewall.nft'
+ExecReload=/bin/sh -c 'exec nft -f /usr/lib/loquet/firewall.nft'
+# Un rechargement a pu lire les ouvertures juste avant qu'elles changent.
+ExecReload=-systemctl start --no-block loquet-refresh.service
+ExecStop=-/bin/sh -c 'exec nft delete table inet loquet'
+
+CapabilityBoundingSet=CAP_NET_ADMIN
+NoNewPrivileges=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target

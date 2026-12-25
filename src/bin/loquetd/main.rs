@@ -17,6 +17,7 @@ mod names;
 mod network;
 mod openings;
 mod own_devices;
+mod packaged;
 mod polkit;
 mod ports;
 mod published;
@@ -121,10 +122,17 @@ struct ConfigFile {
     hosts: PathBuf,
     primaries: BTreeMap<String, String>,
     dns_manager: Option<DnsManager>,
+    /// Faux là où le tunnel complet n'est pas encore pris en charge.
+    #[serde(default = "supported")]
+    full_tunnel: bool,
     #[serde(default)]
     member_page: Option<u16>,
     #[serde(flatten)]
     declared: Declared,
+}
+
+fn supported() -> bool {
+    true
 }
 
 /// Ce que déclare NixOS, et qui ne change pas pendant l'exécution.
@@ -147,6 +155,8 @@ struct Config {
     primaries: BTreeMap<String, String>,
     /// Le programme qui tient le DNS de ce PC, s'il y en a un que Loquet connaît.
     dns_manager: Option<DnsManager>,
+    /// Vrai si `loquet vpn` marche sur ce système.
+    full_tunnel: bool,
     /// Le port de la page des membres, si elle est activée.
     member_page: Option<u16>,
     /// Les services de Loquet et de NixOS.
@@ -202,6 +212,9 @@ impl Config {
         let imported = store.links().iter();
         self.links
             .extend(imported.map(|(name, link)| (name.clone(), link.into())));
+        for link in self.links.values_mut() {
+            link.full_tunnel.allow &= self.full_tunnel;
+        }
         self.tailscale_addresses = Shared::load().pc;
         self
     }
@@ -329,6 +342,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         [command, config_file, store_file] if command == "forget-tunnel" => {
             vpn::forget(config_file.as_ref(), store_file.as_ref())
         }
+        [command, table] if command == "hold-guard" => packaged::hold_guard(table.as_ref()),
+        [command, table] if command == "restore-firewall" => {
+            packaged::restore_firewall(table.as_ref())
+        }
+        [command] if command == "merge-hosts" => packaged::merge_hosts(true),
+        [command] if command == "forget-hosts" => packaged::merge_hosts(false),
         [command] if command == "resolve-name" => servers::answer_name(),
         [command, config_file, store_file] if command == "follow-servers" => {
             servers::follow(config_file.as_ref(), store_file.as_ref())
@@ -347,7 +366,8 @@ fn main() -> Result<(), Box<dyn Error>> {
                   | watch-tunnel <config> <restricted groups> | restore-dns <config> \
                   | forget-tunnel <config> <restricted groups> | resolve-name \
                   | follow-servers <config> <restricted groups> \
-                  | server-address <config> <restricted groups> <link>"
+                  | server-address <config> <restricted groups> <link> \
+                  | hold-guard <table> | restore-firewall <table> | merge-hosts | forget-hosts"
                 .into(),
         ),
     }
@@ -527,6 +547,7 @@ fn read_config(path: &Path) -> Result<Config, Box<dyn Error>> {
         hosts: config.hosts,
         primaries: config.primaries,
         dns_manager: config.dns_manager,
+        full_tunnel: config.full_tunnel,
         member_page: config.member_page,
         services,
     })

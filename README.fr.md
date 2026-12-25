@@ -1,6 +1,6 @@
 # Loquet
 
-**Décide qui peut joindre quoi sur ta machine NixOS, par WireGuard et Tailscale.**
+**Décide qui peut joindre quoi sur ta machine Linux, par WireGuard et Tailscale.**
 
 [English](README.md)
 
@@ -30,6 +30,8 @@ Il filtre aussi les ports publiés par Docker, te prévient par une notification
 
 ## Installer
 
+### NixOS
+
 Loquet est un module NixOS, distribué par une flake.
 
 ```nix
@@ -56,6 +58,29 @@ Loquet est un module NixOS, distribué par une flake.
 Reconstruis le système, puis **ferme et rouvre ta session**, pour que ton compte entre dans le groupe `loquet`.
 
 Loquet active nftables. Il refuse de compiler si l'un de ses liens est aussi dans `networking.firewall.trustedInterfaces` : un seul des deux peut décider.
+
+### Debian, Ubuntu, Fedora, Arch
+
+Debian 13, Ubuntu 24.04, Fedora 45 et Arch sont testés. Les paquets ne sont pas encore publiés : sur une machine avec Nix, `nix build github:untypequicode/loquet#linux-packages` met le `.deb`, le `.rpm` et le paquet Arch dans `result/`. Puis, sur le PC :
+
+```sh
+sudo apt install ./loquet_*.deb                # Debian, Ubuntu
+sudo dnf install --nogpgcheck ./loquet-*.rpm   # Fedora
+sudo pacman -U ./loquet-*.pkg.tar.zst          # Arch
+
+sudo usermod -aG loquet $USER                  # puis ferme et rouvre ta session
+```
+
+Si l'un de ces pare-feu est actif, laisse-lui passer les liens : c'est ensuite Loquet qui décide de ce qui passe.
+
+```sh
+sudo ufw allow in on lq-+
+sudo firewall-cmd --permanent --zone=trusted --add-interface=lq-+ && sudo firewall-cmd --reload
+```
+
+Avec ton propre `nftables.conf`, ou celui d'Arch, la règle est `iifname "lq-*" accept` dans la chaîne `input`.
+
+Les groupes, les ouvertures, les partages, la coupure d'urgence, les liens importés et le relais marchent comme sous NixOS. Pour l'instant, pas le tunnel complet, ni tes propres machines, ni la page des membres, ni ce qui se déclare dans NixOS, et **Loquet n'y filtre pas Tailscale**. Sous Ubuntu, `loquet share` refuse de marcher : le système interdit le bac à sable qui isole un partage du reste de tes fichiers. La désinstallation ferme d'abord les liens et garde tes groupes dans `/var/lib/loquet` ; `apt purge` les supprime.
 
 ## Utiliser
 

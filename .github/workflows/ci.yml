@@ -72,6 +72,23 @@ jobs:
           done
           [ -z "$failed" ] || { echo "::error::Échec :$failed"; exit 1; }
 
+  # Les paquets dans de vraies distributions. Pas exigé pour fusionner : il dépend de leurs serveurs.
+  packages:
+    needs: code
+    if: needs.code.outputs.shards != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        distribution: [debian-13, ubuntu-24.04, fedora-45, arch]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+      - run: nix run .#test-linux-packages -- ${{ matrix.distribution }}
+
   # Le seul nom exigé pour fusionner : la liste des tests peut changer sans toucher aux réglages.
   ok:
     needs: [code, vm]

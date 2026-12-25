@@ -13,6 +13,8 @@ French or English, as you prefer. For a new feature, open an issue first.
    nix build -L .#checks.x86_64-linux.openings   # the VM tests your change touches
    ```
 
+   For the packages of the other distributions, `nix run .#test-linux-packages -- debian-13` installs them in a real one. It needs KVM and the Internet.
+
 3. Open the pull request. The `ok` check must pass: it covers the code, and every VM test unless only documents, the site or the Android app change.
 
 A change in behavior comes with a VM test in [nix/tests](nix/tests). The terms to use are in [GLOSSARY.md](GLOSSARY.md), and the design decisions in [docs/adr](docs/adr).

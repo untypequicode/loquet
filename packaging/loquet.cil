@@ -1,0 +1,4 @@
+; Fedora : laisse systemd ouvrir les sockets qui préviennent Loquet d'un changement du réseau
+; (`loquet-network.socket`) ou de nftables (`loquet-firewall-restore.socket`).
+(allow init_t unconfined_service_t (netlink_route_socket (create bind getattr getopt setopt read write)))
+(allow init_t unconfined_service_t (netlink_netfilter_socket (create bind getattr getopt setopt read write)))

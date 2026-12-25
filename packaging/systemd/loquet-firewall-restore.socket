@@ -1,0 +1,12 @@
+[Unit]
+Description=Changements de nftables suivis par Loquet
+
+[Socket]
+# NFNLGRP_NFTABLES, le groupe 7 de <linux/netfilter/nfnetlink.h>.
+ListenNetlink=netfilter 64
+# Beaucoup de changements d'affilée ne sont pas une panne.
+TriggerLimitIntervalSec=0
+PollLimitIntervalSec=0
+
+[Install]
+WantedBy=sockets.target

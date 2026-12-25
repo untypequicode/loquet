@@ -16,6 +16,11 @@
         # Sans aucune bibliothèque : l'image ne contient que ce programme.
         loquet-relay = pkgs.pkgsStatic.callPackage ./nix/relay.nix { };
         loquet-relay-image = pkgs.callPackage ./nix/relay-image.nix { inherit loquet-relay; };
+        # Les paquets des autres distributions : `.deb`, `.rpm` et Arch.
+        linux-packages = pkgs.callPackage ./nix/linux-packages.nix {
+          inherit (lib) nixosSystem;
+          loquetModule = self.nixosModules.loquet;
+        };
         default = loquet;
       });
 
@@ -51,6 +56,7 @@
             );
         in
         {
+          linux-packages = self.packages.${pkgs.stdenv.hostPlatform.system}.linux-packages;
           docker = vmTest ./nix/tests/docker.nix;
           full-tunnel = vmTest ./nix/tests/full-tunnel.nix;
           full-tunnel-away = vmTest ./nix/tests/full-tunnel-away.nix;
@@ -90,6 +96,36 @@
           tui = vmTest ./nix/tests/tui.nix;
           tui-manage = vmTest ./nix/tests/tui-manage.nix;
           tui-tailscale = vmTest ./nix/tests/tui-tailscale.nix;
+        }
+      );
+
+      apps = forAllSystems (
+        pkgs:
+        let
+          packages = self.packages.${pkgs.stdenv.hostPlatform.system};
+          test = pkgs.writeShellApplication {
+            name = "test-linux-packages";
+            runtimeInputs = with pkgs; [
+              cdrkit
+              curl
+              openssh
+              qemu_kvm
+            ];
+            runtimeEnv = {
+              PACKAGES = packages.linux-packages;
+              NEWER_PACKAGES = packages.linux-packages.override { release = "2"; };
+              RELAY = packages.loquet-relay;
+            };
+            text = "exec ${pkgs.runtimeShell} ${./packaging}/test.sh \"$@\"";
+          };
+        in
+        {
+          # Les paquets dans de vraies distributions, avec Internet : voir `packaging/test.sh`.
+          test-linux-packages = {
+            type = "app";
+            program = lib.getExe test;
+            meta.description = "Essaie les paquets dans des VM Debian, Ubuntu, Fedora ou Arch";
+          };
         }
       );
 
