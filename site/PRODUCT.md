@@ -27,7 +27,7 @@ Des accès par personne et par port sur des liens privés, qui se referment seul
 
 ## Brand Commitments
 
-Confirmé par le propriétaire : le cadenas et les couleurs des icônes de Loquet (`../icons/`), en thème clair et sombre. Une page d’accueil forte et animée, mais légère : une accroche au centre, les outils et leurs ports autour, qui descendent au défilement, se fondent dans le cadenas et ressortent sur une autre machine. Le schéma interactif vient ensuite. Une version sage a été jugée « fade et plate ».
+Confirmé par le propriétaire : le logo à goupilles et les couleurs de Loquet (`../icons/`), en thème clair et sombre. Une page d’accueil forte et animée, mais légère : une accroche au centre, les outils et leurs ports autour, qui descendent au défilement, se fondent dans le logo, dont les goupilles s’alignent, et ressortent sur une autre machine. Le schéma interactif vient ensuite. Une version sage a été jugée « fade et plate ».
 
 ## Evidence on Hand
 
