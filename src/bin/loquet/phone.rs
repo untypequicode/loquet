@@ -9,7 +9,7 @@ use std::{
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use loquet::protocol::{PhoneLink, Progress, Request};
+use loquet::protocol::{PhoneLink, Progress, Request, Response};
 use loquet_control::Key;
 use qrcode::{Color, EcLevel, QrCode};
 use ratatui::crossterm::{
@@ -50,15 +50,25 @@ pub fn add(
     };
     let ticket = relay::start(&request, messages)?;
     eprintln!("{}", messages.contacting_relay);
-    let link = match relay::wait(&ticket, messages)? {
+    let mut progress = relay::wait(&ticket, messages)?;
+    if matches!(progress, Progress::Contacting) {
+        let only = Some(ticket);
+        let cancel = Request::RelayCancel {
+            member: member.clone(),
+            only,
+        };
+        if !matches!(ask(&cancel, messages)?, Response::Refused(_)) {
+            return Err(messages.phone_silent.to_owned());
+        }
+        // Le relais vient de répondre.
+        progress = relay::wait(&ticket, messages)?;
+    }
+    let link = match progress {
         Progress::Phone(link) => link,
         Progress::Failed(failure) => {
             return Err(relay::describe_failure(&failure, messages).to_owned());
         }
-        _ => {
-            ask(&Request::RelayCancel { member }, messages)?;
-            return Err(messages.phone_silent.to_owned());
-        }
+        _ => return Err(messages.phone_silent.to_owned()),
     };
     let config = config(&link, &own_name(), &secret);
     let added = messages.phone_added.replace("{}", &link.device);
