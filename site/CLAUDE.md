@@ -1,0 +1,39 @@
+# Le site de Loquet
+
+Documentation publique, pour quelqu'un qui découvre Loquet et ne connaît pas les réseaux. Astro 7 et Starlight, en français d'abord.
+
+## Tout changement visible de Loquet se documente
+
+Avant de finir un changement dans `src/`, `nix/`, `relay/` ou `android/` qu'un utilisateur peut voir (commande, option, message, limite, valeur par défaut) :
+
+1. Cherche dans `src/content/docs/` les pages qui parlent de ce comportement, et corrige-les. S'il est nouveau, ajoute-le à la page du cas concret qui s'en sert, ou écris cette page.
+2. Reporte la commande dans `../nix/tests/docs.nix`, qui joue celles du site dans des machines virtuelles.
+3. Si ce changement n'a pas besoin de documentation, dis pourquoi dans la PR.
+
+## Écrire une page
+
+- Aucune commande ni aucun résultat sans l'avoir vu dans `docs.nix` ou un autre test de `nix/tests/`. Le résultat est recopié tel quel.
+- Une page de cas répond toujours à : qui peut entrer, que peut-il joindre, dans quel sens, jusqu'à quand, comment vérifier, comment annuler, et que faire si ça ne marche pas.
+- Les mots sont ceux de `../GLOSSARY.md`. Une phrase explique un terme la première fois.
+- Exemples inventés seulement : alice (le lecteur), bob, chloé, et des adresses de test. Jamais une clé, une adresse ou un nom réels.
+- La page reste complète sans la démo.
+
+## Schémas et démos
+
+- Un accès se montre avec `Passage.astro` : ton PC à gauche, les autres à droite, vert si ça passe, et toujours un mot sur la flèche.
+- Les réponses du schéma de l'accueil sont dans `src/data/simulateur.json`. `docs.nix` les compare à celles de `loquet check`.
+- Les démos sont filmées par `docs.nix`, jamais écrites à la main :
+
+  ```sh
+  nix build .#checks.x86_64-linux.docs
+  install -m644 result/<scène>.cast site/public/demos/   # seulement celles qu'une page montre
+  ```
+
+## Lancer
+
+```sh
+nix develop ..#site -c pnpm install
+nix develop ..#site -c pnpm dev      # http://localhost:4321
+nix develop ..#site -c pnpm build    # vérifie aussi les types
+docker compose up -d --build         # l'image finale, http://localhost:8080
+```

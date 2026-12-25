@@ -1,0 +1,148 @@
+---
+/** Le schéma interactif. Ses réponses sont vérifiées avec Loquet par nix/tests/docs.nix. */
+import table from "../data/simulateur.json";
+import Passage from "./Passage.astro";
+
+const cas = table.cas.filter((c) => c.etat === "ouvert" && c.qui === "bob");
+const noms: Record<number, string> = {
+  5173: "Ton site",
+  25565: "Minecraft",
+  22: "SSH",
+};
+---
+
+<div class="simulateur">
+  <div class="reglages">
+    <fieldset>
+      <legend>Le groupe « soirée » est</legend>
+      <label><input type="radio" name="etat" value="ferme" />éteint</label>
+      <label><input type="radio" name="etat" value="ouvert" checked />ouvert 2 h</label>
+      <label><input type="radio" name="etat" value="coupe" />coupé d’urgence</label>
+    </fieldset>
+    <fieldset>
+      <legend>Qui essaie</legend>
+      <label><input type="radio" name="qui" value="bob" checked />Bob</label>
+      <label><input type="radio" name="qui" value="chloé" />Chloé</label>
+    </fieldset>
+  </div>
+  <Passage
+    qui="Bob"
+    acces={cas.map((c) => ({
+      quoi: noms[c.port]!,
+      port: String(c.port),
+      passe: c.reponse === "yes",
+      mot: c.reponse === "yes" ? "ça passe" : "pas autorisé",
+    }))}
+  />
+  <p class="reponse" aria-live="polite">
+    Bob joint ton site et Minecraft pendant 2 h. SSH reste fermé : ce groupe n’en a pas l’autorisation.
+  </p>
+</div>
+
+<script>
+  import table from "../data/simulateur.json";
+
+  const mots: Record<string, string> = {
+    group_off: "groupe éteint",
+    not_permitted: "pas autorisé",
+    lockdown: "tout est coupé",
+  };
+  const reponses: Record<string, string> = {
+    "ferme bob":
+      "Rien ne passe. Bob est bien dans le groupe, mais tu ne l’as pas ouvert.",
+    "ferme chloé":
+      "Rien ne passe. Chloé est bien dans le groupe, mais tu ne l’as pas ouvert.",
+    "ouvert bob":
+      "Bob joint ton site et Minecraft pendant 2 h. SSH reste fermé : ce groupe n’en a pas l’autorisation.",
+    "ouvert chloé":
+      "Chloé joint Minecraft, comme tout le groupe. Ton site, tu ne l’as autorisé que pour Bob.",
+    "coupe bob":
+      "Tout est coupé d’un coup, même après un redémarrage, jusqu’à ce que tu lèves la coupure.",
+    "coupe chloé":
+      "Tout est coupé d’un coup, même après un redémarrage, jusqu’à ce que tu lèves la coupure.",
+  };
+
+  for (const racine of document.querySelectorAll<HTMLElement>(".simulateur")) {
+    const choix = (nom: string) =>
+      racine.querySelector<HTMLInputElement>(`input[name="${nom}"]:checked`)!.value;
+    const montrer = () => {
+      const [etat, qui] = [choix("etat"), choix("qui")];
+      racine.querySelector("[data-qui]")!.textContent = qui === "bob" ? "Bob" : "Chloé";
+      racine.querySelector(".reponse")!.textContent = reponses[`${etat} ${qui}`]!;
+      for (const ligne of racine.querySelectorAll<HTMLElement>("[data-port]")) {
+        const cas = table.cas.find(
+          (c) => c.etat === etat && c.qui === qui && String(c.port) === ligne.dataset.port,
+        )!;
+        ligne.dataset.passe = String(cas.reponse === "yes");
+        ligne.querySelector(".mot")!.textContent = cas.raison ? mots[cas.raison]! : "ça passe";
+      }
+    };
+    racine.addEventListener("change", montrer);
+    // Le navigateur a pu garder un autre choix d’une visite à l’autre.
+    montrer();
+  }
+</script>
+
+<style>
+  .reglages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem 2.5rem;
+    margin-bottom: 1.25rem;
+  }
+  fieldset {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  legend {
+    float: left;
+    width: 100%;
+    margin-bottom: 0.4rem;
+    padding: 0;
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+  label {
+    position: relative;
+    padding: 0.4rem 0.85rem;
+    border: 2px solid var(--sl-color-gray-5);
+    border-radius: 0.5rem;
+    color: var(--sl-color-white);
+    line-height: 1.5;
+    cursor: pointer;
+  }
+  label:hover {
+    border-color: var(--trait);
+  }
+  label:has(:checked) {
+    border-color: var(--jaune);
+    background: var(--jaune);
+    color: var(--encre);
+    font-weight: 600;
+  }
+  label:has([value="coupe"]:checked) {
+    border-color: #b4232a;
+    background: #b4232a;
+    color: #fff;
+  }
+  label:has(:focus-visible) {
+    outline: 3px solid var(--sl-color-white);
+    outline-offset: 2px;
+  }
+  input {
+    position: absolute;
+    inset: 0;
+    margin: 0;
+    opacity: 0;
+    cursor: pointer;
+  }
+  .reponse {
+    min-height: 3.3em;
+    margin-top: 1rem;
+    color: var(--sl-color-white);
+  }
+</style>

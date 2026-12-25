@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://loquet.untypequicode.fr/sitemap-index.xml

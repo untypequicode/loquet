@@ -1,0 +1,123 @@
+/* Les couleurs viennent des icônes de Loquet : encre, gris clair, jaune ouvert, rouge coupé.
+   Le vert ne dit qu'une chose : ça passe. */
+:root {
+  --sl-font: "Atkinson Hyperlegible Next Variable";
+  --sl-font-mono: "Atkinson Hyperlegible Mono Variable";
+  --sl-text-body: 1.0625rem;
+  --sl-line-height: 1.65;
+  --sl-content-width: 46rem;
+
+  --jaune: #ffc23d;
+  --encre: #1c1c1e;
+  --passe: #4cc38a;
+  --coupe: #ff8f8f;
+  --panneau: #232326;
+  --trait: #6f6f78;
+
+  --sl-color-white: #fafafa;
+  --sl-color-gray-1: #ededf0;
+  --sl-color-gray-2: #d3d3d8;
+  --sl-color-gray-3: #a3a3ac;
+  --sl-color-gray-4: #6f6f78;
+  --sl-color-gray-5: #3a3a40;
+  --sl-color-gray-6: #29292d;
+  --sl-color-black: #19191b;
+  --sl-color-bg-nav: #19191b;
+  --sl-color-bg-sidebar: #19191b;
+  --sl-color-accent-low: #3d2f0c;
+  --sl-color-accent: #ffc23d;
+  --sl-color-accent-high: #ffdc92;
+  --sl-color-text-accent: #ffdc92;
+  --sl-color-text-invert: #1c1c1e;
+  --sl-color-bg-accent: #ffc23d;
+}
+
+:root[data-theme="light"] {
+  --passe: #18754a;
+  --coupe: #b4232a;
+  --panneau: #f1f1f3;
+  --trait: #85858f;
+
+  --sl-color-white: #1c1c1e;
+  --sl-color-gray-1: #26262a;
+  --sl-color-gray-2: #36363b;
+  --sl-color-gray-3: #5b5b64;
+  --sl-color-gray-4: #85858f;
+  --sl-color-gray-5: #c9c9cf;
+  --sl-color-gray-6: #ebebee;
+  --sl-color-gray-7: #f6f6f7;
+  --sl-color-black: #ffffff;
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #ffffff;
+  --sl-color-accent-low: #ffe9bd;
+  --sl-color-accent: #ffc23d;
+  --sl-color-accent-high: #1c1c1e;
+  --sl-color-text-accent: #1c1c1e;
+  --sl-color-text-invert: #1c1c1e;
+  --sl-color-bg-accent: #ffc23d;
+}
+
+::selection {
+  background: var(--jaune);
+  color: var(--encre);
+}
+
+:root {
+  accent-color: var(--jaune);
+  scrollbar-color: var(--sl-color-gray-4) transparent;
+}
+
+:focus-visible {
+  outline: 3px solid var(--sl-color-white);
+  outline-offset: 2px;
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: -0.015em;
+  text-wrap: balance;
+}
+
+.sl-markdown-content a:not(:where(.not-content *)),
+.accueil p a,
+.accueil li a {
+  color: var(--sl-color-white);
+  text-decoration-color: var(--jaune);
+  text-decoration-thickness: 0.15em;
+  text-underline-offset: 0.2em;
+}
+
+.sl-markdown-content :is(h2, h3):not(:where(.not-content *)) {
+  margin-top: 2.4em;
+}
+
+[data-has-hero] {
+  --sl-content-width: 76rem;
+}
+
+/* L'accueil finit sur « Commencer » : ni pages voisines, ni fond différent de l'en-tête. */
+[data-has-hero] .pagination-links {
+  display: none;
+}
+
+.sl-markdown-content :is(figure.passage, figure.relais, figure.demo) {
+  margin-block: 1.75rem;
+}
+
+/* Un cadre entier plutôt qu'une barre sur le côté. */
+.starlight-aside {
+  border: 2px solid var(--sl-color-asides-border);
+  border-radius: 0.75rem;
+}
+
+.sl-anchor-link {
+  color: var(--sl-color-gray-4);
+  font-size: 0.7em;
+}
+
+.sidebar-content a[aria-current="page"],
+.sidebar-content a[aria-current="page"]:is(:hover, :focus) {
+  background: var(--jaune);
+  color: var(--encre);
+}

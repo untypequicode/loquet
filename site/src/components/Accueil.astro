@@ -1,0 +1,182 @@
+---
+/** La page d’accueil. Elle remplace le « Hero » de Starlight, dont elle garde l’en-tête. */
+import Demo from "./Demo.astro";
+import Simulateur from "./Simulateur.astro";
+---
+
+<div class="accueil">
+  <section class="ouverture">
+    <div class="propos">
+      <h1 id="_top" data-page-title>Décide qui peut joindre quoi sur ton PC, et jusqu’à quand.</h1>
+      <p>
+        Montre à un ami le site que tu développes, héberge une partie pour la soirée ou prête un accès
+        SSH pendant une heure. Tu choisis qui, quoi et pour combien de temps, puis tout se referme seul.
+      </p>
+      <p class="actions">
+        <a class="bouton" href="/commencer/">Commencer</a>
+        <a href="https://github.com/untypequicode/loquet">Voir le code</a>
+      </p>
+      <p class="note">Logiciel libre et gratuit, pour NixOS.</p>
+    </div>
+    <Simulateur />
+  </section>
+
+  <section class="demonstration">
+    <div>
+      <h2>Tout se fait dans ton terminal</h2>
+      <p>
+        Tape <code>loquet</code> pour ouvrir l’interface. Dans cette démo, on ouvre un groupe pour
+        2 heures, on le referme, puis on coupe tout d’urgence.
+      </p>
+      <p>
+        Chaque action existe aussi en une commande, comme <code>loquet open soirée --for 2h</code>.
+      </p>
+    </div>
+    <Demo scene="accueil" titre="Un vrai terminal, filmé dans une machine de test" affiche={9} />
+  </section>
+
+  <section class="publics">
+    <div>
+      <h2>C’est pour toi si</h2>
+      <ul>
+        <li>ton PC est sous NixOS ;</li>
+        <li>tu veux laisser quelques personnes joindre une chose précise, pas tout le PC ;</li>
+        <li>tu ne veux pas ouvrir un port de ta box, ni oublier un accès pendant des mois.</li>
+      </ul>
+      <p>
+        Tes amis n’ont pas besoin de NixOS : l’application WireGuard suffit, même sur un téléphone.
+      </p>
+    </div>
+    <div>
+      <h2>Ce n’est pas pour toi si</h2>
+      <ul>
+        <li>ton PC est sous Windows, macOS ou un autre Linux ;</li>
+        <li>tu veux publier un site pour tout le monde : il te faut un hébergeur ;</li>
+        <li>tu cherches une protection contre un programme malveillant déjà sur ton PC.</li>
+      </ul>
+      <p>Loquet est encore jeune, et son usage avec Tailscale est expérimental.</p>
+    </div>
+  </section>
+
+  <section class="depart">
+    <h2>Relie ton PC à celui d’un ami, puis ouvre-lui une seule chose.</h2>
+    <a class="bouton" href="/commencer/">Commencer</a>
+  </section>
+</div>
+
+<style>
+  .accueil {
+    padding-block: clamp(1.5rem, 5vw, 4rem) 2rem;
+    font-size: 1.125rem;
+  }
+  h1,
+  h2 {
+    margin: 0;
+    color: var(--sl-color-white);
+    font-weight: 700;
+    line-height: 1.1;
+  }
+  h1 {
+    font-size: clamp(2.2rem, 1.3rem + 3.2vw, 3.6rem);
+    letter-spacing: -0.03em;
+  }
+  h2 {
+    font-size: clamp(1.5rem, 1.2rem + 1vw, 2.1rem);
+    letter-spacing: -0.02em;
+  }
+  p {
+    margin: 1rem 0 0;
+    text-wrap: pretty;
+  }
+  .ouverture {
+    display: grid;
+    gap: 2.5rem clamp(2rem, 5vw, 5rem);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 1rem 1.75rem;
+    margin-top: 1.75rem;
+  }
+  .bouton {
+    display: inline-block;
+    padding: 0.7rem 1.4rem;
+    border-radius: 0.5rem;
+    background: var(--jaune);
+    color: var(--encre) !important;
+    font-weight: 700;
+    line-height: 1.4;
+    text-decoration: none;
+    transition: background 0.15s;
+  }
+  .bouton:hover {
+    background: #ffd36f;
+  }
+  .note {
+    font-size: 1rem;
+    color: var(--sl-color-gray-3);
+  }
+  .demonstration > * {
+    min-width: 0;
+  }
+  .demonstration {
+    display: grid;
+    gap: 2rem clamp(2rem, 4vw, 4rem);
+    margin-top: clamp(4.5rem, 11vw, 8rem);
+  }
+  code {
+    padding: 0.1em 0.35em;
+    border-radius: 0.3rem;
+    background: var(--sl-color-gray-6);
+    color: var(--sl-color-white);
+    font-size: 0.92em;
+  }
+  .publics {
+    display: grid;
+    gap: 2.5rem clamp(2rem, 5vw, 5rem);
+    margin-top: clamp(4.5rem, 11vw, 8rem);
+  }
+  ul {
+    margin: 1rem 0 0;
+    padding-left: 1.2rem;
+  }
+  li + li {
+    margin-top: 0.5rem;
+  }
+  .depart {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1.5rem 3rem;
+    margin-top: clamp(4.5rem, 11vw, 8rem);
+    padding: clamp(1.75rem, 5vw, 3.5rem);
+    border-radius: 0.75rem;
+    background: var(--jaune);
+  }
+  .depart h2 {
+    max-width: 24ch;
+    color: var(--encre);
+  }
+  .depart .bouton {
+    background: var(--encre);
+    color: #fafafa !important;
+  }
+  .depart .bouton:hover {
+    background: #36363b;
+  }
+  @media (min-width: 60rem) {
+    .ouverture {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+      align-items: center;
+    }
+    .demonstration {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 2.2fr);
+      align-items: center;
+    }
+    .publics {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+</style>

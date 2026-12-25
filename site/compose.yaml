@@ -1,0 +1,26 @@
+# Le site de Loquet : `docker compose up -d --build`, puis http://localhost:8080
+services:
+  site:
+    build:
+      context: .
+      # Dans .env, voir .env.example. Vide, aucune mesure d'audience.
+      args:
+        PUBLIC_UMAMI_URL: "${PUBLIC_UMAMI_URL:-}"
+        PUBLIC_UMAMI_ID: "${PUBLIC_UMAMI_ID:-}"
+        PUBLIC_UMAMI_DOMAINS: "${PUBLIC_UMAMI_DOMAINS:-}"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Sur ce PC seulement : un reverse proxy se charge du reste.
+    ports:
+      - "127.0.0.1:${SITE_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-qO", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      start_period: 5s
+    deploy:
+      resources:
+        limits:
+          memory: 32M

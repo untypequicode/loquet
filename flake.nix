@@ -76,6 +76,7 @@
           openings = vmTest ./nix/tests/openings.nix;
           permanent-group = vmTest ./nix/tests/permanent-group.nix;
           full-tunnel-relay = relayTest ./nix/tests/full-tunnel-relay.nix;
+          docs = relayTest ./nix/tests/docs.nix;
           relay = relayTest ./nix/tests/relay.nix;
           relay-hostile = relayTest ./nix/tests/relay-hostile.nix;
           server-address = relayTest ./nix/tests/server-address.nix;
@@ -103,6 +104,14 @@
             rust-analyzer
             rustc
             rustfmt
+          ];
+        };
+
+        # Pour `site/`.
+        site = pkgs.mkShellNoCC {
+          packages = with pkgs; [
+            nodejs_24
+            pnpm
           ];
         };
 

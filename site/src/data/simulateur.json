@@ -1,0 +1,22 @@
+{
+  "cas": [
+    { "etat": "ferme", "qui": "bob", "port": 5173, "reponse": "no", "raison": "group_off" },
+    { "etat": "ferme", "qui": "bob", "port": 25565, "reponse": "no", "raison": "group_off" },
+    { "etat": "ferme", "qui": "bob", "port": 22, "reponse": "no", "raison": "group_off" },
+    { "etat": "ferme", "qui": "chloé", "port": 5173, "reponse": "no", "raison": "group_off" },
+    { "etat": "ferme", "qui": "chloé", "port": 25565, "reponse": "no", "raison": "group_off" },
+    { "etat": "ferme", "qui": "chloé", "port": 22, "reponse": "no", "raison": "group_off" },
+    { "etat": "ouvert", "qui": "bob", "port": 5173, "reponse": "yes" },
+    { "etat": "ouvert", "qui": "bob", "port": 25565, "reponse": "yes" },
+    { "etat": "ouvert", "qui": "bob", "port": 22, "reponse": "no", "raison": "not_permitted" },
+    { "etat": "ouvert", "qui": "chloé", "port": 5173, "reponse": "no", "raison": "not_permitted" },
+    { "etat": "ouvert", "qui": "chloé", "port": 25565, "reponse": "yes" },
+    { "etat": "ouvert", "qui": "chloé", "port": 22, "reponse": "no", "raison": "not_permitted" },
+    { "etat": "coupe", "qui": "bob", "port": 5173, "reponse": "no", "raison": "lockdown" },
+    { "etat": "coupe", "qui": "bob", "port": 25565, "reponse": "no", "raison": "lockdown" },
+    { "etat": "coupe", "qui": "bob", "port": 22, "reponse": "no", "raison": "lockdown" },
+    { "etat": "coupe", "qui": "chloé", "port": 5173, "reponse": "no", "raison": "lockdown" },
+    { "etat": "coupe", "qui": "chloé", "port": 25565, "reponse": "no", "raison": "lockdown" },
+    { "etat": "coupe", "qui": "chloé", "port": 22, "reponse": "no", "raison": "lockdown" }
+  ]
+}

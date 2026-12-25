@@ -11,3 +11,7 @@ The five default labels: `needs-triage`, `needs-info`, `ready-for-agent`, `ready
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+### Documentation publique
+
+Le site est dans `site/`. Tout changement visible par un utilisateur (commande, option, message, limite) met à jour ses pages et `nix/tests/docs.nix` dans la même PR. Voir `site/CLAUDE.md`.
