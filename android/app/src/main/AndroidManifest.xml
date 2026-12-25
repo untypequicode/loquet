@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Pour ne pas prendre l'adresse d'une machine du Wi-Fi où il est. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <!-- Les configs contiennent des clés : elles ne quittent pas ce téléphone. -->

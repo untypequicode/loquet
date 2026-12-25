@@ -14,7 +14,7 @@ Le format reste celui de WireGuard. Une première ligne en commentaire, `# Loque
 
 ## Un QR code ne peut pas détourner le téléphone
 
-Une config WireGuard peut faire passer tout Internet par un inconnu, ou changer le DNS. L'application refuse donc tout ce qui n'est pas quelques adresses privées, une par une, et toute config avec un DNS. Elle ne remplace pas l'application WireGuard pour un vrai VPN.
+Une config WireGuard peut faire passer tout Internet par un inconnu, ou changer le DNS. L'application n'accepte donc que la forme que Loquet écrit : deux adresses au plus, celle du relais et celle du PC, dans le même réseau privé que l'adresse donnée au téléphone, et aucun DNS. Elle refuse aussi de se connecter si l'une d'elles est sur le réseau local où est le téléphone à ce moment. Elle ne remplace pas l'application WireGuard pour un vrai VPN.
 
 Ce que dit un PC n'est que du texte. Un lien n'est gardé que s'il mène à ce même PC, en HTTP ou en HTTPS.
 
@@ -31,5 +31,6 @@ Elle est dans le dossier privé de l'application, hors des sauvegardes d'Android
 ## Limites
 
 - Android n'a qu'un VPN actif à la fois : un seul PC, et ni Tailscale ni un autre VPN en même temps.
+- Le réseau local n'est vérifié qu'à la connexion, pas quand le téléphone en change ensuite.
 - Un groupe fermé et un PC éteint se ressemblent, exprès : la page se tait dans les deux cas.
 - Les APK ne sont pas encore publiés. Il faudra choisir une clé de signature, et la garder : Android refuse une mise à jour signée par une autre.
