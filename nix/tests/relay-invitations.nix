@@ -384,7 +384,7 @@ in
         phone.wait_until_succeeds(http(PC), timeout=60)
 
     with subtest("retirer un téléphone le retire aussi du relais"):
-        for member in ["dan", "eve"]:
+        for member in ["eve", "dan"]:
             address = address_of(pc, member)
             run(pc, f"device remove {member} {member}-telephone")
             phone.fail(http(PC))
@@ -401,6 +401,18 @@ in
         pc.wait_until_succeeds("test ! -e /var/lib/loquet/relay-pending", timeout=60)
         t.assertEqual(admin("show").count("  sees"), before.count("  sees"))
         run(pc, "permission remove amis in SSH")
+
+    with subtest("un relais trop ancien, ou éteint, ne fait rien perdre d'autre"):
+        code = invite(pc, "gina")
+        relay.succeed(compose("stop"))
+        refused(pc, "relay phone gina", "ne répond pas")
+        t.assertIn("gina: invité", run(pc, "relay list"))
+        t.assertIsNone(address_of(pc, "gina"))
+        relay.succeed(compose("start"))
+        output = run(bob, f"relay join {code}")
+        t.assertIn("« relais-pc » est maintenant un membre", output)
+        run(pc, "member remove relais gina")
+        sync_stops(pc)
 
     with subtest("les règles du groupe ne s'exportent pas, la coupure d'urgence coupe tout"):
         refused(pc, "export-nix relais", "ne quitte jamais ce PC")

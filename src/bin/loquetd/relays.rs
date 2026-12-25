@@ -284,13 +284,20 @@ impl Service {
     }
 
     /// Annule les invitations données à ce membre, ou reçues de lui.
-    pub fn relay_cancel(&self, state: &mut State, member: &str) -> Result<(), Refusal> {
+    pub fn relay_cancel(
+        &self,
+        state: &mut State,
+        member: &str,
+        only: Option<Ticket>,
+    ) -> Result<(), Refusal> {
         let mut found = false;
         let mut cancelled = Vec::new();
         for (_, relay) in state.store.relays_mut() {
             let invitations = &mut relay.invitations;
-            let given = invitations.extract_if(.., |_, invited| {
-                invited.member == member && !matches!(invited.step, Step::Accepted { .. })
+            let given = invitations.extract_if(.., |ticket, invited| {
+                invited.member == member
+                    && only.is_none_or(|only| only == *ticket)
+                    && !matches!(invited.step, Step::Accepted { .. })
             });
             let given: Vec<_> = given.collect();
             for (ticket, invited) in given {
@@ -298,7 +305,9 @@ impl Service {
                 cancelled.push(invited);
             }
             let joins = relay.joins.len();
-            relay.joins.retain(|_, join| join.member != member);
+            relay
+                .joins
+                .retain(|_, join| join.member != member || only.is_some());
             found |= relay.joins.len() < joins;
         }
         if !found && cancelled.is_empty() {
@@ -1128,10 +1137,15 @@ impl Store {
         members
     }
 
-    /// Le nombre de PC que le relais de ce lien doit encore séparer de celui-ci.
+    /// Le nombre de PC que le relais de ce lien doit encore séparer de celui-ci. Un téléphone
+    /// qu'il a peut-être déjà accepté compte : le relais ne l'oublierait pas seul.
     pub fn to_separate(&self, link: &str) -> usize {
         let relay = self.links().get(link).and_then(Imported::relay);
-        relay.map_or(0, |relay| relay.separated.len())
+        relay.map_or(0, |relay| {
+            let invitations = relay.invitations.values();
+            let phones = invitations.filter(|invited| invited.phone.is_some());
+            relay.separated.len() + phones.count()
+        })
     }
 
     /// Vrai si le membre n'a cette adresse que par un relais.

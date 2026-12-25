@@ -122,8 +122,17 @@ in
         t.assertEqual((share["name"], share["is_folder"]), ("à lire.txt", False))
         t.assertEqual(bob.succeed(f"curl -sfg --noproxy '*' {shlex.quote(share['url'])}"), "salut\n")
         t.assertEqual(seen(alice)["shares"], [])
+        t.assertIn("oui", run("check bob 7070").lower())
         run("share stop", user="owner")
         bob.fail(get())
+
+    with subtest("un groupe qui ne donne rien ici ne montre pas la page"):
+        run("group add sortie", "member add sortie bob", "permission add sortie out tcp 22")
+        run("open sortie")
+        bob.wait_until_succeeds(f"ping -c1 -W2 {PC}", timeout=20)
+        bob.fail(get())
+        pc.fail("loquet check bob 7070")
+        run("group remove sortie")
 
     with subtest("ni le réseau local, ni un site piégé, ni un autre chemin"):
         for host in ["192.168.2.20", PC]:

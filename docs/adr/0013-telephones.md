@@ -1,6 +1,6 @@
 # Un téléphone reçoit toute sa config d'un coup, par un QR code
 
-Quelqu'un qui n'a que son téléphone peut déjà participer avec l'application WireGuard, mais sa config s'écrivait à la main, des deux côtés et sur le relais. `loquet relay phone <membre>` fait les trois, et montre un QR code à scanner avec cette application. Le téléphone est un **Appareil** du **Membre**, sans que rien ne lui soit ouvert.
+Quelqu'un qui n'a que son téléphone peut déjà participer avec l'application WireGuard, mais sa config s'écrivait à la main, des deux côtés et sur le relais. `loquet relay phone <membre>` fait les trois, et montre un QR code à scanner avec cette application. Le téléphone est un **Appareil** du **Membre**, avec les mêmes accès que les autres : si son groupe est ouvert, le téléphone y entre tout de suite.
 
 Cela vaut pour tout ce qui a WireGuard sans Loquet, comme une tablette ou un PC sous Windows. Quand la sortie n'est pas un terminal, la commande y écrit la config à la place du QR code.
 

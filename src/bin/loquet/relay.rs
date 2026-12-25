@@ -37,8 +37,12 @@ pub fn invite(request: &Request, messages: &Messages) -> Result<String, String> 
         _ => {
             // Un code qui arriverait plus tard, sans personne pour le lire, ne sert à rien.
             let member = member.clone();
-            ask(&Request::RelayCancel { member }, messages)?;
-            Err(messages.relay_silent.to_owned())
+            let only = Some(ticket);
+            match ask(&Request::RelayCancel { member, only }, messages)? {
+                // Quelqu'un vient d'y répondre.
+                Response::Refused(refusal) => Err(messages.refusal(&refusal)),
+                _ => Err(messages.relay_silent.to_owned()),
+            }
         }
     }
 }
