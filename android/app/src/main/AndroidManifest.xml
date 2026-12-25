@@ -30,5 +30,12 @@
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
             android:screenOrientation="fullSensor"
             tools:replace="android:screenOrientation" />
+        <!-- Jamais en VPN permanent : il ne mène qu'à un PC, et le blocage « sans VPN » qui va avec
+             couperait tout Internet. GrapheneOS active les deux dès l'accord, sauf avec cette ligne. -->
+        <service android:name="com.wireguard.android.backend.GoBackend$VpnService">
+            <meta-data
+                android:name="android.net.VpnService.SUPPORTS_ALWAYS_ON"
+                android:value="false" />
+        </service>
     </application>
 </manifest>

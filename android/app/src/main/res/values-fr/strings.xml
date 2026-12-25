@@ -25,7 +25,7 @@
     <string name="added">%1$s ajouté</string>
     <string name="not_a_config">Ce n\'est pas une config WireGuard.</string>
     <string name="takes_everything">Cette config fait passer plus qu\'un PC, peut-être tout ton Internet. Utilise l\'application WireGuard pour celle-ci.</string>
-    <string name="refused_vpn">Android n\'a pas autorisé la connexion.</string>
+    <string name="refused_vpn">Android n\'a pas autorisé la connexion. Si un autre VPN est « permanent », désactive d\'abord ce réglage dans les paramètres VPN.</string>
     <string name="cannot_connect">Connexion impossible. Vérifie ta connexion Internet.</string>
     <string name="already_here">Ce PC utilise la même adresse qu\'un appareil du réseau où tu es. Connecte-toi depuis un autre.</string>
     <string name="no_browser">Aucune application ne sait ouvrir cette adresse.</string>
