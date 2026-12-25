@@ -31,6 +31,7 @@ Elle est dans le dossier privé de l'application, hors des sauvegardes d'Android
 ## Limites
 
 - Android n'a qu'un VPN actif à la fois : un seul PC, et ni Tailscale ni un autre VPN en même temps.
+- Jamais en VPN permanent. GrapheneOS active ce mode, et le blocage de tout ce qui n'y passe pas, dès qu'un VPN est accepté : Internet était coupé à la déconnexion. L'application déclare donc qu'elle ne le gère pas.
 - Le réseau local n'est vérifié qu'à la connexion, pas quand le téléphone en change ensuite.
 - Un groupe fermé et un PC éteint se ressemblent, exprès : la page se tait dans les deux cas.
 - Les APK ne sont pas encore publiés. Il faudra choisir une clé de signature, et la garder : Android refuse une mise à jour signée par une autre.
