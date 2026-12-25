@@ -35,7 +35,7 @@ export default defineConfig({
       title: "Loquet",
       description:
         "Décide qui peut joindre quoi sur ton PC NixOS, et jusqu'à quand.",
-      logo: { src: "./src/assets/loquet.svg", alt: "" },
+      logo: { light: "./src/assets/loquet.svg", dark: "./src/assets/loquet-jaune.svg", alt: "" },
       favicon: "/favicon.svg",
       // L'anglais viendra sous /en/, sans changer les adresses françaises.
       defaultLocale: "root",
