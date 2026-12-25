@@ -34,6 +34,7 @@ Avant de finir un changement dans `src/`, `nix/`, `relay/` ou `android/` qu'un u
   ```sh
   ./recolter.sh    # dans les deux langues, une vingtaine de minutes, puis relis le diff
   ```
+- Les images des README en sont tirées : `./images-readme.sh`, après `pnpm build`.
 
 ## Lancer
 

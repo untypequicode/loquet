@@ -1,5 +1,7 @@
 # Loquet
 
+[![The Loquet logo: open your PC to a friend, not to the whole Internet](docs/images/banner.en.png)](https://loquet.untypequicode.fr/en/)
+
 **Decide who can reach what on your NixOS machine, through WireGuard and Tailscale.**
 
 **[loquet.untypequicode.fr](https://loquet.untypequicode.fr/en/)**: the documentation, with diagrams and use cases · [Français](README.fr.md)
@@ -24,9 +26,9 @@ You want to show a friend the site you are building, host a game for the evening
 
 It also filters the ports published by Docker, warns you with a notification 5 minutes before an opening ends, imports existing WireGuard configs, and exports a group as Nix code.
 
-| Opening a sensitive access | The emergency cut |
+| Opening a group | The emergency cut |
 |---|---|
-| ![The opening window warns that SSH is sensitive](docs/images/open.en.png) | ![Every group is shown as cut](docs/images/lockdown.en.png) |
+| ![The opening window says who will reach what, and until when](docs/images/open.en.png) | ![Every group is shown as cut](docs/images/lockdown.en.png) |
 
 ## Install
 
