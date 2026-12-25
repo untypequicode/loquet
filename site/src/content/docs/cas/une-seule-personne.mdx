@@ -1,0 +1,90 @@
+---
+title: Ouvrir à une seule personne
+description: Un seul membre, ou un seul port, sans ouvrir tout le groupe.
+outil: cible
+moteur:
+  titre: "Ouvrir un port à une seule personne"
+  description: "N’ouvre qu’un port, ou qu’une personne d’un groupe, sans donner d’accès aux autres. Les commandes, leur résultat, et comment refermer la bonne partie."
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+
+Ton groupe « jeux » contient Bob et Chloé, et autorise Minecraft et ton site. Ce soir, tu ne veux ouvrir qu'une partie de tout cela.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Minecraft", port: "25565", passe: true, mot: "ouvert pour lui" },
+    { quoi: "Ton site", port: "8080", passe: true, mot: "ouvert pour lui" },
+  ]}
+/>
+<Passage
+  qui="Chloé"
+  acces={[
+    { quoi: "Minecraft", port: "25565", passe: false, mot: "pas pour elle" },
+    { quoi: "Ton site", port: "8080", passe: false, mot: "pas pour elle" },
+  ]}
+/>
+
+<EnBref
+  qui="La personne nommée après --member, ou tout le groupe"
+  quoi="L'autorisation nommée, ou toutes"
+  moi="Tout chez elle, sauf si tu n'ouvres qu'un port entrant"
+  duree="Comme toute ouverture : 2 heures si tu ne dis rien"
+  annuler="la même commande, avec close à la place de open"
+/>
+
+## Une seule personne
+
+```sh
+loquet open jeux --member bob --for 30min
+```
+
+<Sortie nom="seul-membre" titre="loquet status" parties={["jeux"]} />
+
+## Une seule chose
+
+Écris l'autorisation comme dans `permission add` :
+
+```sh
+loquet open jeux in tcp 8080 --for 30min
+```
+
+<Sortie nom="seul-port" titre="loquet status" parties={["jeux"]} />
+
+Minecraft est autorisé dans le groupe, mais il n'est pas ouvert. `loquet check bob 25565` le dit :
+
+<Sortie nom="seul-port-check" />
+
+## Les deux à la fois
+
+```sh
+loquet open jeux --member bob in tcp 8080
+```
+
+## Autoriser pour une seule personne
+
+Plus haut, l'autorisation vaut pour tout le groupe, et tu n'en ouvres qu'une partie. Tu peux aussi donner une autorisation à une seule personne, pour de bon :
+
+```sh
+loquet permission add jeux --member bob in tcp 5173
+```
+
+Quand tu ouvres tout le groupe, seul Bob joint alors ce port. Ses droits à lui s'ajoutent à ceux du groupe.
+
+## Fermer une partie
+
+Ferme ce que tu as ouvert, tel que tu l'as ouvert :
+
+```sh
+loquet close jeux --member bob
+loquet close jeux in tcp 8080
+loquet close jeux              # tout, quoi que tu aies ouvert
+```
+
+Si tu as ouvert tout le groupe, tu ne peux pas en refermer un morceau :
+
+<Sortie nom="partie-plus-large" titre="loquet close jeux in tcp 8080" />

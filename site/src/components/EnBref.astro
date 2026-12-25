@@ -1,0 +1,53 @@
+---
+/** Les cinq questions auxquelles chaque cas répond. */
+import { langueDe } from "../langue";
+
+interface Props {
+  qui: string;
+  quoi: string;
+  moi: string;
+  duree: string;
+  annuler: string;
+}
+const { qui, quoi, moi, duree, annuler } = Astro.props;
+const questions = {
+  fr: ["Qui peut entrer ?", "Que joint-il ?", "Et moi, chez lui ?", "Jusqu’à quand ?", "Pour annuler"],
+  en: ["Who can get in?", "What do they reach?", "And me, on their side?", "Until when?", "To undo it"],
+}[langueDe(Astro)];
+const lignes = [qui, quoi, moi, duree].map((reponse, i) => [questions[i], reponse]);
+---
+
+<dl class="en-bref not-content" data-pagefind-ignore>
+  {lignes.map(([question, reponse]) => <div><dt>{question}</dt><dd>{reponse}</dd></div>)}
+  <div class="annuler"><dt>{questions[4]}</dt><dd>{annuler.startsWith("loquet") ? <code>{annuler}</code> : annuler}</dd></div>
+</dl>
+
+<style>
+  .en-bref {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+    gap: 1.25rem 2rem;
+    margin: 1.75rem 0;
+    padding: 1.4rem 1.6rem;
+    border-radius: 1rem;
+    background: var(--panneau);
+  }
+  dt {
+    font-size: var(--sl-text-sm);
+    color: var(--sl-color-gray-3);
+  }
+  dd {
+    margin: 0.15rem 0 0;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--sl-color-white);
+  }
+  .annuler {
+    grid-column: 1 / -1;
+  }
+  code {
+    font-size: 0.95em;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+</style>

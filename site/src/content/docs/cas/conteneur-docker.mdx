@@ -1,0 +1,74 @@
+---
+title: Ouvrir un conteneur
+description: Un port publié par Docker suit exactement les mêmes règles que les autres.
+outil: conteneur
+moteur:
+  titre: "Partager un conteneur Docker, sans l’exposer"
+  description: "Docker publie ses ports sans prévenir le pare-feu. Avec Loquet, ils restent bloqués sur tes liens WireGuard, et tu les ouvres à la bonne personne."
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+
+D'habitude, un port publié par Docker passe à côté du pare-feu, et devient visible sans que tu le saches. Sur tes liens, Loquet le bloque comme le reste, jusqu'à ce que tu l'ouvres.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Conteneur web", port: "8080", passe: true, mot: "ouvert 2 h" },
+    { quoi: "Conteneur base", port: "5432", passe: false, mot: "fermé" },
+  ]}
+/>
+
+<EnBref
+  qui="Les membres du groupe"
+  quoi="Le port publié que tu autorises, pas les autres conteneurs"
+  moi="Tout chez eux, comme d'habitude"
+  duree="Deux heures si tu ne dis rien"
+  annuler="loquet close relais"
+/>
+
+## Publier le port
+
+Le conteneur doit publier son port sur ton PC :
+
+```yaml title="compose.yaml"
+services:
+  web:
+    image: nginx
+    ports:
+      - "8080:80"
+```
+
+C'est le **premier** numéro qui compte pour Loquet : 8080, celui de ton PC.
+
+## Ouvrir
+
+```sh
+loquet permission add relais in tcp 8080
+loquet open relais
+```
+
+Bob ouvre `http://10.20.0.2:8080`, avec ton adresse donnée par `loquet link list`.
+
+## Pourquoi « impossible à dire » ?
+
+```sh
+loquet check bob 8080
+```
+
+<Sortie nom="docker-check" />
+
+L'accès est bien ouvert. Mais c'est le conteneur qui répond, et Loquet ne voit pas dedans. Vérifie-le toi-même depuis ton PC :
+
+```sh
+curl http://localhost:8080
+```
+
+## Les pièges
+
+- **`127.0.0.1:8080:80`** : le port n'est publié que pour ton PC. Bob ne peut pas le joindre, même ouvert. Retire `127.0.0.1:`.
+- **Sur ton réseau local**, Docker publie toujours sans demander : Loquet ne s'occupe que de tes liens. Pour l'éviter, garde `127.0.0.1:` et n'ouvre pas ce port à d'autres.
+- **Docker sans root, Swarm et Podman** ne sont pas testés avec Loquet.

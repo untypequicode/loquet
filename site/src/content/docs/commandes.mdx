@@ -1,0 +1,190 @@
+---
+title: Toutes les commandes
+description: Ce que fait chacune, un exemple, et si elle demande ton mot de passe.
+outil: liste
+moteur:
+  titre: "Toutes les commandes de Loquet, avec des exemples"
+  description: "La référence de la commande loquet : ouvrir, fermer, partager, inviter, importer un lien WireGuard. Pour chacune, son effet, un exemple et le mot de passe."
+---
+
+import Sortie from "../../components/Sortie.astro";
+
+`loquet --help` affiche la liste courte dans ton terminal.
+
+## Lire une commande
+
+- `<groupe>` : à remplacer par le nom de ton groupe, sans les chevrons.
+- `[--for <durée>]` : facultatif, sans les crochets.
+- `|` : l'un ou l'autre.
+- Une durée s'écrit `30min`, `2h`, `1h30` ou `1j`.
+- Un port s'écrit `80`, ou `3000-3999` pour une plage.
+- Un nom avec une espace se met entre guillemets : `"Site de dev"`.
+
+Une commande qui réussit n'affiche souvent rien. Quand ton mot de passe est demandé, c’est écrit en gras.
+
+## Voir
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet` | Ouvre [l'interface](/interface/) dans le terminal |
+| `loquet status` | Montre les groupes, ce qui est ouvert, et le temps qui reste |
+| `loquet check <membre> [tcp\|udp] <port>` | Dit si cette personne joint ce port chez toi, et sinon pourquoi |
+| `loquet --version` | La version installée |
+
+`status`, `check`, `vpn` et `share list` acceptent `--json`, pour les scripts. `check` rend le code 0 pour oui, 1 pour non, 2 sans réponse.
+
+## Ouvrir et fermer
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet open <groupe>` | Ouvre tout le groupe pour 2 heures. **Mot de passe** si un accès est sensible |
+| `loquet extend <groupe>` | Ajoute 30 minutes à une ouverture en cours. **Mot de passe** si un accès est sensible |
+| `loquet close <groupe>` | Ferme, et coupe les échanges en cours |
+
+Tu peux préciser :
+
+| Ajout | Effet |
+| --- | --- |
+| `--for 1h30` | La durée. Avec `open` et `extend` |
+| `--until-reboot` | Sans heure de fin, jusqu'au redémarrage. Avec `open` |
+| `--member bob` | Cette personne seulement |
+| `in tcp 8080`, `in Minecraft` | Cette autorisation seulement |
+
+```sh
+loquet open jeux --member bob in Minecraft --for 3h
+```
+
+Voir [Ouvrir à une seule personne](/cas/une-seule-personne/) et [les durées](/comprendre/durees/).
+
+## Tout couper
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet lockdown` | Coupe tous les groupes, même après un redémarrage |
+| `loquet lockdown --lift` | Lève la coupure. **Mot de passe** |
+
+Voir [Tout couper](/cas/tout-couper/).
+
+## Partager un fichier
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet share <chemin> --with <qui> [--for <durée>]` | Sert un fichier ou un dossier en lecture seule, et donne l'adresse |
+| `loquet share list` | Montre les partages en cours |
+| `loquet share extend [<numéro ou nom>] [--for <durée>]` | Ajoute du temps |
+| `loquet share stop [<numéro ou nom>]` | Arrête, téléchargements compris |
+
+`<qui>` est un membre, un groupe, une de tes machines, ou `mes-pc`. Si un membre et un groupe ont le même nom, écris `--member` ou `--group` à la place de `--with`. Voir [Donner un fichier](/cas/donner-un-fichier/).
+
+## Groupes
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet group add <groupe>` | Crée un groupe, éteint |
+| `loquet group rename <groupe> <nouveau nom>` | Change son nom |
+| `loquet group link <groupe> <lien>` | Choisit le lien par lequel on joint ses membres. Inutile s'il n'y en a qu'un |
+| `loquet group remove <groupe>` | Supprime le groupe, et coupe ses accès |
+
+## Membres
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet member add <groupe> <membre>` | Ajoute une personne. **Mot de passe** |
+| `loquet member remove <groupe> <membre>` | La retire de ce groupe |
+| `loquet member primary <membre> <appareil>` | Choisit la machine où mène le nom de la personne |
+
+Voir [Retirer quelqu'un](/cas/retirer-quelquun/).
+
+## Appareils
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet device add <membre> <appareil> <adresse>...` | Ajoute une machine, ou des adresses à une machine connue |
+| `loquet device rename <membre> <appareil> <nouveau nom>` | Change son nom |
+| `loquet device remove <membre> <appareil> [<adresse>...]` | Retire la machine, ou seulement ces adresses |
+| `loquet device attach <membre> <appareil> <appareil partagé>` | Associe un appareil partagé par Tailscale |
+| `loquet device detach <membre> <appareil>` | Retire son lien Tailscale |
+| `loquet device prefer <membre> <appareil> wireguard\|tailscale` | Choisit le lien que suit son nom |
+
+Avec un relais, les appareils s'ajoutent tout seuls : tu n'as pas besoin de `device add`.
+
+## Autorisations
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet permission add <groupe> [--member <membre>] in\|out <cible>` | Autorise un port ou un service |
+| `loquet permission remove <groupe> [--member <membre>] in\|out <cible>` | Retire cette autorisation, et coupe ce qui l'utilisait |
+
+`in` est ce qui entre chez toi, `out` ce qui sort : voir [Entrant et sortant](/comprendre/sens/). La cible est un port ou un service :
+
+```sh
+loquet permission add travail in tcp 3000
+loquet permission add travail in tcp 3000-3999 --except 3773
+loquet permission add travail in "Site de dev"
+loquet permission add travail out all        # tout permettre en sortie
+```
+
+## Services
+
+Un service est un nom donné à des ports, utilisable dans tous les groupes.
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet service list` | Montre le catalogue |
+| `loquet service add <service> tcp\|udp <port>...` | Crée un service, ou lui ajoute des ports |
+| `loquet service remove <service> [tcp\|udp <port>...]` | Supprime le service, ou seulement ces ports, écrits comme dans `service list` |
+| `loquet service mark <service>` | Le traite comme un accès sensible |
+| `loquet service unmark <service>` | Annule cela. **Mot de passe** |
+
+<Sortie nom="services" titre="Les services fournis" />
+
+## Liens
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet import <fichier> [--name <nom>]` | Crée un lien depuis une config WireGuard |
+| `loquet link list` | Montre tes liens, avec ton adresse sur chacun |
+| `loquet link remove <lien> [--force]` | Oublie un lien et sa clé. `--force` sert si le relais n'existe plus |
+
+Voir [Importer une config WireGuard](/cas/importer-wireguard/).
+
+## Relais
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet relay join` | Demande un code et accepte l'invitation. **Mot de passe** si elle vient d'une personne |
+| `loquet relay invite <membre> [--for <durée>]` | Donne un code qui sert une fois, pendant 24 h. **Mot de passe** |
+| `loquet relay phone <membre>` | Affiche un QR code pour l'application WireGuard. **Mot de passe** |
+| `loquet relay cancel <membre>` | Annule une invitation en attente |
+| `loquet relay list` | Montre les relais, leurs membres et les invitations |
+
+Options : `--group <groupe>` choisit le groupe, `--relay <lien>` le relais si tu en as plusieurs. Avec `join`, `--member` et `--name` choisissent le nom de la personne et celui du lien.
+
+Voir [Inviter un ami](/cas/inviter-un-ami/) et [Relier un téléphone](/cas/relier-un-telephone/).
+
+### Sur le serveur du relais
+
+À lancer dans le dossier `relay`, après `docker compose exec loquet-relay` :
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet-relay invite` | Donne un code pour un PC qui administrera le relais |
+| `loquet-relay show` | Montre qui est relié à qui |
+
+## Tunnel complet
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet vpn on <lien>` | Fait passer tout Internet par ce lien. **Mot de passe** la première fois, pour un lien importé |
+| `loquet vpn off` | Revient à la normale |
+| `loquet vpn` | Montre l'état, et les liens qui peuvent servir |
+
+Voir [Tout passer par un serveur](/cas/tout-internet/).
+
+## NixOS
+
+| Commande | Ce qu'elle fait |
+| --- | --- |
+| `loquet export-nix <groupe>` | Écrit le code qui rend ce groupe permanent |
+
+Voir [Garder un accès ouvert](/cas/acces-permanent/) et [les options NixOS](/nixos/).

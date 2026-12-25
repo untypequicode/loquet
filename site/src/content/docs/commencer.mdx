@@ -1,0 +1,138 @@
+---
+title: Commencer
+description: Installer Loquet, relier ton PC à celui d'un ami par un relais, et comprendre ce qui est ouvert à la fin.
+outil: depart
+moteur:
+  titre: "Installer Loquet sur NixOS et relier deux PC"
+  description: "Installe Loquet sur NixOS, lance un relais WireGuard avec Docker et invite un ami avec un code. En cinq étapes, sans toucher à ta box ni écrire de clé."
+---
+
+import { Steps } from "@astrojs/starlight/components";
+import Demo from "../../components/Demo.astro";
+import Passage from "../../components/Passage.astro";
+import Sortie from "../../components/Sortie.astro";
+import Etapes from "../../components/Etapes.astro";
+
+À la fin de cette page, ton PC et celui de Bob sont reliés, et **rien n'est encore ouvert**. Tu choisiras ensuite ce que Bob peut joindre.
+
+## Ce qu'il te faut
+
+- Ton PC, sous NixOS, avec une configuration en flake.
+- Un petit serveur avec une adresse publique et Docker, pour le relais. Si un ami a déjà un relais, demande-lui une invitation et passe l'étape 2.
+- Bob, avec Loquet sur son PC NixOS. S'il n'a qu'un téléphone ou un autre système, l'application WireGuard lui suffit, avec `loquet relay phone bob` à la place des étapes 4 et 5.
+
+## Pourquoi un relais
+
+Ta box et celle de Bob refusent ce qui arrive d'Internet. Aucun des deux PC ne peut donc appeler l'autre. Le relais est un point de rendez-vous : chaque PC sort vers lui, et il fait passer les paquets de l'un à l'autre.
+
+<Etapes
+  noeuds={[
+    { nom: "Ton PC", note: "chez toi, derrière ta box" },
+    { nom: "Le relais", note: "sur un serveur, ne peut rien lire", relais: true },
+    { nom: "Le PC de Bob", note: "chez Bob, derrière sa box" },
+  ]}
+  traits={["chiffré", "chiffré"]}
+  legende="Le chiffrement va d'un PC à l'autre. Le relais transmet des paquets qu'il ne peut pas ouvrir, et ne décide d'aucun accès."
+/>
+
+## Les étapes
+
+<Steps>
+
+1. **Installe Loquet sur ton PC**
+
+   Ajoute Loquet à ta flake, puis remplace `alice` par le nom de ton compte :
+
+   ```nix title="flake.nix"
+   {
+     inputs.loquet.url = "github:untypequicode/loquet";
+
+     outputs = { nixpkgs, loquet, ... }: {
+       nixosConfigurations.mon-pc = nixpkgs.lib.nixosSystem {
+         modules = [
+           ./configuration.nix
+           loquet.nixosModules.default
+           {
+             services.loquet = {
+               enable = true;
+               users = [ "alice" ]; # les comptes qui peuvent utiliser `loquet`
+             };
+           }
+         ];
+       };
+     };
+   }
+   ```
+
+   Reconstruis ton système, puis **ferme et rouvre ta session**. Sans cela, la commande `loquet` te répond que ton compte n'a pas le droit.
+
+2. **Lance le relais sur ton serveur**
+
+   Remplace `relay.example.org` par le nom ou l'adresse de ton serveur, et ouvre son port UDP 51877 :
+
+   ```sh
+   git clone https://github.com/untypequicode/loquet
+   cd loquet/relay
+   echo LOQUET_RELAY_ENDPOINT=relay.example.org > .env
+   docker compose up -d
+   docker compose exec loquet-relay loquet-relay invite
+   ```
+
+   La dernière commande affiche un code qui commence par `loquet1-`. Il est pour ton PC.
+
+3. **Fais entrer ton PC sur le relais**
+
+   Sur ton PC, lance cette commande et colle le code :
+
+   ```sh
+   loquet relay join
+   ```
+
+   ```text title="Résultat"
+   Ce PC est sur le relais, par le lien « lq-relais ».
+   Tu peux inviter quelqu'un avec « loquet relay invite <membre> ».
+   ```
+
+4. **Invite Bob**
+
+   ```sh
+   loquet relay invite bob
+   ```
+
+   Loquet demande ton mot de passe, puis affiche un autre code. Il sert une seule fois, pendant 24 heures. Envoie-le à Bob par un moyen sûr : la première personne qui s'en sert prend sa place.
+
+5. **Bob entre à son tour**
+
+   Sur son PC, Bob lance `loquet relay join`, colle le code et tape son mot de passe :
+
+   ```text title="Chez Bob"
+   « relais-mon-pc » est maintenant un membre. Rien ne lui est ouvert : choisis ce qu'il peut joindre avec « loquet permission add ».
+   ```
+
+</Steps>
+
+<Demo scene="commencer-toi" titre="Les étapes 3 et 4 sur ton PC" affiche={8} />
+
+## Où en es-tu ?
+
+`loquet status` montre ton nouveau groupe, `relais`, avec Bob dedans :
+
+<Sortie nom="statut-debut" titre="loquet status" parties={["relais"]} />
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Tout ton PC", passe: false, mot: "rien d'autorisé" },
+    { quoi: "Tout le sien", passe: false, mot: "groupe éteint", sens: "sortant" },
+  ]}
+/>
+
+- **Entrant** est ce que Bob peut joindre chez toi. Pour l'instant, rien.
+- **Sortant** est ce que ton PC peut joindre chez Bob. Loquet ne t'y limite pas, mais seulement quand le groupe est ouvert.
+- **Éteint** veut dire que rien ne passe, dans aucun sens, même ce qui est autorisé.
+
+Pour laisser passer quelque chose, il faut donc toujours deux choses : une **autorisation**, qui dit quoi, et une **ouverture**, qui dit jusqu'à quand.
+
+## La suite
+
+Ouvre une première chose à Bob : [montre-lui le site que tu développes](/cas/montrer-mon-site/).

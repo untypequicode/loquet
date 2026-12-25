@@ -1,0 +1,58 @@
+---
+title: Les accès sensibles
+description: Pourquoi Loquet demande parfois ton mot de passe, et quand.
+outil: cle
+moteur:
+  titre: "SSH, bases de données : les accès sensibles"
+  description: "Pourquoi Loquet demande ton mot de passe pour ouvrir SSH, MySQL ou un bureau à distance, et les limite à 8 heures. La liste des ports concernés."
+---
+
+import Sortie from "../../../components/Sortie.astro";
+
+Certains ports donnent beaucoup de pouvoir : avec SSH, on commande ton PC. Avec une base de données, on lit tout ce qu'elle contient. Loquet les appelle des **accès sensibles**, et les traite à part :
+
+- ton **mot de passe** est demandé à chaque ouverture et à chaque prolongation ;
+- ils s'ouvrent pour **8 heures au maximum**, prolongations comprises.
+
+## Lesquels ?
+
+<Sortie nom="services" titre="loquet service list" />
+
+Loquet les reconnaît **à leur port**, pas à leur nom. Si tu autorises la plage 3000-4000, il voit que MySQL, au port 3306, est dedans, et te prévient.
+
+Pour garder une plage sans ses ports sensibles, retire-les par leur nom :
+
+```sh
+loquet permission add travail in tcp 3000-3999 --except MySQL --except "Bureau à distance" --except "T3 Code"
+```
+
+Le service « Site de dev », fourni avec Loquet, fait déjà ce tri :
+
+```sh
+loquet permission add travail in "Site de dev"
+```
+
+Seul ce qui entre chez toi peut être sensible. Ce que tu joins chez les autres ne l'est jamais.
+
+## Marquer le tien
+
+```sh
+loquet service add Blog tcp 4000
+loquet service mark Blog       # demandera le mot de passe
+loquet service unmark Blog     # le demande une dernière fois
+```
+
+## Quand le mot de passe est-il demandé ?
+
+| Tu fais | Mot de passe |
+| --- | --- |
+| Ouvrir ou prolonger un accès ordinaire | non |
+| Ouvrir ou prolonger un accès sensible | **oui, à chaque fois** |
+| Ajouter un membre, inviter, accepter une invitation, relier un téléphone | **oui** |
+| Lever la coupure d'urgence | **oui** |
+| Le premier `loquet vpn on` sur un lien importé | **oui** |
+| Fermer, retirer, tout couper | non |
+
+La règle est simple : **fermer est toujours facile, ouvrir en grand demande une preuve.**
+
+Sur un bureau graphique, c'est la fenêtre habituelle de ton système. Sinon, la question est posée dans le terminal.

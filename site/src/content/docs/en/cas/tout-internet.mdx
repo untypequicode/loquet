@@ -1,0 +1,105 @@
+---
+title: Send everything through a server
+description: At a café or a hotel, all your traffic goes through your home.
+outil: globe
+moteur:
+  titre: "Route all Internet traffic through a WireGuard VPN on NixOS"
+  description: "At a café or a hotel, send all your traffic through your home with WireGuard, DNS included. If the tunnel goes down, nothing goes around it."
+---
+
+import Demo from "../../../../components/Demo.astro";
+import EnBref from "../../../../components/EnBref.astro";
+import Etapes from "../../../../components/Etapes.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+On a Wi-Fi network you don't know, you can send all your Internet traffic through a server you trust, such as your home router. Loquet calls this a **full tunnel**.
+
+<Etapes
+  noeuds={[
+    { nom: "Your PC", note: "at the café" },
+    { nom: "Your home", note: "the WireGuard server", relais: true },
+    { nom: "Internet", note: "sees you as if you were at home" },
+  ]}
+  traits={["encrypted", "normal"]}
+/>
+
+<EnBref
+  qui="Nobody: this is a way out, not a way in"
+  quoi="Nothing. The tunnel opens no port on your PC"
+  moi="The whole Internet, through the server"
+  duree="Until vpn off, or a reboot"
+  annuler="loquet vpn off"
+/>
+
+## What you need
+
+A WireGuard configuration that accepts the whole Internet. Many home routers can create one. It contains this line:
+
+```ini
+AllowedIPs = 0.0.0.0/0
+```
+
+The Loquet relay **cannot** do this: it only forwards from one PC to another.
+
+## Import it, just once
+
+```sh
+loquet import ~/home.conf
+```
+
+<Sortie nom="import" />
+
+## Turn it on and off
+
+```sh
+loquet vpn on home        # the first time, asks for your password
+loquet vpn                # the current state
+loquet vpn off
+```
+
+<Sortie nom="vpn-actif" titre="loquet vpn" />
+
+<Demo scene="vpn" titre="Turning the full tunnel on, then off" affiche={5} />
+
+## If the server stops responding
+
+**The Internet is blocked**, on purpose, until the server comes back: nothing goes around the tunnel without you knowing. To get the Internet back right away, run `loquet vpn off`.
+
+Your friends and your own machines keep their connections. The lockdown, for its part, does not stop the tunnel.
+
+## Does the Wi-Fi ask you to sign in on a page?
+
+The tunnel keeps you from reaching that page. Turn it off, sign in to the Wi-Fi, then turn it back on.
+
+## Good to know
+
+- **IPv6**: if your server doesn't have it, it is blocked during the tunnel, so that it doesn't go around.
+- **Local network**: the printer and the NAS where you are stay reachable. A network that uses the same addresses as your home takes priority over yours.
+- **Downloads in progress**: they stop when you turn the tunnel on or off.
+
+## Start the link when you are away from home
+
+To reach the machines in your home when you are not there, a link can start everywhere except on your own network. Loquet recognizes that network by the address of your router and its MAC address:
+
+```nix
+services.loquet.links.wg-home = {
+  addresses = [ "10.91.0.2" ];
+  privateKeyFile = "/etc/secrets/wg-home.key";
+  server = {
+    publicKey = "…";
+    endpoint = "vpn.example.org:51820";
+  };
+  fullTunnel = {
+    allow = true;
+    dns = [ "10.91.0.1" ];
+    # allowLan = false;       cut the local network too
+    # onFailure = "direct";   let the Internet through if the tunnel goes down
+  };
+  startAwayFrom = {
+    gateway = "192.168.1.254";
+    mac = "00:00:5e:00:53:01";
+  };
+};
+```
+
+`startAwayFrom` starts the **link**. The whole Internet only goes through it after `loquet vpn on wg-home`.

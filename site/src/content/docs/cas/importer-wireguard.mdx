@@ -1,0 +1,86 @@
+---
+title: Importer une config WireGuard
+description: On t'a donné un fichier .conf ? Il devient un lien, avec sa clé protégée.
+outil: importer
+moteur:
+  titre: "Importer un fichier WireGuard .conf sur NixOS"
+  description: "Transforme un fichier .conf de WireGuard en lien Loquet : la clé est chiffrée pour ta machine et ses commandes sont ignorées. Puis ajoute tes amis."
+---
+
+import Demo from "../../../components/Demo.astro";
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+
+Un ami tient un serveur WireGuard, ou ta box en a un. Il te donne un fichier `.conf`. Loquet en fait un lien : tu choisis ensuite qui passe.
+
+<Passage
+  qui="Les autres"
+  acces={[
+    { quoi: "Ton PC", passe: false, mot: "rien d'ouvert" },
+  ]}
+/>
+
+<EnBref
+  qui="Personne : importer n'ouvre rien"
+  quoi="Rien, tant que tu n'as pas ouvert un groupe"
+  moi="Rien, tant qu'aucun groupe n'est ouvert"
+  duree="Le lien démarre avec un groupe ouvert, et s'arrête avec lui"
+  annuler="loquet link remove lq-maison"
+/>
+
+## Importer
+
+```sh
+loquet import ~/maison.conf
+```
+
+<Sortie nom="import" />
+
+Loquet dit ce qu'il a gardé et ce qu'il a changé :
+
+- la **clé** est chiffrée pour ta machine ;
+- les **commandes** du fichier (`PostUp`…) ne sont jamais lancées ;
+- le **DNS** ne sert que pendant un [tunnel complet](/cas/tout-internet/).
+
+Le nom vient de celui du fichier, avec `lq-` devant. Pour en choisir un autre : `--name amis`. Le fichier d'origine contient toujours ta clé en clair : dans un terminal, Loquet te propose de le supprimer.
+
+:::caution[N'utilise plus ce fichier ailleurs]
+Si `wg-quick` ou NetworkManager se servent de la même configuration, arrête-les. Une clé ne peut pas servir à deux liens à la fois.
+:::
+
+## Ajouter les autres
+
+Contrairement au relais, personne ne s'ajoute tout seul. Demande à chacun son adresse sur ce réseau, puis :
+
+```sh
+loquet group add travail
+loquet group link travail lq-maison       # inutile si tu n'as qu'un lien
+loquet member add travail emma            # demande ton mot de passe
+loquet device add emma pc-emma 10.91.0.9
+```
+
+Emma n'a rien à installer de plus : elle a déjà sa propre configuration WireGuard.
+
+## Ouvrir
+
+```sh
+loquet permission add travail in tcp 3000
+loquet open travail
+```
+
+## Voir ses liens
+
+```sh
+loquet link list
+```
+
+<Sortie nom="liens" />
+
+## Oublier un lien
+
+```sh
+loquet link remove lq-maison
+```
+
+Les groupes qui l'utilisent sont fermés, et sa clé est effacée de ton PC.

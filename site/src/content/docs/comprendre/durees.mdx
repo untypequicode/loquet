@@ -1,0 +1,70 @@
+---
+title: Quand ça s'ouvre et se ferme
+description: Combien de temps dure un accès, et ce qui l'arrête.
+outil: duree
+moteur:
+  titre: "Ouvrir un port pour une durée limitée"
+  description: "Un accès Loquet dure 2 heures, puis se referme seul, même en veille ou si le programme plante. Comment le prolonger, l’arrêter ou le garder ouvert."
+---
+
+import Duree from "../../../components/Duree.astro";
+import Sortie from "../../../components/Sortie.astro";
+
+Une ouverture a toujours une fin. Sans rien préciser, elle dure **2 heures**.
+
+<Duree
+  moments={[
+    { quand: "Avant", quoi: "Le groupe est éteint. Rien ne passe.", ouvert: false },
+    { quand: "20 h 00", quoi: "loquet open jeux. Ce qui est autorisé passe.", ouvert: true },
+    { quand: "21 h 55", quoi: "Une notification propose 30 minutes de plus.", ouvert: true },
+    { quand: "22 h 00", quoi: "Tout se referme. Les parties en cours sont coupées.", ouvert: false },
+  ]}
+/>
+
+## Choisir la durée
+
+```sh
+loquet open jeux                  # 2 heures
+loquet open jeux --for 30min
+loquet open jeux --for 1h30
+loquet open jeux --until-reboot   # jusqu'au prochain redémarrage
+```
+
+## Donner plus de temps
+
+`extend` ajoute du temps à une ouverture en cours, sans rien couper. Sans durée, c'est 30 minutes :
+
+```sh
+loquet extend jeux --for 1h
+```
+
+Une ouverture terminée ne se prolonge pas : refais un `loquet open`. Sur un bureau graphique, une notification arrive 5 minutes avant la fin, avec un bouton pour prolonger.
+
+## Fermer plus tôt
+
+```sh
+loquet close jeux
+```
+
+Fermer ne demande jamais de mot de passe.
+
+## Et si…
+
+- **Je mets mon PC en veille ?** Le temps continue de compter. Au réveil, une ouverture dépassée est fermée.
+- **Je redémarre ?** Toutes les ouvertures sont perdues. Seuls les [groupes permanents](/cas/acces-permanent/) reviennent.
+- **Loquet plante ?** L'accès se ferme quand même à l'heure. L'échéance est dans le noyau de Linux, pas dans un programme.
+- **Je change l'heure du PC ?** Loquet compte le temps écoulé, et corrige l'échéance.
+
+## Ce qui ne passe pas par une ouverture
+
+| | Dure jusqu'à | Résiste à un redémarrage |
+| --- | --- | --- |
+| Une ouverture | l'heure prévue | non |
+| Un [partage de fichier](/cas/donner-un-fichier/) | l'heure prévue, ou ta déconnexion | non |
+| Un [groupe permanent](/cas/acces-permanent/) | sa fermeture | oui |
+| [Mes PC](/cas/relier-mes-pc/) | toujours | oui |
+| La [coupure d'urgence](/cas/tout-couper/) | sa levée | oui |
+
+`loquet status` montre le temps qui reste :
+
+<Sortie nom="minecraft-prolonge" titre="loquet status" parties={["jeux"]} />

@@ -18,6 +18,9 @@ jobs:
   code:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      checks: read
     outputs:
       shards: ${{ steps.shards.outputs.shards }}
     steps:
@@ -34,10 +37,23 @@ jobs:
         id: shards
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          # Ni un texte, ni l'application Android, ni le site ne changent ce que les VM testent.
-          if [ -n "$BASE" ] && ! git diff --name-only "$BASE"...HEAD | grep -qvE '^(android|site|docs)/|\.md$|^\.github/workflows/android\.yml$'; then
+          # Après une fusion, main a souvent exactement le contenu que la PR vient de tester.
+          if [ "$GITHUB_EVENT_NAME" = push ] && tested=$(git rev-parse -q --verify HEAD^2) && git diff --quiet HEAD^2 HEAD \
+            && [ "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tested/check-runs?check_name=ok" --jq '.check_runs[0].conclusion')" = success ]; then
             echo 'shards=[]' >> "$GITHUB_OUTPUT"
+            exit
+          fi
+          # Ni un texte, ni l'application Android, ni le site ne changent ce que les VM testent.
+          changed=$([ -z "$BASE" ] || git diff --name-only "$BASE"...HEAD)
+          if [ -n "$BASE" ] && ! grep -qvE '^(android|site|docs)/|\.md$|^\.github/workflows/android\.yml$' <<< "$changed"; then
+            # Sauf ces deux fichiers du site, comparés à ce que répond Loquet.
+            if grep -qE '^site/src/(content/docs/(en/)?commandes\.mdx|data/simulateur\.json)$' <<< "$changed"; then
+              echo 'shards=["docs docs-en"]' >> "$GITHUB_OUTPUT"
+            else
+              echo 'shards=[]' >> "$GITHUB_OUTPUT"
+            fi
             exit
           fi
           # Une machine pour cinq tests : chacune recompile Loquet.
@@ -72,18 +88,30 @@ jobs:
           done
           [ -z "$failed" ] || { echo "::error::Échec :$failed"; exit 1; }
 
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # Vérifie aussi les types. Rien n'est publié.
+      - run: docker build site
+
   # Le seul nom exigé pour fusionner : la liste des tests peut changer sans toucher aux réglages.
   ok:
-    needs: [code, vm]
+    needs: [code, vm, site]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - env:
           CODE: ${{ needs.code.result }}
+          SITE: ${{ needs.site.result }}
           VM: ${{ needs.vm.result }}
           SHARDS: ${{ needs.code.outputs.shards }}
         run: |
           [ "$CODE" = success ]
+          [ "$SITE" = success ]
           [ "$VM" = success ] || { [ "$VM" = skipped ] && [ "$SHARDS" = "[]" ]; }
 
   release:

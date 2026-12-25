@@ -437,7 +437,7 @@ in
         t.assertEqual(shows("closed")["OverlayIconName"], "")
         click("Tout Internet par wg-friends")
         pc.wait_until_succeeds("grep '\"OverlayIconName\": \"loquet-tunnel\"' /tmp/items", timeout=15)
-        # Le cadenas ne parle que des accès.
+        # Le logo ne parle que des accès.
         item = shows("closed")
         pc.succeed(f"test -s {item['IconThemePath']}/hicolor/scalable/apps/loquet-tunnel.svg")
         pc.wait_until_succeeds("grep 'Tunnel complet : wg-friends (actif)' /tmp/items", timeout=15)

@@ -1,0 +1,99 @@
+---
+title: Show my site to a friend
+description: Just one person opens the site you are building, for an hour, without putting it online.
+outil: site
+moteur:
+  titre: "Share a localhost site with a friend"
+  description: "Show the site you are building to just one person, without putting it online or opening your router. The commands, and the 127.0.0.1 trap with Vite or Astro."
+---
+
+import Demo from "../../../../components/Demo.astro";
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+import DonnerAdresse from "../../../../partages/donner-adresse.en.mdx";
+
+Bob opens the site you are building in his browser. Nothing goes online: he comes to see it directly on your PC.
+
+<Passage
+  qui="Bob"
+  acces={[
+    { quoi: "Your site", port: "5173", passe: true, mot: "for 1 h" },
+    { quoi: "Everything else", passe: false, mot: "closed" },
+  ]}
+/>
+
+<EnBref
+  qui="Bob, on all the devices you added for him"
+  quoi="Port 5173, nothing else"
+  moi="Nothing more: this opening only works from Bob to you"
+  duree="One hour, or until your PC restarts"
+  annuler="loquet close relais"
+/>
+
+**Before you start**, Bob must be connected to your PC: see [Getting started](/en/commencer/).
+
+## Open
+
+Find the port of your site, written at the end of its address. Here it is `5173`, as in `http://localhost:5173`.
+
+Permit Bob to reach this port. This command does not open anything yet:
+
+```sh
+loquet permission add relais --member bob in tcp 5173
+```
+
+Then open this access, for Bob only, for one hour:
+
+```sh
+loquet open relais --member bob in tcp 5173 --for 1h
+```
+
+`relais` is the name of the group Bob is in. Loquet creates it when you accept an invitation, and "relais" is French for relay. `in` means "from Bob to your PC". These two commands print nothing when all goes well.
+
+## Check before you send the address
+
+```sh
+loquet check bob 5173
+```
+
+The first time, you will probably see this:
+
+<Sortie nom="site-local" />
+
+Loquet lets Bob through, but your development server only answers your own PC. This is the usual setting for Vite, Astro and many others. Start it again and ask it to listen everywhere:
+
+```sh
+npm run dev -- --host
+```
+
+Run the check again:
+
+<Sortie nom="site-oui" />
+
+<Demo scene="site-ouvert" titre="The check, your address and the open access" affiche={6} />
+
+:::caution[Listening everywhere includes your home]
+With `--host`, your site also listens on your local network. By default, the NixOS firewall blocks this port there. If you turned the firewall off or opened this port yourself, the other devices in your home can see the site.
+:::
+
+## Give the address
+
+<DonnerAdresse adresse="http://10.20.0.2:5173" />
+
+## Extend or stop
+
+```sh
+loquet extend relais --member bob in tcp 5173 --for 30min   # more time
+loquet close relais                                         # stop now
+```
+
+`close relais` closes the whole group, not just your site. If you do nothing, the access closes after one hour. The permission is kept: next time, a single `loquet open` is enough.
+
+## Bob still sees nothing?
+
+1. `loquet check bob 5173` says no: the next line tells you why.
+2. `loquet check` says yes: the block is on Bob's side. If he has Loquet, his group is probably off. Otherwise, his WireGuard app may not be turned on.
+3. Bob sees "Blocked request": your server refuses names it does not know. Use the numeric address instead of a name.
+
+Is your site a simple page or a folder of files? [Give a file](/en/cas/donner-un-fichier/) is faster: there is no server to start.

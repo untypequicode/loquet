@@ -1,0 +1,86 @@
+---
+title: Import a WireGuard config
+description: Someone gave you a .conf file? It becomes a link, with its key protected.
+outil: importer
+moteur:
+  titre: "Import a WireGuard .conf file on NixOS"
+  description: "Turn a WireGuard .conf file into a Loquet link: the key is encrypted for your machine and its commands are ignored. Then add your friends."
+---
+
+import Demo from "../../../../components/Demo.astro";
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+A friend runs a WireGuard server, or your router has one. You are given a `.conf` file. Loquet turns it into a link: you then choose who gets through.
+
+<Passage
+  qui="The others"
+  acces={[
+    { quoi: "Your PC", passe: false, mot: "nothing open" },
+  ]}
+/>
+
+<EnBref
+  qui="Nobody: importing opens nothing"
+  quoi="Nothing, until you open a group"
+  moi="Nothing, as long as no group is open"
+  duree="The link starts with an open group, and stops with it"
+  annuler="loquet link remove lq-home"
+/>
+
+## Import
+
+```sh
+loquet import ~/home.conf
+```
+
+<Sortie nom="import" />
+
+Loquet tells you what it kept and what it changed:
+
+- the **key** is encrypted for your machine;
+- the **commands** in the file (`PostUp`…) are never run;
+- the **DNS** is only used during a [full tunnel](/en/cas/tout-internet/).
+
+The name comes from the file name, with `lq-` in front. To choose another one: `--name friends`. The original file still contains your key in clear text: in a terminal, Loquet offers to delete it.
+
+:::caution[Stop using this file anywhere else]
+If `wg-quick` or NetworkManager use the same configuration, stop them. A key cannot serve two links at once.
+:::
+
+## Add the others
+
+Unlike with a relay, nobody gets added by themselves. Ask each person for their address on this network, then:
+
+```sh
+loquet group add work
+loquet group link work lq-home            # not needed if you have only one link
+loquet member add work emma               # asks for your password
+loquet device add emma emma-pc 10.91.0.9
+```
+
+Emma has nothing more to install: she already has her own WireGuard configuration.
+
+## Open
+
+```sh
+loquet permission add work in tcp 3000
+loquet open work
+```
+
+## See your links
+
+```sh
+loquet link list
+```
+
+<Sortie nom="liens" />
+
+## Forget a link
+
+```sh
+loquet link remove lq-home
+```
+
+The groups that use it are closed, and its key is erased from your PC.

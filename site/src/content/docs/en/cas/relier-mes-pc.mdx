@@ -1,0 +1,108 @@
+---
+title: Connect my own PCs
+description: Your desktop, your laptop. Everything is open between them, all the time.
+outil: pcs
+moteur:
+  titre: "Connect your desktop and laptop with WireGuard"
+  description: "Connect your own NixOS machines over WireGuard or Tailscale, with everything open between them. The full configuration for both sides, keys included."
+---
+
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+Your machines do not need to be wary of each other. **Own devices** is a separate group where everything passes, both ways, with nothing to open.
+
+<Passage
+  chez="Your desktop"
+  qui="Laptop"
+  acces={[
+    { quoi: "The whole desktop", passe: true, mot: "always" },
+    { quoi: "The whole laptop", passe: true, mot: "always", sens: "sortant" },
+  ]}
+/>
+
+<EnBref
+  qui="Your machines, declared in NixOS or on your Tailscale account"
+  quoi="Everything, including SSH"
+  moi="Everything too"
+  duree="Always, even during a lockdown"
+  annuler="remove the machine from ownDevices, then rebuild the system"
+/>
+
+:::caution[Your machines only]
+If one of them is stolen or hacked, it has access to all the others. Never put a friend's PC here: invite them as a member.
+:::
+
+## With Tailscale
+
+Nothing to do: with `services.tailscale.enable`, the machines on your account join by themselves. Machines that someone shares with you never do.
+
+## With WireGuard, with nothing in between
+
+One of the two machines waits, the other calls it. Here, the laptop calls your desktop computer, named `tower`, at home.
+
+**1. Create a key on each machine**
+
+```sh
+sudo sh -c 'umask 077; mkdir -p /etc/secrets; wg genkey > /etc/secrets/wg-own.key'
+sudo sh -c 'wg pubkey < /etc/secrets/wg-own.key'    # the public key, to give to the other one
+```
+
+`wg` is in the `wireguard-tools` package. The private key stays on its machine, and is never written in your configuration.
+
+**2. On the desktop, which waits**
+
+```nix
+services.loquet = {
+  links.wg-laptop = {
+    addresses = [ "10.77.0.1" ];
+    privateKeyFile = "/etc/secrets/wg-own.key";
+    listenPort = 51821;
+    server.publicKey = "the laptop's public key";
+  };
+  ownDevices.laptop = {
+    link = "wg-laptop";
+    addresses = [ "10.77.0.2" ];
+  };
+};
+# Loquet does not open this port: it is up to you to say where it can be reached from.
+networking.firewall.interfaces.enp3s0.allowedUDPPorts = [ 51821 ];
+```
+
+Replace `enp3s0` with your network interface, shown by `ip address`.
+
+**3. On the laptop, which calls**
+
+```nix
+services.loquet = {
+  links.wg-tower = {
+    addresses = [ "10.77.0.2" ];
+    privateKeyFile = "/etc/secrets/wg-own.key";
+    server = {
+      publicKey = "the desktop's public key";
+      endpoint = "192.168.1.20:51821";    # the desktop's address at home
+    };
+  };
+  ownDevices.tower = {
+    link = "wg-tower";
+    addresses = [ "10.77.0.1" ];
+  };
+};
+```
+
+**4. Rebuild both systems, then check**
+
+```sh
+loquet status
+```
+
+<Sortie nom="nixos-statut" titre="On the desktop" parties={["Own devices"]} />
+
+You then reach the desktop from the laptop by its name: `ssh tower`, or `http://tower:3000`.
+
+## What about away from home?
+
+The address `192.168.1.20` only exists at home. Elsewhere, the desktop must be reachable from the Internet: a port opened in your router, or a domain name that leads to your home.
+
+Otherwise, the relay works too, but differently: your laptop becomes a **member**, with only what you open. Run `loquet relay invite laptop` on the desktop, then `loquet relay join` on the laptop.

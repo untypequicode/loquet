@@ -1,0 +1,91 @@
+---
+title: Which link to choose
+description: Four ways to connect two machines, and how to find yours.
+outil: lien
+moteur:
+  titre: "Relay, direct WireGuard or Tailscale: which to choose?"
+  description: "Four ways to connect two PCs behind home routers: encrypted relay, imported WireGuard config, direct link or Tailscale. Benefits, limits and diagrams."
+---
+
+import Etapes from "../../../../components/Etapes.astro";
+
+The link is the path between your PC and the others. It changes nothing about your choices: whatever the link, everything is closed until you open something.
+
+| Your situation | The right link |
+| --- | --- |
+| You want to connect friends, and you have a small server | **The relay** |
+| You were given a WireGuard file, for example from a home router | **An imported config** |
+| Your two machines can reach each other, at home for example | **A direct link** |
+| You already use Tailscale | **Tailscale**, still experimental |
+
+If in doubt, take the relay: it is the path this documentation follows.
+
+## The relay
+
+<Etapes
+  noeuds={[
+    { nom: "Your PC", note: "behind your router" },
+    { nom: "The relay", note: "on a public server", relais: true },
+    { nom: "Bob's PC", note: "behind his router" },
+  ]}
+  traits={["encrypted", "encrypted"]}
+/>
+
+- **You need** a server with a public address, Docker and one UDP port.
+- **Benefit**: no router to set up, and a simple code to invite someone.
+- **Limit**: everything goes through the server, so its speed and its distance matter.
+- It cannot read anything. It only sees which PCs talk to each other, and how much.
+
+Set it up: [Get started](/en/commencer/).
+
+## An imported WireGuard config
+
+<Etapes
+  noeuds={[
+    { nom: "Your PC", note: "with the file you received" },
+    { nom: "The WireGuard server", note: "at home or at a friend's", relais: true },
+    { nom: "The others", note: "connected to the same server" },
+  ]}
+  traits={["encrypted", "encrypted"]}
+  legende="Here, the server decrypts, then encrypts again: the person who runs it can see what goes through."
+/>
+
+- **You need** a `.conf` file, given to you by the person who runs the server.
+- **Benefit**: nothing more to install. This link can also [carry all your Internet traffic](/en/cas/tout-internet/).
+- **Limit**: you add each friend's address by hand.
+
+Set it up: [Import a WireGuard config](/en/cas/importer-wireguard/).
+
+## A direct link
+
+<Etapes
+  noeuds={[
+    { nom: "Your laptop", note: "it calls" },
+    { nom: "Your desktop PC", note: "it waits, on an open port" },
+  ]}
+  traits={["encrypted"]}
+/>
+
+- **You need** one of the two machines to be reachable, and the link written in your NixOS configuration.
+- **Benefit**: the fastest, with nothing in between.
+- **Limit**: no invitation codes. It is mostly for your own machines.
+
+Set it up: [Connect my own PCs](/en/cas/relier-mes-pc/).
+
+## Tailscale
+
+- **You need** a Tailscale account, and `services.tailscale.enable` in NixOS.
+- **Benefit**: your machines find each other by themselves, and join Own devices.
+- **Limit**: it is tested in virtual machines, not yet with real accounts.
+
+Set it up: [Use Tailscale](/en/cas/tailscale/).
+
+## Several links at once
+
+You can have several. Each group is reached through one link. If there is more than one, choose the group's:
+
+```sh
+loquet group link work lq-home
+```
+
+`loquet link list` shows the names of your links.

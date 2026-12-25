@@ -1,0 +1,57 @@
+---
+title: L'interface
+description: Tout faire au clavier, sans retenir les commandes.
+outil: ecran
+moteur:
+  titre: "L’interface en terminal de Loquet et ses touches"
+  description: "Ouvre un accès, partage un fichier ou coupe tout au clavier, sans retenir de commande. Les touches, les signes et l’icône pour la barre du bureau."
+---
+
+import Demo from "../../components/Demo.astro";
+
+```sh
+loquet
+```
+
+Sans rien derrière, `loquet` ouvre l'interface dans ton terminal. À gauche, tes groupes. À droite, le détail de celui que tu as choisi.
+
+<Demo scene="accueil" titre="Ouvrir un groupe pour 2 heures, le fermer, puis tout couper" affiche={9} />
+
+## Les touches
+
+| Touche | Ce qu'elle fait |
+| --- | --- |
+| `↑` `↓` | choisir (ou `j` `k`) |
+| `→` `←` | aller au détail, revenir aux groupes (ou `l` `h`) |
+| `o` | ouvrir ou prolonger |
+| `f` | fermer, sans mot de passe |
+| `a` | ajouter un groupe, un membre, un appareil, une autorisation, un service ou un lien |
+| `m` | modifier : renommer, changer de lien, choisir l'appareil principal |
+| `s` | supprimer |
+| `t` | tester si un membre joint un port |
+| `p` | partager un fichier, ou le glisser dans la fenêtre |
+| `v` | tunnel complet |
+| `!` | **tout couper**, ou lever la coupure |
+| `?` | l'aide |
+| `q` | quitter, sans rien fermer |
+
+Quitter ne ferme aucun accès. Les ouvertures et les partages continuent jusqu'à leur heure.
+
+## Les signes
+
+| Signe | Sens |
+| --- | --- |
+| ● | ouvert |
+| ○ | éteint |
+| ■ | coupé d'urgence |
+| ▲ | [accès sensible](/comprendre/acces-sensibles/) : mot de passe, 8 h au maximum |
+
+## L'icône dans la barre du bureau
+
+Pour voir d'un coup d'œil si quelque chose est ouvert, ajoute dans NixOS :
+
+```nix
+services.loquet.tray.enable = true;
+```
+
+Son menu ouvre un groupe pour 2 heures, le ferme, coupe tout, choisit le tunnel complet et lance l'interface. Ta barre doit accepter les icônes « StatusNotifierItem », comme celle de KDE Plasma.

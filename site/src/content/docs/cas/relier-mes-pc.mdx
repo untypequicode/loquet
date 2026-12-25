@@ -1,0 +1,108 @@
+---
+title: Relier mes propres PC
+description: Ton fixe, ton portable. Tout est ouvert entre eux, en permanence.
+outil: pcs
+moteur:
+  titre: "Relier son PC fixe et son portable avec WireGuard"
+  description: "Relie tes propres machines NixOS par WireGuard ou Tailscale, avec tout ouvert entre elles. La configuration complète des deux côtés, clés comprises."
+---
+
+import EnBref from "../../../components/EnBref.astro";
+import Passage from "../../../components/Passage.astro";
+import Sortie from "../../../components/Sortie.astro";
+
+Tes machines n'ont pas besoin de se méfier l'une de l'autre. **Mes PC** est un groupe à part, où tout passe, dans les deux sens, sans rien ouvrir.
+
+<Passage
+  chez="Ton fixe"
+  qui="Portable"
+  acces={[
+    { quoi: "Tout le fixe", passe: true, mot: "toujours" },
+    { quoi: "Tout le portable", passe: true, mot: "toujours", sens: "sortant" },
+  ]}
+/>
+
+<EnBref
+  qui="Tes machines, déclarées dans NixOS ou sur ton compte Tailscale"
+  quoi="Tout, SSH compris"
+  moi="Tout aussi"
+  duree="Toujours, même pendant une coupure d'urgence"
+  annuler="retire la machine de ownDevices, puis reconstruis le système"
+/>
+
+:::caution[Seulement tes machines]
+Si l'une d'elles est volée ou piratée, elle a accès à toutes les autres. N'y mets jamais le PC d'un ami : invite-le comme membre.
+:::
+
+## Avec Tailscale
+
+Rien à faire : avec `services.tailscale.enable`, les machines de ton compte y entrent seules. Celles qu'on partage avec toi n'y entrent jamais.
+
+## Avec WireGuard, sans rien au milieu
+
+L'une des deux machines attend, l'autre l'appelle. Ici, le portable appelle le fixe, à la maison.
+
+**1. Crée une clé sur chaque machine**
+
+```sh
+sudo sh -c 'umask 077; mkdir -p /etc/secrets; wg genkey > /etc/secrets/wg-mespc.key'
+sudo sh -c 'wg pubkey < /etc/secrets/wg-mespc.key'    # la clé publique, à donner à l'autre
+```
+
+`wg` est dans le paquet `wireguard-tools`. La clé privée reste sur sa machine, et n'est jamais écrite dans ta configuration.
+
+**2. Sur le fixe, qui attend**
+
+```nix
+services.loquet = {
+  links.wg-portable = {
+    addresses = [ "10.77.0.1" ];
+    privateKeyFile = "/etc/secrets/wg-mespc.key";
+    listenPort = 51821;
+    server.publicKey = "la clé publique du portable";
+  };
+  ownDevices.portable = {
+    link = "wg-portable";
+    addresses = [ "10.77.0.2" ];
+  };
+};
+# Loquet n'ouvre pas ce port : à toi de dire par où on peut l'atteindre.
+networking.firewall.interfaces.enp3s0.allowedUDPPorts = [ 51821 ];
+```
+
+Remplace `enp3s0` par ta carte réseau, que donne `ip address`.
+
+**3. Sur le portable, qui appelle**
+
+```nix
+services.loquet = {
+  links.wg-fixe = {
+    addresses = [ "10.77.0.2" ];
+    privateKeyFile = "/etc/secrets/wg-mespc.key";
+    server = {
+      publicKey = "la clé publique du fixe";
+      endpoint = "192.168.1.20:51821";    # l'adresse du fixe chez toi
+    };
+  };
+  ownDevices.fixe = {
+    link = "wg-fixe";
+    addresses = [ "10.77.0.1" ];
+  };
+};
+```
+
+**4. Reconstruis les deux systèmes, puis vérifie**
+
+```sh
+loquet status
+```
+
+<Sortie nom="nixos-statut" titre="Sur le fixe" parties={["Mes PC"]} />
+
+Tu joins ensuite le fixe depuis le portable par son nom : `ssh fixe`, ou `http://fixe:3000`.
+
+## Et loin de chez moi ?
+
+L'adresse `192.168.1.20` n'existe que chez toi. Ailleurs, il faut que le fixe soit joignable d'Internet : un port ouvert dans ta box, ou un nom de domaine qui mène chez toi.
+
+Sinon, le relais marche aussi, mais autrement : ton portable devient un **membre**, avec seulement ce que tu ouvres. Fais `loquet relay invite portable` sur le fixe, puis `loquet relay join` sur le portable.

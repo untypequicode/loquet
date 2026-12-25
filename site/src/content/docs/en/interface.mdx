@@ -1,0 +1,57 @@
+---
+title: The interface
+description: Do everything from the keyboard, with no commands to remember.
+outil: ecran
+moteur:
+  titre: "Loquet's terminal interface and keyboard shortcuts"
+  description: "Open access, share a file or cut everything from the keyboard, with no commands to remember. The keys, the signs and the icon for your desktop bar."
+---
+
+import Demo from "../../../components/Demo.astro";
+
+```sh
+loquet
+```
+
+With nothing after it, `loquet` opens the interface in your terminal. Your groups are on the left. On the right is the detail of the one you chose.
+
+<Demo scene="accueil" titre="Opening a group for 2 hours, closing it, then cutting everything" affiche={9} />
+
+## The keys
+
+| Key | What it does |
+| --- | --- |
+| `↑` `↓` | choose (or `j` `k`) |
+| `→` `←` | go to the detail, back to the groups (or `l` `h`) |
+| `o` | open or extend |
+| `f` | close, no password |
+| `a` | add a group, a member, a device, a permission, a service or a link |
+| `m` | edit: rename, change the link, choose the primary device |
+| `s` | remove |
+| `t` | test whether a member reaches a port |
+| `p` | share a file, or drop it into the window |
+| `v` | full tunnel |
+| `!` | **cut everything**, or lift the lockdown |
+| `?` | help |
+| `q` | quit without closing anything |
+
+Quitting does not close any access. Openings and shares go on until their time is up.
+
+## The signs
+
+| Sign | Meaning |
+| --- | --- |
+| ● | open |
+| ○ | off |
+| ■ | cut by a lockdown |
+| ▲ | [sensitive access](/en/comprendre/acces-sensibles/): password, 8 hours at most |
+
+## The icon in your desktop bar
+
+To see at a glance whether something is open, add this to NixOS:
+
+```nix
+services.loquet.tray.enable = true;
+```
+
+Its menu opens a group for 2 hours, closes it, cuts everything, chooses the full tunnel and starts the interface. Your bar must support "StatusNotifierItem" icons, as the KDE Plasma one does.

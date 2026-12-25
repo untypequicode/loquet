@@ -1,0 +1,105 @@
+---
+title: Connect a phone
+description: Yours or a friend's. A QR code, the WireGuard app, and that is all.
+outil: telephone
+moteur:
+  titre: "Access your PC from your phone with WireGuard"
+  description: "Connect a phone to your PC with a QR code and the WireGuard app. What it can reach, and what to do if GrapheneOS cuts its Internet access."
+---
+
+import EnBref from "../../../../components/EnBref.astro";
+import Passage from "../../../../components/Passage.astro";
+import Sortie from "../../../../components/Sortie.astro";
+
+A phone does not need Loquet. It becomes a device of a member, with exactly the same rights as that member.
+
+<Passage
+  qui="Phone"
+  acces={[
+    { quoi: "What you open to Chloe", passe: true, mot: "if it is open" },
+    { quoi: "Everything else", passe: false, mot: "closed" },
+  ]}
+/>
+
+<EnBref
+  qui="This phone, in Chloe's name"
+  quoi="What Chloe's group permits, nothing more"
+  moi="Your PC can contact this phone when the group is open"
+  duree="The phone stays connected. Its access follows your openings"
+  annuler="loquet device remove chloe chloe-telephone"
+/>
+
+**Before you start**, you need a relay that you run: see [Getting started](/en/commencer/).
+
+## "What does this let me connect to?"
+
+**Only to this PC, and to nothing until you open something.** The phone cannot reach your other machines or your local network. The rest of its Internet traffic keeps going its usual way, outside the tunnel.
+
+## Show the QR code
+
+1. Install the **WireGuard** app on the phone.
+2. On your PC, run this command with the person's name. It asks for your password, then shows a large QR code:
+
+   ```sh
+   loquet relay phone chloe
+   ```
+
+3. In the app, tap "+", then "Scan from QR code".
+4. Turn on the tunnel that has just appeared.
+
+<Sortie nom="telephone" titre="Once the code is scanned" />
+
+:::danger[This QR code is a key]
+Anyone who takes a photo of it can pass for this phone. Do not send it in a chat, and do not show it while sharing your screen.
+:::
+
+## Open something
+
+Nothing is open yet. Do as you would for any member. `relais` is the group Loquet creates when you accept an invitation ("relais" is French for relay):
+
+```sh
+loquet permission add relais in tcp 5173
+loquet open relais --for 1h
+```
+
+The phone then opens `http://10.20.0.2:5173`, with your own address as given by `loquet link list`. Names such as `my-pc` do not work on a phone: use the numeric address.
+
+## Show it what is open
+
+With this option, your PC serves a small page to each member:
+
+```nix
+services.loquet.memberPage.enable = true;
+```
+
+The phone goes to `http://10.20.0.2:7070` and sees what is open to it, with the time left. When nothing is open any more, the page no longer answers: this is normal.
+
+## GrapheneOS: no more Internet on the phone?
+
+GrapheneOS makes a new VPN "always-on" by default, and blocks everything that goes around it. But this tunnel only leads to your PC, so the phone no longer has Internet.
+
+In **Settings → Network & internet → VPN**, tap the gear next to WireGuard, then turn off:
+
+- "Always-on VPN";
+- "Block connections without VPN".
+
+## The Loquet app for Android
+
+It scans the same QR code and shows what is open. It does not have the GrapheneOS trap. It is still experimental: the [signed APK](https://github.com/untypequicode/loquet/releases/tag/android-v0.1.1) is on GitHub.
+
+## A Windows PC, a tablet
+
+Write the configuration to a file instead of showing a QR code:
+
+```sh
+umask 077; loquet relay phone chloe > chloe.conf
+```
+
+Import this file into the WireGuard app on that machine, then delete it: it contains its key.
+
+## Good to know
+
+- Android only runs one VPN at a time: no Tailscale at the same time.
+- To reach two PCs, the phone needs two QR codes.
+- If a sensitive access is open in this group, Loquet refuses to add the phone. Close it first.
+- The relay must be up to date. Otherwise, Loquet answers that it is too old.
