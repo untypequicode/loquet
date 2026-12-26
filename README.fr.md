@@ -86,7 +86,7 @@ Les groupes, les ouvertures, les partages, la coupure d'urgence, les liens impor
 
 ## Utiliser
 
-Lance `loquet` pour ouvrir l'interface. Tout se fait aussi en ligne de commande :
+Lance `loquet` pour ouvrir l'interface : tout s'y fait au clavier, avec des menus. Tout se fait aussi en ligne de commande :
 
 ```sh
 # Un lien : importe la config WireGuard qu'on t'a donnée. Sa clé est chiffrée pour
@@ -229,6 +229,8 @@ loquet relay invite bob         # demande ton mot de passe, donne un code pour B
 
 loquet relay join               # sur le PC de Bob, puis le code
 ```
+
+Sans commande : `a` dans l'interface, puis « Rejoindre un relais », « Inviter quelqu'un » ou « Ajouter un téléphone ».
 
 Toi et Bob êtes maintenant membres sur le PC l'un de l'autre, dans un groupe nommé `relais`, sans que rien ne soit ouvert : `loquet permission add relais in Minecraft`, puis `loquet open relais`. Le code sert une fois, pendant 24 heures. Donne-le à Bob par un moyen sûr : le premier qui s'en sert prend sa place. Le relais, lui, ne peut pas remplacer une clé. Si le PC de Bob ou le tien est éteint, tout se termine seul plus tard. `loquet relay list` dit où cela en est, et retirer Bob le retire aussi du relais.
 

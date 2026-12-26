@@ -94,7 +94,7 @@ pub enum Request {
     /// Annule ce qui est en attente avec ce membre.
     RelayCancel {
         member: String,
-        /// Une seule invitation donnée, et pas les autres.
+        /// Une seule invitation, donnée ou reçue. Celle qui est reçue se passe du membre.
         #[serde(default)]
         only: Option<Ticket>,
     },

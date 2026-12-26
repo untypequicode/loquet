@@ -77,6 +77,20 @@ pub enum Kind {
     },
     Import,
     Check,
+    Export {
+        group: String,
+    },
+    RelayJoin,
+    /// Inviter quelqu'un, ou ajouter son téléphone.
+    RelayGuest {
+        is_phone: bool,
+        /// Les relais proposés, dans l'ordre du choix.
+        relays: Vec<String>,
+        /// Celui qui est choisi d'avance.
+        at: usize,
+        member: Option<String>,
+        group: Option<String>,
+    },
     /// Avec qui partager, dans l'ordre du choix.
     Share {
         with: Vec<Recipient>,
@@ -140,6 +154,28 @@ pub enum Ask {
         number: u64,
         opening: u64,
         seconds: u64,
+    },
+    /// Le fichier où écrire le code NixOS du groupe.
+    Export {
+        group: String,
+        file: String,
+    },
+    RelayJoin {
+        code: String,
+        member: Option<String>,
+        group: Option<String>,
+        link: Option<String>,
+    },
+    RelayInvite {
+        member: String,
+        group: Option<String>,
+        relay: String,
+        seconds: u32,
+    },
+    RelayPhone {
+        member: String,
+        group: Option<String>,
+        relay: String,
     },
 }
 
@@ -291,6 +327,11 @@ impl Form {
             Input::Text(line) => line.text.clone(),
             Input::Choice { options, at } => options[*at].clone(),
         }
+    }
+
+    /// Rien si ce champ facultatif est vide.
+    fn optional(&self, index: usize) -> Option<String> {
+        Some(self.written(index).trim().to_owned()).filter(|text| !text.is_empty())
     }
 
     fn chosen(&self, index: usize) -> usize {
@@ -449,6 +490,47 @@ impl Form {
                     seconds: args::duration(self.written(0).trim().to_owned())?,
                 });
             }
+            Kind::Export { group } => {
+                return Ok(Ask::Export {
+                    group: group.clone(),
+                    file: self.written(0).trim().to_owned(),
+                });
+            }
+            Kind::RelayJoin => {
+                return Ok(Ask::RelayJoin {
+                    // Copié depuis un message, il peut arriver coupé en plusieurs lignes.
+                    code: self.written(0).split_whitespace().collect(),
+                    member: self.optional(1),
+                    group: self.optional(2),
+                    link: self.optional(3),
+                });
+            }
+            Kind::RelayGuest {
+                is_phone, relays, ..
+            } => {
+                let member = self.written(0).trim().to_owned();
+                let group = self.optional(1);
+                // Le choix n'est montré que s'il y en a plusieurs.
+                let relay = |index| match relays.as_slice() {
+                    [only] => only.clone(),
+                    _ => self.written(index),
+                };
+                return Ok(if *is_phone {
+                    Ask::RelayPhone {
+                        member,
+                        group,
+                        relay: relay(2),
+                    }
+                } else {
+                    let seconds = args::duration(self.written(2).trim().to_owned())?;
+                    Ask::RelayInvite {
+                        member,
+                        group,
+                        relay: relay(3),
+                        seconds: args::lifetime(seconds)?,
+                    }
+                });
+            }
             Kind::Check => {
                 return Ok(Ask::Check(Question {
                     member: self.written(0),
@@ -494,11 +576,39 @@ pub fn plain_fields(kind: &Kind, texts: &Texts) -> Vec<Field> {
             Field::text(texts.file, texts.file_hint, ""),
             Field::text(texts.link_name, texts.link_name_hint, "").optional(),
         ],
+        Kind::RelayJoin => vec![
+            Field::text(texts.code, texts.code_hint, ""),
+            Field::text(texts.their_name, texts.inviter_name_hint, "").optional(),
+            Field::text(texts.group, texts.group_hint, "").optional(),
+            Field::text(texts.link, texts.new_link_hint, "").optional(),
+        ],
+        Kind::RelayGuest {
+            is_phone,
+            relays,
+            at,
+            member,
+            group,
+        } => {
+            let member = member.as_deref().unwrap_or_default();
+            let group = group.as_deref().unwrap_or_default();
+            let mut fields = vec![
+                Field::text(texts.their_name, texts.their_name_hint, member),
+                Field::text(texts.group, texts.group_hint, group).optional(),
+            ];
+            if !is_phone {
+                fields.push(Field::text(texts.time, texts.time_hint, "24h"));
+            }
+            if relays.len() > 1 {
+                fields.push(Field::choice(texts.relay, relays.clone(), *at));
+            }
+            fields
+        }
         Kind::ShareExtend { .. } => vec![Field::text(texts.time, texts.time_hint, "30min")],
         Kind::GroupLink { .. }
         | Kind::Share { .. }
         | Kind::DeviceAttach { .. }
         | Kind::Permission { .. }
+        | Kind::Export { .. }
         | Kind::Check => Vec::new(),
     }
 }

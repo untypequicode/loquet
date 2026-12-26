@@ -1,4 +1,5 @@
-//! `loquet relay phone` : ajouter un téléphone, qui n'a que l'application WireGuard.
+//! `loquet relay phone` : ajouter un téléphone, qui n'a que l'application WireGuard. L'interface
+//! fait la même demande et montre le même QR code.
 //!
 //! Sa clé est créée ici, et ne va qu'à l'écran ou sur la sortie : `loquetd` et le relais n'en
 //! connaissent que la partie publique. Voir l'ADR 13.
@@ -6,10 +7,11 @@
 use std::{
     fs,
     io::{self, IsTerminal as _, Write as _},
+    sync::atomic::AtomicBool,
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use loquet::protocol::{PhoneLink, Progress, Request, Response};
+use loquet::protocol::{PhoneLink, Progress, Request};
 use loquet_control::Key;
 use qrcode::{Color, EcLevel, QrCode};
 use ratatui::crossterm::{
@@ -24,7 +26,10 @@ use ratatui::crossterm::{
 };
 use x25519_dalek::{PublicKey, StaticSecret};
 
-use crate::{ask, messages::Messages, relay};
+use crate::{
+    messages::Messages,
+    relay::{self, Awaited},
+};
 
 /// Le temps d'une réponse du relais, largement : la commande abandonne avant.
 const LIFETIME: u32 = 10 * 60;
@@ -32,38 +37,36 @@ const LIFETIME: u32 = 10 * 60;
 /// Le bord blanc sans lequel un QR code ne se lit pas.
 const MARGIN: usize = 4;
 
+/// La demande, et la clé privée du téléphone, qui n'y est pas.
+pub fn request(
+    member: String,
+    group: Option<String>,
+    relay: Option<String>,
+) -> Result<(Request, StaticSecret), String> {
+    let mut secret = [0; 32];
+    getrandom::getrandom(&mut secret).map_err(|error| error.to_string())?;
+    let secret = StaticSecret::from(secret);
+    let request = Request::RelayInvite {
+        member,
+        group,
+        relay,
+        seconds: LIFETIME,
+        phone: Some(Key(PublicKey::from(&secret).to_bytes())),
+    };
+    Ok((request, secret))
+}
+
 pub fn add(
     member: String,
     group: Option<String>,
     relay: Option<String>,
     messages: &Messages,
 ) -> Result<String, String> {
-    let mut secret = [0; 32];
-    getrandom::getrandom(&mut secret).map_err(|error| error.to_string())?;
-    let secret = StaticSecret::from(secret);
-    let request = Request::RelayInvite {
-        member: member.clone(),
-        group,
-        relay,
-        seconds: LIFETIME,
-        phone: Some(Key(PublicKey::from(&secret).to_bytes())),
-    };
+    let (request, secret) = request(member.clone(), group, relay)?;
     let ticket = relay::start(&request, messages)?;
     eprintln!("{}", messages.contacting_relay);
-    let mut progress = relay::wait(&ticket, messages)?;
-    if matches!(progress, Progress::Contacting) {
-        let only = Some(ticket);
-        let cancel = Request::RelayCancel {
-            member: member.clone(),
-            only,
-        };
-        if !matches!(ask(&cancel, messages)?, Response::Refused(_)) {
-            return Err(messages.phone_silent.to_owned());
-        }
-        // Le relais vient de répondre.
-        progress = relay::wait(&ticket, messages)?;
-    }
-    let link = match progress {
+    let awaited = Awaited::Phone(member.clone());
+    let link = match relay::follow(&ticket, &awaited, &AtomicBool::new(false), messages)? {
         Progress::Phone(link) => link,
         Progress::Failed(failure) => {
             return Err(relay::describe_failure(&failure, messages).to_owned());
@@ -73,9 +76,7 @@ pub fn add(
     let config = config(&link, &own_name(), &secret);
     let added = messages.phone_added.replace("{}", &link.device);
     if io::stdout().is_terminal() {
-        let shown = QrCode::with_error_correction_level(&config, EcLevel::L)
-            .map_err(io::Error::other)
-            .and_then(|code| show(&code, &member, messages));
+        let shown = Shown::new(&config, &member, messages).and_then(|shown| show(&shown));
         shown.map_err(|error| format!("{error}\n{added}"))?;
         return Ok(added);
     }
@@ -154,6 +155,51 @@ fn lines(code: &QrCode) -> Vec<String> {
     (0..whole).step_by(2).map(line).collect()
 }
 
+/// Le QR code, et ce qu'il faut en dire.
+pub struct Shown {
+    /// Toujours noir sur blanc : beaucoup d'appareils ne lisent pas l'inverse.
+    pub code: Vec<String>,
+    pub scan: String,
+    too_small: &'static str,
+}
+
+impl Shown {
+    fn new(config: &str, member: &str, messages: &Messages) -> io::Result<Self> {
+        let code = QrCode::with_error_correction_level(config, EcLevel::L);
+        let member = member.escape_debug().to_string();
+        Ok(Self {
+            code: lines(&code.map_err(io::Error::other)?),
+            scan: messages.phone_scan.replacen("{}", &member, 1),
+            too_small: messages.phone_too_small,
+        })
+    }
+
+    /// Celui du téléphone que le relais vient d'accepter.
+    pub fn of(
+        link: &PhoneLink,
+        secret: &StaticSecret,
+        member: &str,
+        messages: &Messages,
+    ) -> io::Result<Self> {
+        Self::new(&config(link, &own_name(), secret), member, messages)
+    }
+
+    pub fn columns(&self) -> usize {
+        self.code[0].chars().count()
+    }
+
+    /// `text` : les lignes que prend l'explication.
+    pub fn rows(&self, text: usize) -> usize {
+        self.code.len() + text
+    }
+
+    pub fn too_small(&self, text: usize) -> String {
+        self.too_small
+            .replace("{columns}", &self.columns().to_string())
+            .replace("{rows}", &self.rows(text).to_string())
+    }
+}
+
 /// Rend le terminal comme il était, même après une erreur.
 struct Screen;
 
@@ -165,15 +211,11 @@ impl Drop for Screen {
 }
 
 /// Sur un écran à part : le code ne reste pas dans l'historique du terminal.
-fn show(code: &QrCode, member: &str, messages: &Messages) -> io::Result<()> {
-    let code = lines(code);
-    let member = member.escape_debug().to_string();
-    let scan = messages.phone_scan.replacen("{}", &member, 1);
-    let needed = (code[0].chars().count(), code.len() + scan.lines().count());
-    let too_small = messages
-        .phone_too_small
-        .replace("{columns}", &needed.0.to_string())
-        .replace("{rows}", &needed.1.to_string());
+fn show(shown: &Shown) -> io::Result<()> {
+    let (code, scan) = (&shown.code, &shown.scan);
+    let first = scan.lines().count();
+    let needed = (shown.columns(), shown.rows(first));
+    let too_small = shown.too_small(first);
 
     enable_raw_mode()?;
     let _screen = Screen;
@@ -183,18 +225,16 @@ fn show(code: &QrCode, member: &str, messages: &Messages) -> io::Result<()> {
         let fits = usize::from(columns) >= needed.0 && usize::from(rows) >= needed.1;
         let mut out = io::stdout().lock();
         queue!(out, ResetColor, Clear(ClearType::All), MoveTo(0, 0))?;
-        for line in if fits { &scan } else { &too_small }.lines() {
+        for line in if fits { scan } else { &too_small }.lines() {
             queue!(out, Print(line), Print("\r\n"))?;
         }
         if fits {
-            // Toujours noir sur blanc : beaucoup d'appareils ne lisent pas l'inverse.
             let black = Ink::Rgb { r: 0, g: 0, b: 0 };
             let white = Ink::Rgb {
                 r: 255,
                 g: 255,
                 b: 255,
             };
-            let first = needed.1 - code.len();
             for (row, line) in code.iter().enumerate() {
                 let row = u16::try_from(first + row).map_err(io::Error::other)?;
                 queue!(

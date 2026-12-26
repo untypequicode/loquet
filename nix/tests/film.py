@@ -49,6 +49,9 @@ def listen(seconds):
             text, pending = pending.decode(), b""
         except UnicodeDecodeError:
             continue  # Un caractère coupé en deux.
+        # Un vrai terminal dit où est son curseur quand on le lui demande.
+        for _ in range(text.count("\x1b[6n")):
+            os.write(terminal, b"\x1b[1;1R")
         seen += text
         events.append([round(time.monotonic() - start, 3), "o", text])
 
