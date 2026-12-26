@@ -13,8 +13,8 @@ android {
         applicationId = "fr.untypequicode.loquet"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.1.1"
+        versionCode = 3
+        versionName = "0.1.2"
     }
     // La clé de signature n'est jamais dans le dépôt. Sans elle, l'APK n'est pas signé.
     val keystore = providers.environmentVariable("LOQUET_KEYSTORE").orNull
