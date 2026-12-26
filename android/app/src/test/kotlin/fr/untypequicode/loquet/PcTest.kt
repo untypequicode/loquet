@@ -42,6 +42,15 @@ Endpoint = relais.example.org:51877
         assertEquals(pc.id, Pc.parse(config(header = "")).id)
     }
 
+    /** Le même fichier que ce qu'écrit `loquet phone` : voir `src/bin/loquet/phone.rs`. */
+    @Test
+    fun `a config reduced from the file of a router is understood`() {
+        val pc = Pc.parse(java.io.File("../../src/bin/loquet/phone_file.conf").readText())
+        assertEquals("mon-pc", pc.name)
+        assertEquals("192.168.27.65", pc.address)
+        assertEquals("http://192.168.27.65:7070/", pc.page)
+    }
+
     @Test
     fun `without a header, the address is the name`() {
         val pc = Pc.parse(config(header = ""))

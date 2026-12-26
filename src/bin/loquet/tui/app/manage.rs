@@ -48,6 +48,8 @@ pub struct Item {
 
 pub(super) enum Action {
     Fill(Kind),
+    /// Un téléphone, pour ce membre ou pour quelqu'un à écrire.
+    Phone(Option<String>),
     /// Choisir ce que vise une nouvelle autorisation, pour ce membre seul ou pour tous.
     Target {
         group: String,
@@ -150,15 +152,15 @@ impl App {
         items.push(Item::new(texts.import_link, Action::Fill(Kind::Import)));
         items.push(Item::new(texts.join_relay, Action::Fill(Kind::RelayJoin)));
         if !self.board.relays.is_empty() {
-            let member = self.chosen_member().filter(|_| self.relay_here().is_some());
-            let phone = match &member {
-                Some(member) => fill(texts.add_phone_to, &[member]),
-                None => texts.add_phone.to_owned(),
-            };
             let invite = self.guest(false, None);
             items.push(Item::new(texts.invite, Action::Fill(invite)));
-            items.push(Item::new(phone, Action::Fill(self.guest(true, member))));
         }
+        let member = self.chosen_member();
+        let phone = match &member {
+            Some(member) => fill(texts.add_phone_to, &[member]),
+            None => texts.add_phone.to_owned(),
+        };
+        items.extend(self.phone_item(phone, member));
         // Ce qui correspond à la page est choisi d'avance.
         let at = match self.page() {
             Page::Services => 1,
@@ -392,7 +394,14 @@ impl App {
         let exists = |path: &str| fs::exists(at_home(path)).unwrap_or(false);
         let takes_path = match self.modals.last() {
             None => true,
-            Some(Modal::Form(form)) => matches!(form.kind, Kind::Share { .. }) && form.at == 0,
+            Some(Modal::Form(form)) => {
+                let kind = &form.kind;
+                let takes = matches!(
+                    kind,
+                    Kind::Share { .. } | Kind::Import | Kind::PhoneFile { .. }
+                );
+                takes && form.at == 0
+            }
             Some(_) => false,
         };
         if takes_path {
@@ -401,6 +410,7 @@ impl App {
                 (Dropped::Path(path), Some(Modal::Form(mut form))) => {
                     form.rewrite(0, &path);
                     form.error = None;
+                    self.suggest(&mut form);
                     self.modals.push(Modal::Form(form));
                     return;
                 }
@@ -725,9 +735,8 @@ impl App {
             }));
         }
         items.push(Item::new(texts.new_device, Action::Fill(kind)));
+        items.extend(self.phone_item(texts.add_phone, Some(member.clone())));
         if self.relay_here().is_some() {
-            let phone = self.guest(true, Some(member.clone()));
-            items.push(Item::new(texts.add_phone, Action::Fill(phone)));
             let invite = self.guest(false, Some(member.clone()));
             items.push(Item::new(texts.invite_member, Action::Fill(invite)));
         }
@@ -930,10 +939,12 @@ impl App {
         self.modals.push(Modal::Menu(menu));
     }
 
-    fn act(&mut self, action: Action) {
+    pub(super) fn act(&mut self, action: Action) {
         match action {
+            Action::Phone(member) => self.ask_phone(member),
             Action::Fill(kind) => {
                 let mut form = self.form(kind);
+                self.suggest(&mut form);
                 self.ask_preview(&mut form);
                 self.modals.push(Modal::Form(form));
             }
@@ -1016,7 +1027,9 @@ impl App {
             Kind::Check => texts.test_title.to_owned(),
             Kind::Export { group } => fill(texts.export_title, &[group]),
             Kind::RelayJoin => texts.join_title.to_owned(),
-            Kind::RelayGuest { is_phone: true, .. } => texts.phone_title.to_owned(),
+            Kind::PhoneFile { .. } | Kind::RelayGuest { is_phone: true, .. } => {
+                texts.phone_title.to_owned()
+            }
             Kind::RelayGuest { .. } => texts.invite_title.to_owned(),
             Kind::Share { .. } => texts.share_title.to_owned(),
             Kind::ShareExtend { name, .. } => fill(texts.extend_title, &[name]),
@@ -1133,6 +1146,7 @@ impl App {
         if form.edit(edit) {
             form.error = None;
             form.submits = false;
+            self.suggest(form);
             self.ask_preview(form);
         }
     }
@@ -1252,6 +1266,12 @@ impl App {
                 relay,
                 seconds,
             }) => return self.invite(form, member, group, relay, seconds),
+            Ok(Ask::PhoneFile {
+                file,
+                member,
+                device,
+                group,
+            }) => return self.add_phone_file(form, &file, member, device, group),
             Ok(Ask::RelayPhone {
                 member,
                 group,
@@ -1489,17 +1509,20 @@ impl App {
                 }
             }
             Modal::Waiting { id, .. } => self.cancel_wait(id),
-            Modal::Phone { added, .. } => self.after_phone(added),
+            Modal::Phone {
+                added, original, ..
+            } => self.after_phone(added, original),
             _ => {}
         }
     }
 
-    pub(super) fn offer_deletion(&mut self, path: PathBuf) {
+    /// `notes` : ce qu'il faut savoir avant de répondre.
+    pub(super) fn offer_deletion(&mut self, path: PathBuf, mut notes: Vec<String>) {
         let texts = self.texts();
-        let note = import::original_left(&path, self.messages);
+        notes.push(import::original_left(&path, self.messages));
         self.show(Modal::Menu(Menu {
             title: texts.original_title.to_owned(),
-            notes: vec![note],
+            notes,
             items: vec![
                 Item::new(texts.keep_original, Action::KeepOriginal(path.clone())),
                 Item::new(texts.delete_original, Action::DeleteOriginal(path)),
@@ -1554,6 +1577,10 @@ impl App {
             ..
         }
         | Purpose::Export {
+            form: Some(mut form),
+            ..
+        }
+        | Purpose::PhoneFile {
             form: Some(mut form),
             ..
         }

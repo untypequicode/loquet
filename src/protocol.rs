@@ -98,6 +98,19 @@ pub enum Request {
         #[serde(default)]
         only: Option<Ticket>,
     },
+    /// Ajoute un téléphone que le serveur d'un lien connaît déjà, d'après le fichier que ce
+    /// serveur lui a donné. Sa clé privée n'en sort pas.
+    PhoneAdd {
+        member: String,
+        device: String,
+        /// Créé au besoin, sur ce lien.
+        group: String,
+        link: String,
+        server_key: Key,
+        /// La clé publique du téléphone.
+        key: Key,
+        address: Ipv4Addr,
+    },
     RelayList,
     /// Où en est une invitation, d'après son numéro.
     RelayProgress(Ticket),
@@ -210,6 +223,8 @@ pub enum Response {
     Check(Check),
     /// L'invitation est en route, sous ce numéro.
     RelayStarted(Ticket),
+    /// Le téléphone est ajouté.
+    PhoneAdded(PhoneRoute),
     RelayProgress(Progress),
     Relays(Vec<RelayInfo>),
     RelayWork(Vec<RelayTask>),
@@ -357,6 +372,14 @@ pub struct PhoneLink {
     pub pc_address: Ipv4Addr,
     /// Le port de la page des membres de ce PC, s'il en a une.
     #[serde(default)]
+    pub page: Option<u16>,
+}
+
+/// Où un téléphone joint ce PC par le serveur d'un lien.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PhoneRoute {
+    pub pc_address: Ipv4Addr,
+    /// Le port de la page des membres de ce PC, s'il en a une.
     pub page: Option<u16>,
 }
 
@@ -711,7 +734,7 @@ pub enum Origin {
     Builtin,
 }
 
-/// Un lien, sans ses clés.
+/// Un lien, sans ses clés secrètes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LinkInfo {
     pub name: String,
@@ -730,6 +753,9 @@ pub struct LinkInfo {
     /// Le serveur transmet sans pouvoir lire : chaque appareil a sa clé.
     #[serde(default, skip_serializing_if = "is_false")]
     pub relay: bool,
+    /// La clé publique du serveur, qui dit quel lien va avec un fichier WireGuard.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub server_key: Option<String>,
 }
 
 impl LinkInfo {
@@ -1092,6 +1118,19 @@ pub enum Refusal {
     InvalidLinkName(String),
     /// Le groupe est joint par un autre lien.
     OtherLink(String),
+    /// Ce fichier de téléphone est pour un autre serveur que celui de ce lien.
+    OtherServer(String),
+    /// Ce fichier est celui de ce PC, pas d'un téléphone.
+    OwnConfig(String),
+    /// L'application n'accepte qu'une adresse voisine de celle de ce PC.
+    TooFar(IpAddr),
+    AddressTaken {
+        address: IpAddr,
+        member: String,
+        device: String,
+    },
+    /// Ce membre a déjà un appareil de ce nom, à une autre adresse.
+    DeviceExists(String),
     /// Le relais ne sait pas encore que ces PC, dont voici le nombre, sont séparés de celui-ci.
     RelayPending(usize),
     /// Ces membres sont encore joints par ce relais, qui doit l'apprendre avant.

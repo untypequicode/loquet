@@ -44,8 +44,6 @@ pub struct Import {
 }
 
 pub fn read(file: &str, name: Option<&str>, messages: &Messages) -> Result<Import, String> {
-    let unreadable = |error: io::Error| format!("{file} : {error}");
-    let path = fs::canonicalize(file).map_err(unreadable)?;
     let name = match name {
         Some(name) => name.to_owned(),
         None => Path::new(file)
@@ -54,12 +52,7 @@ pub fn read(file: &str, name: Option<&str>, messages: &Messages) -> Result<Impor
             .unwrap_or_default(),
     };
     let link = link_name(&name).ok_or_else(|| messages.bad_link_name(&name))?;
-
-    let mut text = String::new();
-    File::open(&path)
-        .and_then(|file| file.take(MAX_FILE_BYTES).read_to_string(&mut text))
-        .map_err(unreadable)?;
-    let (config, removed) = parse(&text).map_err(|error| messages.config_error(&error))?;
+    let (path, config, removed) = load(file, messages)?;
     Ok(Import {
         path,
         summary: summary(&config, &removed, messages),
@@ -69,6 +62,21 @@ pub fn read(file: &str, name: Option<&str>, messages: &Messages) -> Result<Impor
         },
         link,
     })
+}
+
+/// Le chemin complet, ce qui sert, et les noms de ce qui est retiré.
+pub fn load(
+    file: &str,
+    messages: &Messages,
+) -> Result<(PathBuf, WireguardConfig, Vec<&'static str>), String> {
+    let unreadable = |error: io::Error| format!("{file} : {error}");
+    let path = fs::canonicalize(file).map_err(unreadable)?;
+    let mut text = String::new();
+    File::open(&path)
+        .and_then(|file| file.take(MAX_FILE_BYTES).read_to_string(&mut text))
+        .map_err(unreadable)?;
+    let (config, removed) = parse(&text).map_err(|error| messages.config_error(&error))?;
+    Ok((path, config, removed))
 }
 
 /// Crée le lien. Ce qu'il faut afficher ensuite.
@@ -107,7 +115,7 @@ pub fn original_left(path: &Path, messages: &Messages) -> String {
     messages.original_left.replace("{}", &path)
 }
 
-fn delete_if_agreed(path: &Path, messages: &Messages) -> Result<String, String> {
+pub fn delete_if_agreed(path: &Path, messages: &Messages) -> Result<String, String> {
     let shown = path.display().to_string();
     print!("{} ", messages.delete_original.replace("{}", &shown));
     let mut answer = String::new();

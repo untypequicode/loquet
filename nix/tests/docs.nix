@@ -19,6 +19,7 @@ let
   # Les plus longs d'abord : le premier qui convient l'emporte.
   words = {
     french = [
+      "telephone.conf"
       "fr_FR"
       "Accept-Language: fr"
       "bob-pc-bob"
@@ -48,6 +49,7 @@ let
       "\"GROUPES\""
     ];
     translations = [
+      "phone.conf"
       "en_US"
       "Accept-Language: en"
       "bob-desktop"
@@ -189,6 +191,21 @@ in
           Endpoint = ${relayAddress}:51820
           AllowedIPs = 0.0.0.0/0
           PersistentKeepalive = 25
+        '';
+      };
+      # Celui que la box donne au téléphone d'Emma.
+      environment.etc.${word "telephone.conf" "phone.conf"} = {
+        mode = "0444";
+        text = ''
+          [Interface]
+          PrivateKey = ${wireguard.keys.alice.private}
+          Address = 10.91.0.3/32
+          DNS = ${tunnel.server}
+
+          [Peer]
+          PublicKey = ${wireguard.keys.server.public}
+          Endpoint = ${relayAddress}:51820
+          AllowedIPs = 0.0.0.0/0
         '';
       };
     };
@@ -632,6 +649,14 @@ in
         relay.fail(http("${tunnel.pc}", 5173))
         shows(pc, "vpn-off", "vpn off", user="alice")
         shows(pc, "liens", "link list", user="alice")
+        config = pc.succeed("LANG=fr_FR.UTF-8 loquet phone emma /etc/telephone.conf 2> /root/notes")
+        t.assertIn("AllowedIPs = ${tunnel.pc}/32", config)
+        t.assertNotIn("DNS", config)
+        outputs["telephone-box"] = {
+            "commande": "loquet phone emma telephone.conf",
+            "reponse": pc.succeed("cat /root/notes").strip(),
+        }
+        run(pc, "group remove maison", user="alice")
         shows(pc, "deux-liens", "group add travail", user="alice")
         run(pc, "member add travail emma")
         run(pc, "device add emma pc-emma 10.91.0.9", "permission add travail in tcp 3000", user="alice")

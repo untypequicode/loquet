@@ -29,7 +29,7 @@ A phone does not need Loquet. It becomes a device of a member, with exactly the 
   annuler="loquet device remove chloe chloe-telephone"
 />
 
-**Before you start**, you need a relay that you run: see [Getting started](/en/commencer/).
+**Before you start**, you need one of these: a relay that you run, see [Getting started](/en/commencer/), or [a router that can do WireGuard](#with-your-router-without-a-relay).
 
 ## "What does this let me connect to?"
 
@@ -54,6 +54,31 @@ A phone does not need Loquet. It becomes a device of a member, with exactly the 
 :::danger[This QR code is a key]
 Anyone who takes a photo of it can pass for this phone. Do not send it in a chat, and do not show it while sharing your screen.
 :::
+
+## With your router, without a relay
+
+Does your router have a WireGuard server, and is your PC already connected to it through an [imported link](/en/cas/importer-wireguard/)? It can also give the phone a file. That file would send all of its Internet traffic through your router. Loquet turns it into a QR code that leads **to this PC only**.
+
+1. On the router, create a configuration for the phone, and download its file to your PC. It must not be the one of your PC.
+2. Run `loquet`, press `a`, then choose "Add a phone".
+3. Drop the file into the window, and write the person's name. Loquet suggests the rest.
+4. Give your password, then scan the QR code with the WireGuard app or the Loquet one.
+
+In one command:
+
+```sh
+loquet phone emma phone.conf
+```
+
+<Sortie nom="telephone-box" titre="Once the code is scanned" />
+
+The file contains the key of the phone. Loquet offers to delete it. Keep it until the QR code has been scanned.
+
+| Message | What to do |
+| --- | --- |
+| "This file is the one of this PC" | Create a second configuration on your router, for the phone. |
+| "None of your links leads to the server of this file" | First [import](/en/cas/importer-wireguard/) the configuration of your PC, made on the same router. |
+| "Another device already has this address" | Someone already uses this file. Create another one on your router. |
 
 ## Open something
 

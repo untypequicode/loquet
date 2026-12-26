@@ -1,6 +1,7 @@
 //! Ce que l'interface sait et ce que font les touches, sans terminal ni socket.
 
 mod manage;
+mod phones;
 mod relays;
 
 use std::{net::Shutdown, os::unix::net::UnixStream, path::PathBuf, sync::Arc, time::Duration};
@@ -17,7 +18,12 @@ use super::{
     form::Form,
     text::{Texts, fill},
 };
-use crate::{Messages, args, phone::Shown, relay::Awaited, vpn};
+use crate::{
+    Messages, args,
+    phone::{PhoneFile, Shown},
+    relay::Awaited,
+    vpn,
+};
 
 pub use manage::{Confirm, Menu};
 pub use relays::Follow;
@@ -148,6 +154,8 @@ pub enum Modal {
     Phone {
         shown: Shown,
         added: String,
+        /// Le fichier qui contient encore sa clé.
+        original: Option<PathBuf>,
     },
     /// Une réponse à lire, ou un rappel.
     Message {
@@ -189,6 +197,13 @@ pub enum Purpose {
     Export {
         form: Option<Box<Form>>,
         file: String,
+    },
+    /// Ajouter un téléphone d'après son fichier, clé comprise.
+    PhoneFile {
+        form: Option<Box<Form>>,
+        phone: Box<PhoneFile>,
+        member: String,
+        device: String,
     },
     /// Inviter, ajouter un téléphone ou répondre à une invitation.
     Relay {
@@ -539,6 +554,7 @@ impl App {
             Ok(Response::FullTunnel(tunnel)) => self.show_tunnel(&tunnel),
             Ok(Response::Shared(share)) => self.show_share(&share),
             Ok(Response::Export(export)) => self.save_export(job.purpose, &export),
+            Ok(Response::PhoneAdded(route)) => self.show_phone_file(job.purpose, &route),
             Ok(Response::RelayStarted(ticket)) => self.wait_for_relay(ticket, job.purpose),
             Ok(Response::LockedDown { not_saved }) => {
                 self.board.cut();
@@ -608,7 +624,11 @@ impl App {
                 }
                 self.info(text);
             }
-            Purpose::Cut | Purpose::Check | Purpose::Export { .. } | Purpose::Relay { .. } => {}
+            Purpose::Cut
+            | Purpose::Check
+            | Purpose::Export { .. }
+            | Purpose::PhoneFile { .. }
+            | Purpose::Relay { .. } => {}
             Purpose::Lift => self.info(texts.lifted),
             Purpose::Tunnel(_) => self.info(texts.tunnel_stopped),
             Purpose::Share { done, .. } => self.info(done),
@@ -621,7 +641,7 @@ impl App {
                 self.created = created;
                 self.info(done);
                 if let Some(original) = original {
-                    self.offer_deletion(original);
+                    self.offer_deletion(original, Vec::new());
                 }
                 self.remind(removed);
             }

@@ -17,7 +17,7 @@ use loquet::{
         Change, ConflictKind, PhoneLink, Progress, Refusal, RelayFailure, RelayGuest, RelayInfo,
         RelayTask, Request, is_valid_name,
     },
-    wireguard::{self, Endpoint, LINK_PREFIX, SecretKey, WireguardConfig, link_name},
+    wireguard::{self, Endpoint, LINK_PREFIX, SecretKey, WireguardConfig, link_name, short_name},
 };
 use loquet_control::{
     Acceptance, Answer, Arrival, Context, Invitation, Inviter, Joining, Key, PORT, REPLY_LIFETIME,
@@ -257,7 +257,9 @@ impl Service {
             return Err(Refusal::Lockdown);
         }
         let link = pick_relay(&state.store, wanted.relay)?;
-        let group = wanted.group.map_or_else(|| short(&link), str::to_owned);
+        let group = wanted
+            .group
+            .map_or_else(|| short_name(&link).to_owned(), str::to_owned);
         let created_member = self.add_to_group(state, &group, &link, wanted.member)?;
         let secret = random_secret()?;
         let ticket = secret.ticket();
@@ -348,7 +350,9 @@ impl Service {
             None => self.create_link(&mut state.store, received.link, &invitation)?,
         };
 
-        let group = received.group.map_or_else(|| short(&link), str::to_owned);
+        let group = received
+            .group
+            .map_or_else(|| short_name(&link).to_owned(), str::to_owned);
         let mut member = String::new();
         if let Some(inviter) = &invitation.inviter {
             // L'adresse vient de l'invitant : elle ne doit rien prendre ici.
@@ -362,7 +366,7 @@ impl Service {
                 None => {
                     // Le nom vient de l'autre PC. Il commence par celui du lien, pour ne
                     // prendre celui de rien d'autre.
-                    let name = format!("{}-{}", short(&link), safe_name(&inviter.name));
+                    let name = format!("{}-{}", short_name(&link), safe_name(&inviter.name));
                     self.free_member(&state.store, &name)?
                 }
             };
@@ -477,7 +481,7 @@ impl Service {
 
     /// Met ce membre dans ce groupe, sur ce lien, et crée au besoin l'un et l'autre. Vrai si
     /// le membre vient d'être créé.
-    fn add_to_group(
+    pub fn add_to_group(
         &self,
         state: &mut State,
         group: &str,
@@ -1283,11 +1287,6 @@ fn own_address(link: &Imported) -> Option<Ipv4Addr> {
     })
 }
 
-/// Le nom du groupe des membres joints par ce lien, s'il n'est pas choisi.
-fn short(link: &str) -> String {
-    link.strip_prefix(LINK_PREFIX).unwrap_or(link).to_owned()
-}
-
 fn own_name() -> String {
     let name = fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
     safe_name(name.split('.').next().unwrap_or_default())
@@ -1338,7 +1337,7 @@ fn random_secret() -> Result<Secret, Refusal> {
 }
 
 /// Une clé passe par l'entrée et la sortie, jamais par les arguments, que tous peuvent lire.
-fn wg(command: &str, input: &str) -> io::Result<String> {
+pub fn wg(command: &str, input: &str) -> io::Result<String> {
     use io::Write as _;
 
     let mut wg = Command::new("wg")

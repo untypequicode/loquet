@@ -42,6 +42,9 @@ pub struct Imported {
     mtu: Option<Mtu>,
     #[serde(default)]
     has_preshared_key: bool,
+    /// La clé publique de ce PC. Absente pour un lien importé avant que Loquet ne la retienne.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    own_key: Option<Key>,
     #[serde(default)]
     dns: Vec<IpAddr>,
     /// Absent pour un lien importé avant que Loquet ne le retienne.
@@ -77,6 +80,14 @@ impl Imported {
         self.addresses = vec![address];
     }
 
+    pub fn with_own_key(self, own_key: Option<Key>) -> Self {
+        Self { own_key, ..self }
+    }
+
+    pub fn own_key(&self) -> Option<&Key> {
+        self.own_key.as_ref()
+    }
+
     pub fn server_key(&self) -> &Key {
         &self.server_key
     }
@@ -109,6 +120,7 @@ impl From<&WireguardConfig> for Imported {
             endpoint: config.endpoint.clone(),
             mtu: config.mtu,
             has_preshared_key: config.preshared_key.is_some(),
+            own_key: None,
             dns: config.dns.clone(),
             carries: config.carries,
             approved: false,

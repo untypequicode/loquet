@@ -79,6 +79,13 @@ pub enum Command {
         group: Option<String>,
         relay: Option<String>,
     },
+    /// Pour un téléphone que le serveur d'un lien connaît déjà.
+    Phone {
+        member: String,
+        file: String,
+        group: Option<String>,
+        device: Option<String>,
+    },
     RelayJoin {
         /// Demandé ensuite s'il manque : les autres comptes voient les arguments.
         code: Option<String>,
@@ -186,12 +193,12 @@ pub fn parse() -> Result<Command, UsageError> {
             {
                 member = Some(text(parser.value()?)?);
             }
-            Long("group") if matches!(command, Some("relay" | "share")) => {
+            Long("group") if matches!(command, Some("relay" | "share" | "phone")) => {
                 group = Some(text(parser.value()?)?);
             }
             Long("with") if command == Some("share") => with = Some(text(parser.value()?)?),
             Long("relay") if command == Some("relay") => relay = Some(text(parser.value()?)?),
-            Long("name") if matches!(command, Some("import" | "relay")) => {
+            Long("name") if matches!(command, Some("import" | "relay" | "phone")) => {
                 name = Some(text(parser.value()?)?)
             }
             Long("except") if matches!(command, Some("permission" | "service")) => {
@@ -261,6 +268,16 @@ pub fn parse() -> Result<Command, UsageError> {
         let file = words.next()?;
         words.end()?;
         return Ok(Command::Import { file, name });
+    }
+    if command == "phone" {
+        let (member, file) = (words.next()?, words.next()?);
+        words.end()?;
+        return Ok(Command::Phone {
+            member,
+            file,
+            group,
+            device: name,
+        });
     }
     if command == "vpn" {
         let action = words.0.next();

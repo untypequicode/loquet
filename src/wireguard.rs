@@ -175,6 +175,18 @@ pub fn link_name(name: &str) -> Option<String> {
     is_valid.then(|| format!("{LINK_PREFIX}{name}"))
 }
 
+/// Le nom d'un lien importé sans [`LINK_PREFIX`] : celui du groupe de ses membres, s'il n'est
+/// pas choisi.
+pub fn short_name(link: &str) -> &str {
+    link.strip_prefix(LINK_PREFIX).unwrap_or(link)
+}
+
+/// Vrai si l'application Android accepte de relier ces deux adresses : privées, différentes, et
+/// avec les deux mêmes premiers octets. Voir `Pc.kt`.
+pub fn are_neighbors(a: Ipv4Addr, b: Ipv4Addr) -> bool {
+    a != b && a.is_private() && a.octets()[..2] == b.octets()[..2]
+}
+
 /// Ce qui n'est pas Internet : un fournisseur qui exclut le réseau local ne le cite pas.
 const NOT_INTERNET: [(Ipv4Addr, u8); 10] = [
     (Ipv4Addr::new(0, 0, 0, 0), 8),

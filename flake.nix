@@ -80,6 +80,7 @@
           notification = vmTest ./nix/tests/notification.nix;
           import = vmTest ./nix/tests/import.nix;
           openings = vmTest ./nix/tests/openings.nix;
+          phone-file = vmTest ./nix/tests/phone-file.nix;
           permanent-group = vmTest ./nix/tests/permanent-group.nix;
           full-tunnel-relay = relayTest ./nix/tests/full-tunnel-relay.nix;
           docs = relayTest ./nix/tests/docs.nix;
