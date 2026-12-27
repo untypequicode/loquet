@@ -19,7 +19,7 @@ use super::{
     form::{Form, Input, Kind},
     text::{fill, foreign},
 };
-use crate::vpn;
+use crate::{phone::Shown, relay, vpn};
 
 const MIN: Size = Size::new(40, 12);
 /// En dessous, un seul volet à la fois.
@@ -28,6 +28,9 @@ const TWO_PANES: u16 = 72;
 const TWO_COLUMNS: u16 = 108;
 /// « ouvert, jusqu'au redémarrage »
 const STATUS: usize = 29;
+
+/// La première ligne du code d'une invitation.
+pub const CODE_ROW: u16 = 2;
 
 const ACCENT: Color = Color::Magenta;
 const ALERT: Color = Color::Red;
@@ -41,7 +44,15 @@ pub fn draw(frame: &mut Frame, app: &App) {
     if is_tiny(area.as_size()) {
         tiny(frame, app, area);
     } else {
-        full(frame, app, area);
+        match app.modals.last() {
+            Some(Modal::Code {
+                member,
+                code,
+                only_known,
+            }) => code_screen(frame, app, (member, code, *only_known), area),
+            Some(Modal::Phone { shown, .. }) => phone_screen(frame, shown, area),
+            _ => full(frame, app, area),
+        }
     }
     disarm(frame.buffer_mut());
 }
@@ -59,6 +70,69 @@ fn disarm(buffer: &mut Buffer) {
             cell.set_symbol("?");
         }
     }
+}
+
+/// Le code affiché seul, s'il y en a un.
+pub fn shown_code(app: &App, size: Size) -> Option<&str> {
+    match app.modals.last() {
+        Some(Modal::Code { code, .. }) if !is_tiny(size) => Some(code),
+        _ => None,
+    }
+}
+
+/// Sans cadre et sur toute la largeur : la souris le copie d'un seul tenant.
+fn code_screen(
+    frame: &mut Frame,
+    app: &App,
+    (member, code, only_known): (&str, &str, bool),
+    area: Rect,
+) {
+    let texts = app.texts();
+    let width = area.width as usize;
+    let mut lines = vec![Line::from(clip(&fill(texts.code_title, &[member]), width)).bold()];
+    lines.resize(CODE_ROW as usize, Line::default());
+    // Le code n'a que des lettres simples, d'une colonne chacune.
+    let letters: Vec<char> = code.chars().collect();
+    let rows = letters.chunks(width);
+    lines.extend(rows.map(|row| Line::from(row.iter().collect::<String>())));
+    lines.push(Line::default());
+    let mut paragraph = |text: &str| lines.extend(wrap(text, width).into_iter().map(Line::from));
+    paragraph(texts.code_copy);
+    paragraph(&fill(texts.code_give, &[member]));
+    if only_known {
+        paragraph(app.messages.only_known);
+    }
+    paragraph(texts.code_after);
+    // La touche reste visible, quitte à couper le texte.
+    lines.truncate(area.height as usize - 1);
+    lines.push(hints(&[(texts.key_enter, texts.erase)], ""));
+    frame.render_widget(Paragraph::new(lines), area);
+}
+
+fn phone_screen(frame: &mut Frame, shown: &Shown, area: Rect) {
+    let width = area.width as usize;
+    let lines = |text: &str| -> Vec<Line<'static>> {
+        let paragraphs = text.lines().flat_map(|text| wrap(text, width));
+        paragraphs.map(Line::from).collect()
+    };
+    let scan = lines(&shown.scan);
+    let text = scan.len();
+    if shown.columns() > width || shown.rows(text) > area.height as usize {
+        frame.render_widget(Paragraph::new(lines(&shown.too_small(text))), area);
+        return;
+    }
+    frame.render_widget(Paragraph::new(scan), area);
+    let code = shown.code.iter().map(|line| Line::from(line.as_str()));
+    let place = Rect {
+        y: area.y + text as u16,
+        width: shown.columns() as u16,
+        height: shown.code.len() as u16,
+        ..area
+    };
+    let ink = Style::new()
+        .fg(Color::Rgb(0, 0, 0))
+        .bg(Color::Rgb(255, 255, 255));
+    frame.render_widget(Paragraph::new(code.collect::<Vec<_>>()).style(ink), place);
 }
 
 fn full(frame: &mut Frame, app: &App, area: Rect) {
@@ -188,7 +262,7 @@ fn list(frame: &mut Frame, app: &App, area: Rect) {
         lines.push(row(line, index == app.entry, !app.in_detail, width));
     }
     let mut selected = app.entry + 1;
-    if usize::from(area.height) > lines.len() + 3 {
+    if usize::from(area.height) > lines.len() + 4 {
         lines.push(Line::default());
         selected += usize::from(app.current().is_none());
     }
@@ -196,6 +270,7 @@ fn list(frame: &mut Frame, app: &App, area: Rect) {
         (0, texts.shares_page, app.board.shares.len()),
         (1, texts.services_page, app.board.services.len()),
         (2, texts.links_page, app.board.links.len()),
+        (3, texts.relays_page, app.board.relays.len()),
     ] {
         let mut line = Line::from(name);
         push_right(&mut line, count.to_string().into(), width - 3);
@@ -220,6 +295,10 @@ fn soonest(app: &App, entry: &Entry) -> String {
 // ---- Volet de droite
 
 fn detail(frame: &mut Frame, app: &App, area: Rect) {
+    if app.page() == Page::Relays {
+        relays(frame, app, area);
+        return;
+    }
     let Some(entry) = app.current() else {
         catalog(frame, app, area);
         return;
@@ -361,6 +440,10 @@ fn catalog(frame: &mut Frame, app: &App, area: Rect) {
                 let state = vpn::short_state(tunnel.state, messages);
                 details = format!("⇄ {state} · {details}");
             }
+            let mut away = app.board.away.iter();
+            if let Some(away) = away.find(|away| away.link == link.name) {
+                details = format!("{} · {details}", vpn::away_state(away, messages));
+            }
             let mut line = Line::from(vec![
                 pad(&link.name, names).into(),
                 clip(&details, room).dim(),
@@ -389,6 +472,59 @@ fn catalog(frame: &mut Frame, app: &App, area: Rect) {
         all.extend(shared.map(|(index, line)| choosable(first + index, line)));
     }
     scroll(frame, area, all, selected);
+}
+
+/// Chaque relais, ceux qu'il joint, et ceux dont on attend la réponse.
+fn relays(frame: &mut Frame, app: &App, area: Rect) {
+    let (texts, messages) = (app.texts(), app.messages);
+    let width = area.width as usize;
+    let mut lines = vec![section(texts.relays, texts.relays_note, width)];
+    if app.board.relays.is_empty() {
+        let none = wrap(texts.no_relays_yet, width).into_iter();
+        lines.extend(none.map(|line| Line::from(line).dim()));
+    }
+    // Ses lignes sont celles de `App::relay_rows`, les autres ne se choisissent pas.
+    let (mut index, mut selected) = (0, 0);
+    let names = app.board.relays.iter().map(|relay| relay.link.as_str());
+    let names = column(names, 10, width / 3);
+    for relay in &app.board.relays {
+        let mut choosable = |lines: &mut Vec<Line<'static>>, line| {
+            let is_chosen = app.in_detail && app.row == index;
+            if is_chosen {
+                selected = lines.len();
+            }
+            index += 1;
+            lines.push(row(line, is_chosen, true, width));
+        };
+        let address = relay.address.map(|address| address.to_string());
+        let mut details = vec![address.unwrap_or_default(), relay.endpoint.clone()];
+        if relay.admin {
+            details.insert(0, messages.may_invite.to_owned());
+        }
+        let line = Line::from(vec![
+            pad(&relay.link, names).into(),
+            clip(&details.join(" · "), width.saturating_sub(2 + names)).dim(),
+        ]);
+        choosable(&mut lines, line);
+        for (member, device) in &relay.members {
+            let line = clip(&format!("    {member}: {device}"), width);
+            lines.push(Line::from(line).dim());
+        }
+        let invited = relay.invited.iter();
+        let invited = invited.map(|guest| relay::describe_invited(guest, messages));
+        let joining = relay.joining.iter();
+        let joining = joining.map(|guest| relay::describe_joining(guest, messages));
+        for guest in invited.chain(joining) {
+            let line = Line::from(format!("  {}", clip(&guest, width.saturating_sub(4))));
+            choosable(&mut lines, line);
+        }
+        if relay.to_separate > 0 {
+            let count = relay.to_separate.to_string();
+            let line = messages.to_separate.replace("{}", &count);
+            lines.push(Line::from(clip(&format!("    {line}"), width)).dim());
+        }
+    }
+    scroll(frame, area, lines, selected);
 }
 
 /// Ce qui est partagé, avec qui, encore combien de temps, puis à quelle adresse.
@@ -863,9 +999,20 @@ fn dialog(frame: &mut Frame, app: &App, modal: &Modal) {
             confirm.lines.iter().flat_map(|line| plain(line)).collect(),
             vec![
                 (texts.key_enter, confirm.verb),
-                (texts.key_escape, texts.cancel),
+                (texts.key_escape, confirm.escape),
             ],
         ),
+        Modal::Waiting { may_go_on, .. } => {
+            let mut lines = plain(texts.waiting);
+            let mut keys = vec![(texts.key_escape, texts.cancel)];
+            if *may_go_on {
+                lines.extend(plain(texts.waiting_join));
+                keys.insert(0, (texts.key_enter, texts.go_on));
+            }
+            (texts.waiting_title.to_owned(), lines, keys)
+        }
+        // Seuls à l'écran : voir `draw`.
+        Modal::Code { .. } | Modal::Phone { .. } => return,
         Modal::Message { title, lines } => (
             title.clone(),
             lines.iter().flat_map(|line| plain(line)).collect(),
@@ -944,6 +1091,12 @@ fn menu_lines(
         .flat_map(|note| wrap(note, width))
         .map(Line::from)
         .collect();
+    // De quoi voir au moins trois choix sous une longue explication.
+    let most = height.saturating_sub(1 + menu.items.len().min(3)).max(1);
+    if lines.len() > most {
+        lines.truncate(most);
+        lines[most - 1] = Line::from("…");
+    }
     if !lines.is_empty() {
         lines.push(Line::default());
     }

@@ -88,6 +88,7 @@
           relay-hostile = relayTest ./nix/tests/relay-hostile.nix;
           server-address = relayTest ./nix/tests/server-address.nix;
           relay-invitations = relayTest ./nix/tests/relay-invitations.nix;
+          relay-tui = relayTest ./nix/tests/relay-tui.nix;
           restricted-group = vmTest ./nix/tests/restricted-group.nix;
           services = vmTest ./nix/tests/services.nix;
           share = vmTest ./nix/tests/share.nix;

@@ -1,20 +1,25 @@
 //! Gérer les groupes, les membres, les services et les liens : les menus, les fenêtres à
 //! remplir et les confirmations.
 
-use std::{fs, path::PathBuf};
+use std::{
+    fs::{self, OpenOptions},
+    io::{self, Write as _},
+    path::PathBuf,
+};
 
 use loquet::{
     check::Check,
     protocol::{
-        CatalogEntry, Change, LinkKind, Origin, Permission, Protocol, Reach, Recipient, Refusal,
-        RemovedMember, Request, Response, Scope, Share, TunnelState,
+        CatalogEntry, Change, Export, LinkKind, Origin, Permission, Protocol, Reach, Recipient,
+        Refusal, RemovedMember, Request, Response, Scope, Share, TunnelState,
     },
 };
 use ratatui::crossterm::event::KeyCode;
 
-use super::{App, Modal, Page, Purpose, Row};
+use super::{App, Modal, Page, Purpose, Row, relays::cancellation};
 use crate::{
-    check, describe_device_links, describe_ranges, import, join, names,
+    check, describe_device_links, describe_ranges, export, import, join, names,
+    relay::Awaited,
     share::{
         self,
         path::{Dropped, at_home, choose, dropped},
@@ -41,7 +46,7 @@ pub struct Item {
     action: Action,
 }
 
-enum Action {
+pub(super) enum Action {
     Fill(Kind),
     /// Choisir ce que vise une nouvelle autorisation, pour ce membre seul ou pour tous.
     Target {
@@ -56,6 +61,16 @@ enum Action {
     /// Y faire passer tout Internet, ou arrêter.
     Tunnel(Option<String>),
     Confirm(Request),
+    /// Prolonger une ouverture qui n'a pas sa ligne, ou la fermer.
+    Extend {
+        group: String,
+        scope: Scope,
+        opening: u64,
+    },
+    Close {
+        group: String,
+        scope: Scope,
+    },
     KeepOriginal(PathBuf),
     DeleteOriginal(PathBuf),
 }
@@ -64,12 +79,14 @@ pub struct Confirm {
     pub title: String,
     pub lines: Vec<String>,
     pub verb: &'static str,
+    /// Ce que fait Échap.
+    pub escape: &'static str,
     request: Request,
     purpose: Purpose,
 }
 
 impl Item {
-    fn new(label: impl Into<String>, action: Action) -> Self {
+    pub(super) fn new(label: impl Into<String>, action: Action) -> Self {
         Self {
             label: label.into(),
             detail: String::new(),
@@ -126,15 +143,28 @@ impl App {
                 let member = None;
                 items.push(Item::new(label, Action::Target { group, member }));
             }
-            Page::Shares | Page::Services | Page::Links => {}
+            Page::Shares | Page::Services | Page::Links | Page::Relays => {}
         }
         items.push(Item::new(texts.add_group, Action::Fill(Kind::GroupAdd)));
         items.push(Item::new(texts.add_service, Action::Fill(Kind::ServiceAdd)));
         items.push(Item::new(texts.import_link, Action::Fill(Kind::Import)));
+        items.push(Item::new(texts.join_relay, Action::Fill(Kind::RelayJoin)));
+        if !self.board.relays.is_empty() {
+            let member = self.chosen_member().filter(|_| self.relay_here().is_some());
+            let phone = match &member {
+                Some(member) => fill(texts.add_phone_to, &[member]),
+                None => texts.add_phone.to_owned(),
+            };
+            let invite = self.guest(false, None);
+            items.push(Item::new(texts.invite, Action::Fill(invite)));
+            items.push(Item::new(phone, Action::Fill(self.guest(true, member))));
+        }
         // Ce qui correspond à la page est choisi d'avance.
         let at = match self.page() {
             Page::Services => 1,
             Page::Links => 2,
+            // Inviter, dès qu'il y a par où.
+            Page::Relays => 3 + usize::from(!self.board.relays.is_empty()),
             Page::Group { .. } | Page::Shares => 0,
         };
         self.modals.push(Modal::Menu(Menu {
@@ -147,7 +177,7 @@ impl App {
 
     pub(super) fn modify(&mut self) {
         self.notice = None;
-        if self.explain_read_only() {
+        if self.show_member() || self.explain_read_only() {
             return;
         }
         let texts = self.texts();
@@ -161,10 +191,14 @@ impl App {
                         group: group.clone(),
                     };
                     let title = group.clone();
+                    let export = Kind::Export {
+                        group: group.clone(),
+                    };
                     let removal = Request::Change(Change::GroupRemove { group });
                     let mut items = vec![
                         Item::new(texts.rename, Action::Fill(rename)),
                         Item::new(texts.choose_link, Action::Fill(link)),
+                        Item::new(texts.export, Action::Fill(export)),
                         Item::new(texts.remove_it, Action::Confirm(removal)),
                     ];
                     let mut notes = Vec::new();
@@ -184,6 +218,10 @@ impl App {
                         items,
                         at: 0,
                     }
+                }
+                Page::Relays if self.board.relays.is_empty() => {
+                    self.info(texts.no_relays_yet);
+                    return;
                 }
                 _ => {
                     self.info(texts.choose_first);
@@ -228,6 +266,8 @@ impl App {
                 self.act(Action::Fill(kind));
                 return;
             }
+            Some(Row::Relay(link)) => self.relay_menu(link),
+            Some(Row::Guest { member, .. }) => self.guest_menu(member),
             Some(Row::Link(link)) => Menu {
                 title: link.clone(),
                 notes: Vec::new(),
@@ -276,7 +316,10 @@ impl App {
                 })
             }
             (Some(Row::Share(number)), _) => Request::ShareStop { number },
-            (Some(Row::Link(link)), _) => Request::LinkRemove { link, force: false },
+            (Some(Row::Link(link) | Row::Relay(link)), _) => {
+                Request::LinkRemove { link, force: false }
+            }
+            (Some(Row::Guest { member, .. }), _) => cancellation(member),
             (Some(Row::Shared(_)), _) => {
                 self.info(self.texts().shared_no_access);
                 return;
@@ -308,13 +351,15 @@ impl App {
             .iter()
             .position(|item| Some(&item.label) == chosen.as_ref());
         let mut at = at.unwrap_or(0);
-        if self.board.tunnel.is_some() {
+        let mut notes = vec![texts.tunnel_note.to_owned()];
+        if let Some(tunnel) = &self.board.tunnel {
+            notes = vpn::details(tunnel, messages);
             items.insert(0, Item::new(texts.stop_tunnel, Action::Tunnel(None)));
             at += usize::from(chosen.is_some());
         }
         self.modals.push(Modal::Menu(Menu {
             title: messages.full_tunnel.to_owned(),
-            notes: vec![texts.tunnel_note.to_owned()],
+            notes,
             items,
             at,
         }));
@@ -390,7 +435,7 @@ impl App {
 
     // ---- Ce qui est choisi
 
-    fn chosen(&self) -> Option<Row> {
+    pub(super) fn chosen(&self) -> Option<Row> {
         self.in_detail.then(|| self.row_at(self.row)).flatten()
     }
 
@@ -436,6 +481,104 @@ impl App {
         };
         self.info(self.explain(&refusal));
         true
+    }
+
+    /// Les appareils et les noms d'un membre que l'interface ne peut pas changer, et ce qui lui
+    /// est ouvert. Faux si ce n'en est pas un.
+    fn show_member(&mut self) -> bool {
+        let (
+            Page::Group {
+                is_own, permanent, ..
+            },
+            Some(Row::Part(Scope {
+                member: Some(member),
+                permission: None,
+            })),
+        ) = (self.page(), self.chosen())
+        else {
+            return false;
+        };
+        if !is_own && !permanent {
+            return false;
+        }
+        let texts = self.texts();
+        let entry = self.current().into_iter();
+        let known = entry
+            .flat_map(|entry| &entry.group.members)
+            .find(|known| known.name == member);
+        let devices = known.into_iter().flat_map(|known| &known.devices);
+        let mut lines: Vec<String> = devices
+            .map(|device| {
+                let name = fill(texts.device_item, &[&device.name]);
+                let links = describe_device_links(device, self.messages);
+                format!("{name} : {links}")
+            })
+            .collect();
+        lines.extend(self.names_of(&member, is_own));
+        lines.push(match self.page() {
+            Page::Group {
+                name,
+                permanent: true,
+                ..
+            } => self.explain(&Refusal::PermanentGroup(name)),
+            _ => texts.own_read_only.to_owned(),
+        });
+        let items = self.opening_items(&member);
+        self.modals.push(if items.is_empty() {
+            Modal::Message {
+                title: member,
+                lines,
+            }
+        } else {
+            Modal::Menu(Menu {
+                title: member,
+                notes: lines,
+                items,
+                at: 0,
+            })
+        });
+        true
+    }
+
+    /// Les noms simples de ce membre, avec leur titre s'il y en a.
+    fn names_of(&self, member: &str, is_own: bool) -> Vec<String> {
+        let names = self.board.names.iter();
+        let mut names = names
+            .filter(|name| name.own_device == is_own && name.member == member)
+            .map(|name| names::describe_name(name, self.messages))
+            .peekable();
+        let title = names.peek().map(|_| self.texts().names_note.to_owned());
+        title.into_iter().chain(names).collect()
+    }
+
+    /// Une autorisation de tous, ouverte pour ce seul membre, n'a pas de ligne à elle : elle se
+    /// prolonge et se ferme d'ici.
+    fn opening_items(&self, member: &str) -> Vec<Item> {
+        let texts = self.texts();
+        let Some(entry) = self.current() else {
+            return Vec::new();
+        };
+        let mut items = Vec::new();
+        for opening in &entry.group.openings {
+            let scope = &opening.scope;
+            if scope.member.as_deref() != Some(member) || scope.permission.is_none() {
+                continue;
+            }
+            let name = scope_name(scope, self.messages);
+            let group = entry.group.name.clone();
+            if opening.seconds_left.is_some() {
+                let action = Action::Extend {
+                    group: group.clone(),
+                    scope: scope.clone(),
+                    opening: opening.id,
+                };
+                items.push(Item::new(fill(texts.extend_part, &[&name]), action));
+            }
+            let scope = scope.clone();
+            let action = Action::Close { group, scope };
+            items.push(Item::new(fill(texts.close_part, &[&name]), action));
+        }
+        items
     }
 
     fn permission_removal(&self, scope: Scope) -> Option<Request> {
@@ -568,7 +711,7 @@ impl App {
         let kind = Kind::DeviceAdd {
             member: member.clone(),
         };
-        let mut items = Vec::new();
+        let mut items = self.opening_items(&member);
         let entry = self.current();
         let mut members = entry.into_iter().flat_map(|entry| &entry.group.members);
         if let Some(known) = members.find(|known| known.name == member) {
@@ -582,6 +725,12 @@ impl App {
             }));
         }
         items.push(Item::new(texts.new_device, Action::Fill(kind)));
+        if self.relay_here().is_some() {
+            let phone = self.guest(true, Some(member.clone()));
+            items.push(Item::new(texts.add_phone, Action::Fill(phone)));
+            let invite = self.guest(false, Some(member.clone()));
+            items.push(Item::new(texts.invite_member, Action::Fill(invite)));
+        }
         if !self.board.shared.is_empty() {
             let kind = self.attachment(Some(member.clone()), "", 0);
             items.push(Item::new(texts.attach, Action::Fill(kind)));
@@ -594,19 +743,9 @@ impl App {
             };
             items.push(Item::new(label, Action::Confirm(Request::Change(change))));
         }
-        let names = self.board.names.iter();
-        let notes: Vec<String> = names
-            .filter(|name| !name.own_device && name.member == member)
-            .map(|name| names::describe_name(name, self.messages))
-            .collect();
         Menu {
+            notes: self.names_of(&member, false),
             title: member,
-            notes: match notes.is_empty() {
-                true => notes,
-                false => std::iter::once(texts.names_note.to_owned())
-                    .chain(notes)
-                    .collect(),
-            },
             items,
             at: 0,
         }
@@ -823,6 +962,12 @@ impl App {
                 }
             }
             Action::Confirm(request) => self.confirm(request),
+            Action::Extend {
+                group,
+                scope,
+                opening,
+            } => self.ask_time(group, scope, Some(opening)),
+            Action::Close { group, scope } => self.close_part(group, scope, false),
             Action::KeepOriginal(path) => {
                 self.info(import::original_left(&path, self.messages));
             }
@@ -869,6 +1014,10 @@ impl App {
             Kind::PortsAdd { service } => fill(texts.ports_title, &[service]),
             Kind::Import => texts.import_link.to_owned(),
             Kind::Check => texts.test_title.to_owned(),
+            Kind::Export { group } => fill(texts.export_title, &[group]),
+            Kind::RelayJoin => texts.join_title.to_owned(),
+            Kind::RelayGuest { is_phone: true, .. } => texts.phone_title.to_owned(),
+            Kind::RelayGuest { .. } => texts.invite_title.to_owned(),
             Kind::Share { .. } => texts.share_title.to_owned(),
             Kind::ShareExtend { name, .. } => fill(texts.extend_title, &[name]),
         };
@@ -939,6 +1088,12 @@ impl App {
                 notes.push(texts.attach_note.to_owned());
             }
             Kind::Import => notes.push(texts.import_note.to_owned()),
+            Kind::RelayJoin => notes.push(texts.join_note.to_owned()),
+            Kind::RelayGuest { is_phone, .. } => notes = self.guest_notes(*is_phone),
+            Kind::Export { group } => {
+                fields = vec![Field::text(texts.file, "", &export_file(group))];
+                notes.push(texts.export_note.to_owned());
+            }
             _ => {}
         }
         let first = match &kind {
@@ -1072,6 +1227,36 @@ impl App {
                     }
                 }
             }
+            Ok(Ask::Export { group, file }) => {
+                let form = Some(Box::new(form));
+                self.start(Request::Export { group }, Purpose::Export { form, file });
+                return;
+            }
+            Ok(Ask::RelayJoin {
+                code,
+                member,
+                group,
+                link,
+            }) => {
+                let request = Request::RelayJoin {
+                    code,
+                    link,
+                    member,
+                    group,
+                };
+                return self.ask_relay(request, form, Awaited::Welcome, None);
+            }
+            Ok(Ask::RelayInvite {
+                member,
+                group,
+                relay,
+                seconds,
+            }) => return self.invite(form, member, group, relay, seconds),
+            Ok(Ask::RelayPhone {
+                member,
+                group,
+                relay,
+            }) => return self.add_phone(form, member, group, relay),
             Ok(Ask::Change(change)) if form.preview.is_some() => {
                 if self.is_asking_already() {
                     form.error = Some(self.texts().password_already_asked.to_owned());
@@ -1157,6 +1342,7 @@ impl App {
 
     fn confirm(&mut self, request: Request) {
         let texts = self.texts();
+        let (mut verb, mut escape) = (texts.remove, texts.cancel);
         let (question, purpose) = match &request {
             Request::Change(change) => {
                 let question = match change {
@@ -1197,23 +1383,72 @@ impl App {
             }
             Request::LinkRemove { link, .. } => {
                 let done = fill(texts.link_removed, &[link]);
-                let purpose = Purpose::Manage {
-                    form: None,
-                    done,
-                    created: None,
-                    original: None,
+                let question = fill(texts.ask_remove_link, &[link]);
+                (question, Purpose::done(done))
+            }
+            Request::RelayCancel { member, .. } => {
+                (verb, escape) = (texts.cancel_invitation, texts.back);
+                let question = match member.as_str() {
+                    "" => texts.ask_cancel_join.to_owned(),
+                    _ => fill(texts.ask_cancel_invitation, &[member]),
                 };
-                (fill(texts.ask_remove_link, &[link]), purpose)
+                let done = texts.invitation_cancelled.to_owned();
+                (question, Purpose::done(done))
             }
             _ => return,
         };
         self.modals.push(Modal::Confirm(Box::new(Confirm {
             title: texts.confirm_title.to_owned(),
             lines: vec![question],
-            verb: texts.remove,
+            verb,
+            escape,
             request,
             purpose,
         })));
+    }
+
+    /// Le relais ne répond peut-être plus jamais.
+    pub(super) fn offer_force(&mut self, link: &str, count: usize) {
+        let texts = self.texts();
+        let question = fill(texts.ask_force_link, &[&count.to_string(), link]);
+        self.show(Modal::Confirm(Box::new(Confirm {
+            title: texts.confirm_title.to_owned(),
+            lines: vec![question],
+            verb: texts.remove_anyway,
+            escape: texts.cancel,
+            request: Request::LinkRemove {
+                link: link.to_owned(),
+                force: true,
+            },
+            purpose: Purpose::done(fill(texts.link_removed, &[link])),
+        })));
+    }
+
+    /// Un nouveau fichier seulement : rien n'est jamais remplacé.
+    pub(super) fn save_export(&mut self, purpose: Purpose, export: &Export) {
+        let Purpose::Export { file, .. } = &purpose else {
+            return self.fail(purpose, self.messages.version_mismatch);
+        };
+        let texts = self.texts();
+        let path = at_home(file);
+        let warnings = export::warnings(export, self.messages);
+        let code = export::to_nix(export, &warnings, self.messages);
+        let created = OpenOptions::new().write(true).create_new(true).open(&path);
+        if let Err(error) = created.and_then(|mut created| writeln!(created, "{code}")) {
+            let explanation = match error.kind() {
+                io::ErrorKind::AlreadyExists => fill(texts.file_exists, &[&path]),
+                _ => format!("{path} : {error}"),
+            };
+            return self.fail(purpose, &explanation);
+        }
+        let header = self.messages.export_header;
+        let mut lines = vec![fill(texts.exported, &[&path])];
+        lines.push(header.replace("{}", &export.group.name));
+        lines.extend(warnings);
+        self.show(Modal::Message {
+            title: fill(texts.export_title, &[&export.group.name]),
+            lines,
+        });
     }
 
     fn confirm_import(&mut self, import: import::Import, form: Form) {
@@ -1223,6 +1458,7 @@ impl App {
             title: fill(texts.import_title, &[&import.link]),
             lines: import.summary,
             verb: texts.import,
+            escape: texts.cancel,
             request: import.request,
             purpose: Purpose::Manage {
                 form: Some(Box::new(form)),
@@ -1243,12 +1479,18 @@ impl App {
 
     /// Échap sur le résumé d'un import rend le chemin écrit.
     pub(super) fn dismiss(&mut self, modal: Modal) {
-        if let Modal::Confirm(confirm) = modal
-            && let Purpose::Manage {
-                form: Some(form), ..
-            } = confirm.purpose
-        {
-            self.modals.push(Modal::Form(*form));
+        match modal {
+            Modal::Confirm(confirm) => {
+                if let Purpose::Manage {
+                    form: Some(form), ..
+                } = confirm.purpose
+                {
+                    self.modals.push(Modal::Form(*form));
+                }
+            }
+            Modal::Waiting { id, .. } => self.cancel_wait(id),
+            Modal::Phone { added, .. } => self.after_phone(added),
+            _ => {}
         }
     }
 
@@ -1269,7 +1511,7 @@ impl App {
     // ---- Les réponses
 
     /// Jamais par-dessus la question de la coupure : « Entrée » répondrait à autre chose.
-    fn show(&mut self, modal: Modal) {
+    pub(super) fn show(&mut self, modal: Modal) {
         let is_cutting = matches!(self.modals.last(), Some(Modal::Cut));
         let place = self.modals.len() - usize::from(is_cutting);
         self.modals.insert(place, modal);
@@ -1310,6 +1552,14 @@ impl App {
         | Purpose::Share {
             form: Some(mut form),
             ..
+        }
+        | Purpose::Export {
+            form: Some(mut form),
+            ..
+        }
+        | Purpose::Relay {
+            form: Some(mut form),
+            ..
         }) = purpose
         else {
             return false;
@@ -1324,7 +1574,7 @@ impl App {
         match refusal {
             Refusal::UnknownShared(_) => self.texts().shared_gone.to_owned(),
             Refusal::NoLink(group) => fill(self.texts().choose_link_first, &[group]),
-            _ => self.messages.refusal(refusal),
+            _ => (self.explain_relay(refusal)).unwrap_or_else(|| self.messages.refusal(refusal)),
         }
     }
 
@@ -1437,6 +1687,16 @@ impl App {
             original: None,
         }
     }
+}
+
+/// Un nom de fichier sans surprise, quel que soit celui du groupe.
+fn export_file(group: &str) -> String {
+    let is_plain = |c: char| c.is_alphanumeric() || "-_".contains(c);
+    let name: String = group
+        .chars()
+        .map(|c| if is_plain(c) { c } else { '-' })
+        .collect();
+    format!("~/loquet-{name}.nix")
 }
 
 fn extension(share: &Share) -> Kind {

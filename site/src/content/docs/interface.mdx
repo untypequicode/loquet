@@ -25,9 +25,9 @@ Sans rien derrière, `loquet` ouvre l'interface dans ton terminal. À gauche, te
 | `→` `←` | aller au détail, revenir aux groupes (ou `l` `h`) |
 | `o` | ouvrir ou prolonger |
 | `f` | fermer, sans mot de passe |
-| `a` | ajouter un groupe, un membre, un appareil, une autorisation, un service ou un lien |
-| `m` | modifier : renommer, changer de lien, choisir l'appareil principal |
-| `s` | supprimer |
+| `a` | ajouter un groupe, un membre, un appareil, une autorisation, un service ou un lien, rejoindre un relais, inviter |
+| `m` | modifier : renommer, changer de lien, choisir l'appareil principal, écrire le code NixOS |
+| `s` | supprimer, ou annuler une invitation |
 | `t` | tester si un membre joint un port |
 | `p` | partager un fichier, ou le glisser dans la fenêtre |
 | `v` | tunnel complet |
@@ -36,6 +36,31 @@ Sans rien derrière, `loquet` ouvre l'interface dans ton terminal. À gauche, te
 | `q` | quitter, sans rien fermer |
 
 Quitter ne ferme aucun accès. Les ouvertures et les partages continuent jusqu'à leur heure.
+
+## Relier quelqu'un
+
+Tape `a`. Le menu propose de :
+
+- **rejoindre un relais** : colle le code reçu de ton serveur ou d'un ami ;
+- **inviter quelqu'un** : écris son nom, donne ton mot de passe, et le code à lui envoyer s'affiche ;
+- **ajouter un téléphone** : un QR code s'affiche. Agrandis la fenêtre si Loquet le demande.
+
+Les deux derniers n'apparaissent qu'une fois ton PC sur un relais. La page **Relais**, en bas à gauche, montre qui est relié et qui n'a pas encore répondu. Pour annuler une invitation, va dessus avec `→` puis `↓`, et tape `s`.
+
+<Demo scene="interface-inviter" titre="Inviter David, puis annuler l'invitation" affiche={15} />
+
+Le code et le QR code restent seuls à l'écran jusqu'à `Entrée`. Ensuite, Loquet ne peut plus les remontrer. Pour copier le code, sélectionne-le à la souris.
+
+Le relais ne répond pas ? `Échap` annule l'attente. Quand tu rejoins un relais, `Entrée` laisse Loquet continuer seul.
+
+Voir [Inviter un ami](/cas/inviter-un-ami/) et [Relier un téléphone](/cas/relier-un-telephone/).
+
+## Ce qui reste à la ligne de commande
+
+Tout le reste se fait ici. Seules ces choses demandent [une commande](/commandes/) :
+
+- `--json` et les codes de retour, pour les scripts ;
+- la configuration d'une machine sans Loquet écrite dans un fichier, [pour Windows par exemple](/cas/relier-un-telephone/#un-pc-sous-windows-une-tablette).
 
 ## Les signes
 

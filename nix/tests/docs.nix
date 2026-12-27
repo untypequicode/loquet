@@ -560,6 +560,37 @@ in
         shows(pc, "invitation-attente", "relay list", user="alice")
         run(pc, "relay cancel david", user="alice")
 
+    with subtest("L'interface : inviter par le relais, puis annuler"):
+        shown = film(pc, "interface-inviter", [
+            {"type": "loquet", "wait": False},
+            {"wait": "GROUPES"},
+            {"pause": 1.5},
+            # Jusqu'à la page des relais, la dernière.
+            *[{"key": "\u001b[B"}, {"pause": 0.3}] * 6,
+            {"pause": 1.5},
+            {"key": "a"},
+            {"pause": 2},
+            {"key": "\r"},
+            {"pause": 1.5},
+            {"answer": "david"},
+            {"wait": "assword: "},
+            {"answer": "secret"},
+            {"wait": "loquet1-"},
+            {"pause": 4},
+            {"key": "\r"},
+            {"pause": 2},
+            {"key": "\u001b[C"},
+            {"pause": 0.5},
+            {"key": "\u001b[B"},
+            {"pause": 1},
+            {"key": "s"},
+            {"pause": 2},
+            {"key": "\r"},
+            {"pause": 2.5},
+        ], cols=96, rows=24)
+        t.assertIn("lq-relais", shown)
+        t.assertNotIn("david", run(pc, "relay list", user="alice"))
+
     with subtest("Tout couper, puis lever la coupure"):
         run(pc, "open jeux", user="alice")
         bob.wait_until_succeeds(http(PC, 25565), timeout=60)

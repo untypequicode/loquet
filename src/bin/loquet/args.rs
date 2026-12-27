@@ -295,10 +295,7 @@ pub fn parse() -> Result<Command, UsageError> {
                 group,
                 relay,
                 seconds: match lasting {
-                    Some(Lasting::Seconds(seconds)) => u32::try_from(seconds)
-                        .ok()
-                        .filter(|seconds| *seconds <= MAX_LIFETIME)
-                        .ok_or_else(|| UsageError::InvalidDuration(format!("{seconds} s")))?,
+                    Some(Lasting::Seconds(seconds)) => lifetime(seconds)?,
                     _ => DEFAULT_LIFETIME,
                 },
                 phone: None,
@@ -643,6 +640,14 @@ pub fn duration(word: String) -> Result<u64, UsageError> {
     } else {
         Err(invalid())
     }
+}
+
+/// La vie d'une invitation.
+pub fn lifetime(seconds: u64) -> Result<u32, UsageError> {
+    u32::try_from(seconds)
+        .ok()
+        .filter(|seconds| *seconds <= MAX_LIFETIME)
+        .ok_or_else(|| UsageError::InvalidDuration(format!("{seconds} s")))
 }
 
 pub fn addresses(words: impl Iterator<Item = String>) -> Result<Vec<IpAddr>, UsageError> {

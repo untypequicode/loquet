@@ -2,8 +2,9 @@
 //! sensibles et les refus viennent de `loquetd`.
 
 use loquet::protocol::{
-    Access, CatalogEntry, Device, Direction, FullTunnel, Group, LinkInfo, Member, Name, Opening,
-    Origin, Ports, Reach, Recipient, Scope, Share, SharedDevice, Status, Target,
+    Access, AwayLink, CatalogEntry, Device, Direction, FullTunnel, Group, LinkInfo, Member, Name,
+    Opening, Origin, Ports, Reach, Recipient, RelayInfo, Scope, Share, SharedDevice, Status,
+    Target,
 };
 
 use super::text::{Texts, fill};
@@ -13,6 +14,7 @@ pub struct Known {
     pub status: Status,
     pub services: Vec<CatalogEntry>,
     pub links: Vec<LinkInfo>,
+    pub relays: Vec<RelayInfo>,
 }
 
 pub struct Board {
@@ -25,6 +27,10 @@ pub struct Board {
     pub services: Vec<CatalogEntry>,
     /// Les liens importés, puis ceux de NixOS.
     pub links: Vec<LinkInfo>,
+    /// Ceux qui ne tournent que loin d'un réseau connu.
+    pub away: Vec<AwayLink>,
+    /// Les relais rejoints avec un code.
+    pub relays: Vec<RelayInfo>,
     /// Ceux d'autres comptes Tailscale, qui ne sont à aucun membre.
     pub shared: Vec<SharedDevice>,
     pub shares: Vec<Share>,
@@ -66,6 +72,7 @@ impl Board {
             status,
             mut services,
             mut links,
+            relays,
         } = known;
         services.sort_by_key(|entry| match entry.origin {
             Origin::Owner => 0,
@@ -96,8 +103,10 @@ impl Board {
             shared: status.shared_devices,
             shares: status.shares,
             tunnel: status.full_tunnel,
+            away: status.away_links,
             services,
             links,
+            relays,
         }
     }
 

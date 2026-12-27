@@ -217,8 +217,8 @@ in
 
     def go_to(group):
         """Choisit ce groupe dans la liste."""
-        keys("Escape", "Left", *["Up"] * 6)
-        for _ in range(6):
+        keys("Escape", "Left", *["Up"] * 9)
+        for _ in range(9):
             if any(line.startswith(" ▸") and f" {group} " in line for line in screen().splitlines()):
                 return
             keys("Down")

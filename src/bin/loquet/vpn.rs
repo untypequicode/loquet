@@ -30,6 +30,13 @@ pub fn short_state(state: TunnelState, messages: &Messages) -> &'static str {
 pub fn describe(tunnel: &FullTunnel, messages: &Messages) -> String {
     let mut lines = vec![format!("{} ({})", messages.full_tunnel, tunnel.link)];
     lines.push(state(tunnel.state, messages).to_owned());
+    lines.extend(details(tunnel, messages));
+    lines.join("\n  ")
+}
+
+/// Le DNS, l'IPv6 et le réseau local pendant ce tunnel.
+pub fn details(tunnel: &FullTunnel, messages: &Messages) -> Vec<String> {
+    let mut lines = Vec::new();
     lines.push(if tunnel.dns.is_empty() {
         messages.tunnel_system_dns.to_owned()
     } else {
@@ -44,7 +51,7 @@ pub fn describe(tunnel: &FullTunnel, messages: &Messages) -> String {
         messages.tunnel_no_lan
     };
     lines.push(lan.to_owned());
-    lines.join("\n  ")
+    lines
 }
 
 fn usable(links: &[LinkInfo]) -> Vec<(&LinkInfo, &FullTunnel)> {
@@ -78,18 +85,22 @@ pub fn to_json(links: &[LinkInfo]) -> String {
 
 pub fn describe_away(links: &[AwayLink], messages: &Messages) -> String {
     let mut lines = vec![messages.away_links.to_owned()];
-    lines.extend(links.iter().map(|away| {
-        let place = match away.place {
-            Some(Place::Home) => messages.at_home,
-            Some(Place::Away) => messages.away,
-            None => messages.no_network,
-        };
-        let state = if away.running {
-            messages.running
-        } else {
-            messages.stopped
-        };
-        format!("{}: {state}, {place}", away.link)
-    }));
+    let links = links.iter();
+    lines.extend(links.map(|away| format!("{}: {}", away.link, away_state(away, messages))));
     lines.join("\n  ")
+}
+
+/// « en marche, ailleurs »
+pub fn away_state(away: &AwayLink, messages: &Messages) -> String {
+    let place = match away.place {
+        Some(Place::Home) => messages.at_home,
+        Some(Place::Away) => messages.away,
+        None => messages.no_network,
+    };
+    let state = if away.running {
+        messages.running
+    } else {
+        messages.stopped
+    };
+    format!("{state}, {place}")
 }

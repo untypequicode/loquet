@@ -1,7 +1,9 @@
-//! `loquet relay` : inviter quelqu'un par un relais, et répondre à une invitation.
+//! `loquet relay` : inviter quelqu'un par un relais, et répondre à une invitation. L'interface
+//! attend le relais avec le même code.
 
 use std::{
     io::{self, BufRead as _, Read as _},
+    sync::atomic::{AtomicBool, Ordering},
     thread,
     time::{Duration, Instant},
 };
@@ -17,6 +19,17 @@ const RELAY_TIMEOUT: Duration = Duration::from_secs(30);
 /// Le temps que l'autre PC réponde, s'il est allumé.
 const FRIEND_TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Ce qu'on attend d'un relais.
+#[derive(Clone)]
+pub enum Awaited {
+    /// Le code à donner à ce membre.
+    Code(String),
+    /// Un téléphone pour ce membre.
+    Phone(String),
+    /// D'entrer sur le relais, ou que l'invitant réponde.
+    Welcome,
+}
+
 /// Le code à donner, une fois que le relais le connaît.
 pub fn invite(request: &Request, messages: &Messages) -> Result<String, String> {
     let Request::RelayInvite { member, .. } = request else {
@@ -24,7 +37,8 @@ pub fn invite(request: &Request, messages: &Messages) -> Result<String, String> 
     };
     let ticket = start(request, messages)?;
     eprintln!("{}", messages.contacting_relay);
-    match wait(&ticket, messages)? {
+    let awaited = Awaited::Code(member.clone());
+    match follow(&ticket, &awaited, &AtomicBool::new(false), messages)? {
         Progress::Ready { code, only_known } => {
             eprintln!("{}", messages.invitation_ready.replace("{}", member));
             if only_known {
@@ -34,16 +48,7 @@ pub fn invite(request: &Request, messages: &Messages) -> Result<String, String> 
             Ok(code)
         }
         Progress::Failed(failure) => Err(describe_failure(&failure, messages).to_owned()),
-        _ => {
-            // Un code qui arriverait plus tard, sans personne pour le lire, ne sert à rien.
-            let member = member.clone();
-            let only = Some(ticket);
-            match ask(&Request::RelayCancel { member, only }, messages)? {
-                // Quelqu'un vient d'y répondre.
-                Response::Refused(refusal) => Err(messages.refusal(&refusal)),
-                _ => Err(messages.relay_silent.to_owned()),
-            }
-        }
+        _ => Err(messages.relay_silent.to_owned()),
     }
 }
 
@@ -61,7 +66,12 @@ pub fn read_code(messages: &Messages) -> Result<String, String> {
 pub fn join(request: &Request, messages: &Messages) -> Result<String, String> {
     let ticket = start(request, messages)?;
     eprintln!("{}", messages.contacting_relay);
-    match wait(&ticket, messages)? {
+    match follow(
+        &ticket,
+        &Awaited::Welcome,
+        &AtomicBool::new(false),
+        messages,
+    )? {
         Progress::Joined {
             link,
             member,
@@ -91,7 +101,42 @@ pub fn start(request: &Request, messages: &Messages) -> Result<Ticket, String> {
 }
 
 /// La fin, ou là où on en est quand il ne sert plus à rien d'attendre.
-pub fn wait(ticket: &Ticket, messages: &Messages) -> Result<Progress, String> {
+///
+/// Un code ou un téléphone qui arriverait plus tard, sans personne pour le lire, ne sert à rien :
+/// si le relais se tait, ou si `stop` devient vrai, l'invitation est annulée, et la réponse est
+/// [`Progress::Contacting`].
+pub fn follow(
+    ticket: &Ticket,
+    awaited: &Awaited,
+    stop: &AtomicBool,
+    messages: &Messages,
+) -> Result<Progress, String> {
+    let progress = wait(ticket, stop, messages)?;
+    let is_unread = match progress {
+        Progress::Contacting => true,
+        Progress::Ready { .. } => stop.load(Ordering::SeqCst),
+        _ => false,
+    };
+    let (Awaited::Code(member) | Awaited::Phone(member)) = awaited else {
+        return Ok(progress);
+    };
+    if !is_unread {
+        return Ok(progress);
+    }
+    let cancel = Request::RelayCancel {
+        member: member.clone(),
+        only: Some(*ticket),
+    };
+    match (ask(&cancel, messages)?, awaited) {
+        // Le relais vient de répondre : le téléphone est ajouté.
+        (Response::Refused(_), Awaited::Phone(_)) => wait(ticket, stop, messages),
+        // Quelqu'un vient d'y répondre.
+        (Response::Refused(refusal), _) => Err(messages.refusal(&refusal)),
+        _ => Ok(Progress::Contacting),
+    }
+}
+
+fn wait(ticket: &Ticket, stop: &AtomicBool, messages: &Messages) -> Result<Progress, String> {
     let start = Instant::now();
     let mut delivered_at = None;
     loop {
@@ -107,7 +152,7 @@ pub fn wait(ticket: &Ticket, messages: &Messages) -> Result<Progress, String> {
             }
             _ => true,
         };
-        if is_late {
+        if is_late || stop.load(Ordering::SeqCst) {
             return Ok(progress);
         }
         thread::sleep(Duration::from_millis(500));
@@ -127,11 +172,15 @@ pub fn describe_failure(failure: &RelayFailure, messages: &Messages) -> &'static
     }
 }
 
+pub fn fetch(messages: &Messages) -> Result<Vec<RelayInfo>, String> {
+    match ask(&Request::RelayList, messages)? {
+        Response::Relays(relays) => Ok(relays),
+        _ => Err(messages.version_mismatch.to_owned()),
+    }
+}
+
 pub fn list(messages: &Messages) -> Result<String, String> {
-    let relays = match ask(&Request::RelayList, messages)? {
-        Response::Relays(relays) => relays,
-        _ => return Err(messages.version_mismatch.to_owned()),
-    };
+    let relays = fetch(messages)?;
     if relays.is_empty() {
         return Ok(messages.no_relays.to_owned());
     }
@@ -140,6 +189,25 @@ pub fn list(messages: &Messages) -> Result<String, String> {
         .map(|relay| describe(relay, messages))
         .collect();
     Ok(relays.join("\n\n"))
+}
+
+/// Celui à qui ce PC a donné une invitation, et le temps qui lui reste.
+pub fn describe_invited(guest: &RelayGuest, messages: &Messages) -> String {
+    describe_guest(messages.invited, guest)
+}
+
+/// Celui dont ce PC a accepté l'invitation, ou le relais lui-même.
+pub fn describe_joining(inviter: &RelayGuest, messages: &Messages) -> String {
+    match inviter.member.as_str() {
+        "" => messages.joining_relay.to_owned(),
+        _ => describe_guest(messages.joining, inviter),
+    }
+}
+
+fn describe_guest(template: &str, guest: &RelayGuest) -> String {
+    let hours = guest.seconds_left.div_ceil(3600).to_string();
+    let line = template.replace("{hours}", &hours);
+    line.replace("{}", &guest.member)
 }
 
 fn describe(relay: &RelayInfo, messages: &Messages) -> String {
@@ -156,18 +224,10 @@ fn describe(relay: &RelayInfo, messages: &Messages) -> String {
     let mut lines = vec![first];
     let members = relay.members.iter();
     lines.extend(members.map(|(member, device)| format!("  {member}: {device}")));
-    let guest = |template: &str, guest: &RelayGuest| {
-        let hours = guest.seconds_left.div_ceil(3600).to_string();
-        let line = template.replace("{hours}", &hours);
-        format!("  {}", line.replace("{}", &guest.member))
-    };
     let invited = relay.invited.iter();
-    lines.extend(invited.map(|invited| guest(messages.invited, invited)));
+    lines.extend(invited.map(|guest| format!("  {}", describe_invited(guest, messages))));
     let joining = relay.joining.iter();
-    lines.extend(joining.map(|inviter| match inviter.member.as_str() {
-        "" => format!("  {}", messages.joining_relay),
-        _ => guest(messages.joining, inviter),
-    }));
+    lines.extend(joining.map(|guest| format!("  {}", describe_joining(guest, messages))));
     if relay.to_separate > 0 {
         let count = relay.to_separate.to_string();
         lines.push(format!("  {}", messages.to_separate.replace("{}", &count)));

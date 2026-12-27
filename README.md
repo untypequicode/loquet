@@ -86,7 +86,7 @@ Groups, openings, shares, the emergency cut, imported links and the relay work a
 
 ## Use
 
-Run `loquet` to open the interface. Everything is also available from the command line:
+Run `loquet` to open the interface: everything is done there from the keyboard, with menus. Everything is also available from the command line:
 
 ```sh
 # A link: import the WireGuard config you were given. Its key is encrypted for this
@@ -229,6 +229,8 @@ loquet relay invite bob         # asks for your password, gives a code for Bob
 
 loquet relay join               # on Bob's PC, then the code
 ```
+
+Without commands: `a` in the interface, then "Join a relay", "Invite someone" or "Add a phone".
 
 You and Bob are now members on each other's PC, in a group named `relais`, with nothing open: `loquet permission add relais in Minecraft`, then `loquet open relais`. The code works once, for 24 hours. Give it to Bob through a safe channel: whoever uses it first takes his place. The relay itself cannot swap a key. If Bob's PC or yours is off, everything finishes by itself later. `loquet relay list` shows where things stand, and removing Bob also removes him from the relay.
 

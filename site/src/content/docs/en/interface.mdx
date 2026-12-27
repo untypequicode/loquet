@@ -25,9 +25,9 @@ With nothing after it, `loquet` opens the interface in your terminal. Your group
 | `→` `←` | go to the detail, back to the groups (or `l` `h`) |
 | `o` | open or extend |
 | `f` | close, no password |
-| `a` | add a group, a member, a device, a permission, a service or a link |
-| `m` | edit: rename, change the link, choose the primary device |
-| `s` | remove |
+| `a` | add a group, a member, a device, a permission, a service or a link, join a relay, invite |
+| `m` | edit: rename, change the link, choose the primary device, write the NixOS code |
+| `s` | remove, or cancel an invitation |
 | `t` | test whether a member reaches a port |
 | `p` | share a file, or drop it into the window |
 | `v` | full tunnel |
@@ -36,6 +36,31 @@ With nothing after it, `loquet` opens the interface in your terminal. Your group
 | `q` | quit without closing anything |
 
 Quitting does not close any access. Openings and shares go on until their time is up.
+
+## Connecting someone
+
+Press `a`. The menu offers to:
+
+- **join a relay**: paste the code you received from your server or a friend;
+- **invite someone**: write their name, give your password, and the code to send them appears;
+- **add a phone**: a QR code appears. Enlarge the window if Loquet asks you to.
+
+The last two only appear once your PC is on a relay. The **Relays** page, at the bottom left, shows who is connected and who has not answered yet. To cancel an invitation, go to it with `→` then `↓`, and press `s`.
+
+<Demo scene="interface-inviter" titre="Inviting David, then cancelling the invitation" affiche={15} />
+
+The code and the QR code stay alone on the screen until you press `Enter`. After that, Loquet cannot show them again. To copy the code, select it with the mouse.
+
+Is the relay not responding? `Esc` cancels the wait. When you are joining a relay, `Enter` lets Loquet go on by itself.
+
+See [Invite a friend](/en/cas/inviter-un-ami/) and [Connect a phone](/en/cas/relier-un-telephone/).
+
+## What still takes a command
+
+Everything else can be done here. Only these need [a command](/en/commandes/):
+
+- `--json` and exit codes, for scripts;
+- the configuration of a machine without Loquet written to a file, [for Windows for example](/en/cas/relier-un-telephone/#a-windows-pc-or-a-tablet).
 
 ## The signs
 

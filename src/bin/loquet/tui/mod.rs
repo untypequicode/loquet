@@ -7,6 +7,9 @@ mod form;
 pub mod text;
 mod view;
 
+#[cfg(test)]
+mod tests;
+
 use std::{
     io::{self, Read, Write},
     mem,
@@ -24,10 +27,13 @@ use loquet::protocol::{OPENINGS_CHANGED_PATH, Request, Response};
 use ratatui::{
     DefaultTerminal,
     crossterm::{
+        cursor::MoveTo,
         event::{self, DisableBracketedPaste, EnableBracketedPaste, KeyEventKind},
         execute,
+        style::Print,
         terminal::{EnterAlternateScreen, enable_raw_mode},
     },
+    layout::Size,
 };
 use rustix::{
     event::{PollFd, PollFlags, Timespec, poll},
@@ -42,10 +48,10 @@ use signal_hook::{
 
 use crate::{
     agent::Agent, describe_error, exchange, fetch_links, fetch_services, fetch_status,
-    messages::Messages, notify::Changes, share,
+    messages::Messages, notify::Changes, relay, share,
 };
 pub use app::now;
-use app::{App, Event};
+use app::{App, Event, Follow};
 use board::Known;
 
 pub fn run(messages: &'static Messages) -> Result<(), String> {
@@ -60,6 +66,7 @@ fn fetch_all(messages: &Messages) -> Result<Known, String> {
         status: fetch_status(messages)?,
         services: fetch_services(messages)?,
         links: fetch_links(messages)?,
+        relays: relay::fetch(messages)?,
     })
 }
 
@@ -69,6 +76,8 @@ struct Interface {
     events: Receiver<Event>,
     service: Service,
     changes: Changes,
+    /// La taille de la fenêtre où le code d'une invitation vient d'être écrit.
+    code_shown: Option<Size>,
     has_changed: bool,
     /// Reçoit un octet quand un signal ou une réponse arrive.
     woken: UnixStream,
@@ -92,6 +101,7 @@ impl Interface {
             changes: Changes::watch().map_err(|error| {
                 io::Error::new(error.kind(), format!("{OPENINGS_CHANGED_PATH}: {error}"))
             })?,
+            code_shown: None,
             has_changed: false,
             woken,
             screen: Screen::take()?,
@@ -113,6 +123,7 @@ impl Interface {
             }
             let terminal = &mut self.screen.terminal;
             terminal.draw(|frame| view::draw(frame, app))?;
+            self.write_code(app)?;
             self.wait(Some(app.next_tick()))?;
             // Même sans touche : crossterm perd celle qui suit un changement de taille qu'il
             // n'a pas encore lu.
@@ -131,6 +142,21 @@ impl Interface {
         }
     }
 
+    /// Réécrit le code d'une invitation, déjà dessiné au même endroit, en une seule ligne que le
+    /// terminal coupe lui-même : la souris le copie alors sans retour à la ligne au milieu.
+    fn write_code(&mut self, app: &App) -> io::Result<()> {
+        let size = self.screen.terminal.size()?;
+        let Some(code) = view::shown_code(app, size) else {
+            self.code_shown = None;
+            return Ok(());
+        };
+        // Une seule fois : réécrire effacerait la sélection en cours.
+        if self.code_shown.replace(size) == Some(size) {
+            return Ok(());
+        }
+        execute!(io::stdout(), MoveTo(0, view::CODE_ROW), Print(code))
+    }
+
     /// Prend les réponses arrivées, et envoie les demandes qui attendent.
     fn handle_events(&mut self, app: &mut App) -> io::Result<()> {
         while let Ok(event) = self.events.try_recv() {
@@ -142,6 +168,9 @@ impl Interface {
         }
         for (job, request) in app.outbox.drain(..) {
             self.service.change(job, request);
+        }
+        for follow in app.follows.drain(..) {
+            self.service.follow(follow);
         }
         if let Some((id, request)) = app.starts_preview() {
             self.service.preview(id, request);
@@ -326,6 +355,21 @@ impl Service {
                 }
             });
             service.tell(Event::Answer(job, service.explain(response)));
+        });
+    }
+
+    /// Attend un relais, jusqu'à une minute.
+    fn follow(&self, follow: Follow) {
+        let service = self.clone();
+        thread::spawn(move || {
+            let Follow {
+                id,
+                ticket,
+                awaited,
+                stop,
+            } = follow;
+            let progress = relay::follow(&ticket, &awaited, &stop, service.messages);
+            service.tell(Event::Relay(id, progress));
         });
     }
 

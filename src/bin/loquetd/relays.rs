@@ -283,7 +283,7 @@ impl Service {
         Ok((ticket, group))
     }
 
-    /// Annule les invitations données à ce membre, ou reçues de lui.
+    /// Annule les invitations données à ce membre, ou reçues de lui. Ou une seule.
     pub fn relay_cancel(
         &self,
         state: &mut State,
@@ -305,9 +305,10 @@ impl Service {
                 cancelled.push(invited);
             }
             let joins = relay.joins.len();
-            relay
-                .joins
-                .retain(|_, join| join.member != member || only.is_some());
+            relay.joins.retain(|ticket, join| match only {
+                Some(only) => only != *ticket,
+                None => join.member != member,
+            });
             found |= relay.joins.len() < joins;
         }
         if !found && cancelled.is_empty() {

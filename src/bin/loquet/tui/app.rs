@@ -1,23 +1,27 @@
 //! Ce que l'interface sait et ce que font les touches, sans terminal ni socket.
 
 mod manage;
+mod relays;
 
 use std::{net::Shutdown, os::unix::net::UnixStream, path::PathBuf, sync::Arc, time::Duration};
 
 use loquet::protocol::{
-    FullTunnel, Lasting, Refusal, RemovedMember, Request, Response, Scope, TunnelState,
+    FullTunnel, Lasting, Progress, Refusal, RemovedMember, Request, Response, Scope, TunnelState,
 };
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use rustix::time::{ClockId, clock_gettime};
+use x25519_dalek::StaticSecret;
 
 use super::{
     board::{Board, Entry, Known, scope_name},
     form::Form,
     text::{Texts, fill},
 };
-use crate::{Messages, args, vpn};
+use crate::{Messages, args, phone::Shown, relay::Awaited, vpn};
 
 pub use manage::{Confirm, Menu};
+pub use relays::Follow;
+use relays::Wait;
 
 const HALF_HOUR: u64 = 30 * 60;
 const TWO_HOURS: u64 = 2 * 60 * 60;
@@ -36,7 +40,8 @@ const INFO_LASTS: Duration = Duration::from_secs(12);
 pub struct App {
     pub messages: &'static Messages,
     pub board: Board,
-    /// La place du groupe choisi. Les partages, les services et les liens viennent après.
+    /// La place du groupe choisi. Les partages, les services, les liens et les relais
+    /// viennent après.
     pub entry: usize,
     /// La ligne choisie dans le détail.
     pub row: usize,
@@ -49,6 +54,10 @@ pub struct App {
     last_job: u64,
     /// Ce qu'il faut envoyer à `loquetd`.
     pub outbox: Vec<(u64, Arc<Request>)>,
+    /// Ce qu'il faut attendre d'un relais.
+    pub follows: Vec<Follow>,
+    /// Ce qui est déjà attendu.
+    waits: Vec<Wait>,
     /// Le travail qui a besoin du terminal pour demander le mot de passe.
     pub needs_terminal: Option<u64>,
     refresh: Refresh,
@@ -88,6 +97,7 @@ pub enum Page {
     Shares,
     Services,
     Links,
+    Relays,
 }
 
 /// Une ligne du volet de droite.
@@ -100,6 +110,13 @@ pub enum Row {
     Link(String),
     /// Le numéro d'un appareil Tailscale qui n'est à aucun membre.
     Shared(String),
+    /// Le lien d'un relais.
+    Relay(String),
+    /// Celui dont on attend la réponse. Sans nom, c'est le relais lui-même.
+    Guest {
+        relay: String,
+        member: String,
+    },
 }
 
 pub struct Notice {
@@ -115,6 +132,23 @@ pub enum Modal {
     Menu(Menu),
     Form(Form),
     Confirm(Box<Confirm>),
+    /// Le relais n'a pas encore répondu.
+    Waiting {
+        id: u64,
+        /// Ce PC le rejoint : cela peut finir sans l'interface.
+        may_go_on: bool,
+    },
+    /// Un secret, seul à l'écran. Il n'est nulle part ailleurs.
+    Code {
+        member: String,
+        code: String,
+        only_known: bool,
+    },
+    /// Aussi un secret.
+    Phone {
+        shown: Shown,
+        added: String,
+    },
     /// Une réponse à lire, ou un rappel.
     Message {
         title: String,
@@ -151,6 +185,18 @@ pub enum Purpose {
         form: Option<Box<Form>>,
         done: String,
     },
+    /// Écrire le code NixOS d'un groupe dans ce fichier.
+    Export {
+        form: Option<Box<Form>>,
+        file: String,
+    },
+    /// Inviter, ajouter un téléphone ou répondre à une invitation.
+    Relay {
+        form: Option<Box<Form>>,
+        awaited: Awaited,
+        /// La clé du téléphone : `loquetd` n'en a que la partie publique.
+        secret: Option<StaticSecret>,
+    },
     Manage {
         /// Ce qui a été rempli, à rendre en cas de refus.
         form: Option<Box<Form>>,
@@ -162,11 +208,26 @@ pub enum Purpose {
 }
 
 impl Purpose {
-    /// Fermer, couper, tester, partager et arrêter le tunnel ne demandent jamais de mot de passe.
+    /// Seulement le dire quand c'est fait.
+    fn done(done: String) -> Self {
+        Self::Manage {
+            form: None,
+            done,
+            created: None,
+            original: None,
+        }
+    }
+
+    /// Fermer, couper, tester, partager, exporter et arrêter le tunnel ne demandent jamais de mot de passe.
     fn may_ask_password(&self) -> bool {
         !matches!(
             self,
-            Self::Close { .. } | Self::Cut | Self::Check | Self::Tunnel(false) | Self::Share { .. }
+            Self::Close { .. }
+                | Self::Cut
+                | Self::Check
+                | Self::Tunnel(false)
+                | Self::Share { .. }
+                | Self::Export { .. }
         )
     }
 }
@@ -203,6 +264,7 @@ pub enum Event {
     Preview(u64, Result<Response, String>),
     PasswordAsked(u64, UnixStream),
     Answer(u64, Result<Response, String>),
+    Relay(u64, Result<Progress, String>),
 }
 
 /// Le temps depuis le démarrage, veille comprise.
@@ -225,6 +287,8 @@ impl App {
             jobs: Vec::new(),
             last_job: 0,
             outbox: Vec::new(),
+            follows: Vec::new(),
+            waits: Vec::new(),
             needs_terminal: None,
             refresh: Refresh {
                 last: now(),
@@ -255,14 +319,15 @@ impl App {
             None => match place - self.board.entries.len() {
                 0 => Page::Shares,
                 1 => Page::Services,
-                _ => Page::Links,
+                2 => Page::Links,
+                _ => Page::Relays,
             },
         }
     }
 
-    /// La place des liens, après les partages et les services.
+    /// La place des relais, après les partages, les services et les liens.
     fn last_page(&self) -> usize {
-        self.board.entries.len() + 2
+        self.board.entries.len() + 3
     }
 
     pub fn page(&self) -> Page {
@@ -276,6 +341,7 @@ impl App {
             Page::Shares => self.board.shares.len(),
             Page::Services => self.board.services.len(),
             Page::Links => self.board.links.len() + self.board.shared.len(),
+            Page::Relays => self.relay_rows().count(),
         }
     }
 
@@ -288,6 +354,7 @@ impl App {
             }
             Page::Shares => Some(Row::Share(self.board.shares.get(row)?.number)),
             Page::Services => Some(Row::Service(services.get(row)?.service.name.clone())),
+            Page::Relays => self.relay_rows().nth(row),
             Page::Links => Some(match links.get(row) {
                 Some(link) => Row::Link(link.name.clone()),
                 None => {
@@ -395,6 +462,7 @@ impl App {
                 }
             }
             Event::Answer(id, result) => self.finish(id, result),
+            Event::Relay(id, result) => self.finish_wait(id, result),
             Event::Preview(id, result) => self.show_preview(id, result),
         }
     }
@@ -470,6 +538,8 @@ impl App {
             Ok(Response::Check(check)) => self.show_check(&check),
             Ok(Response::FullTunnel(tunnel)) => self.show_tunnel(&tunnel),
             Ok(Response::Shared(share)) => self.show_share(&share),
+            Ok(Response::Export(export)) => self.save_export(job.purpose, &export),
+            Ok(Response::RelayStarted(ticket)) => self.wait_for_relay(ticket, job.purpose),
             Ok(Response::LockedDown { not_saved }) => {
                 self.board.cut();
                 if let Some(error) = not_saved {
@@ -487,6 +557,11 @@ impl App {
             Ok(Response::Refused(refusal)) => {
                 let explanation = self.explain(&refusal);
                 match (refusal, job.purpose) {
+                    (Refusal::RelayPending(count), Purpose::Manage { .. })
+                        if let Request::LinkRemove { link, .. } = &*job.request =>
+                    {
+                        self.offer_force(link, count);
+                    }
                     // Pour corriger la durée sans tout refaire.
                     (Refusal::SensitiveTooLong(_), Purpose::Open(form))
                         if self.modals.is_empty() =>
@@ -533,7 +608,7 @@ impl App {
                 }
                 self.info(text);
             }
-            Purpose::Cut | Purpose::Check => {}
+            Purpose::Cut | Purpose::Check | Purpose::Export { .. } | Purpose::Relay { .. } => {}
             Purpose::Lift => self.info(texts.lifted),
             Purpose::Tunnel(_) => self.info(texts.tunnel_stopped),
             Purpose::Share { done, .. } => self.info(done),
@@ -684,6 +759,18 @@ impl App {
                 self.write("!");
             }
             Some(Modal::Cut) => self.modals.push(Modal::Cut),
+            Some(Modal::Waiting {
+                id,
+                may_go_on: true,
+            }) if key.code == KeyCode::Enter => self.let_be(id),
+            Some(secret @ (Modal::Code { .. } | Modal::Phone { .. }))
+                if key.code == KeyCode::Enter =>
+            {
+                self.dismiss(secret);
+            }
+            Some(other @ (Modal::Waiting { .. } | Modal::Code { .. } | Modal::Phone { .. })) => {
+                self.modals.push(other)
+            }
             Some(Modal::Menu(menu)) => self.menu_key(key.code, menu),
             Some(Modal::Form(form)) => self.manage_key(key.code, form),
             Some(Modal::Confirm(confirm)) => self.confirm_key(key.code, *confirm),
@@ -769,20 +856,25 @@ impl App {
             self.error(self.explain(&Refusal::NoLink(group)));
         } else {
             let extends = entry.extendable(&scope).map(|opening| opening.id);
-            self.modals.push(Modal::Open(OpenForm {
-                time: if extends.is_some() {
-                    Time::HalfHour
-                } else {
-                    Time::TwoHours
-                },
-                extends,
-                group,
-                scope,
-                field: Field::Time,
-                free: String::new(),
-                error: None,
-            }));
+            self.ask_time(group, scope, extends);
         }
+    }
+
+    /// `extends` : l'ouverture à prolonger, au lieu d'en créer une.
+    fn ask_time(&mut self, group: String, scope: Scope, extends: Option<u64>) {
+        self.modals.push(Modal::Open(OpenForm {
+            time: if extends.is_some() {
+                Time::HalfHour
+            } else {
+                Time::TwoHours
+            },
+            extends,
+            group,
+            scope,
+            field: Field::Time,
+            free: String::new(),
+            error: None,
+        }));
     }
 
     /// Toujours demandé à `loquetd`, même si le groupe semble déjà fermé : l'état
@@ -805,10 +897,14 @@ impl App {
             self.info(self.texts().already_cut);
             return;
         }
-        let group = entry.group.name.clone();
+        let stays_closed = entry.group.permanent && scope == Scope::default();
+        self.close_part(entry.group.name.clone(), scope, stays_closed);
+    }
+
+    fn close_part(&mut self, group: String, scope: Scope, stays_closed: bool) {
         let purpose = Purpose::Close {
             what: scope_name(&scope, self.messages),
-            stays_closed: entry.group.permanent && scope == Scope::default(),
+            stays_closed,
             group: group.clone(),
         };
         self.start(Request::Close { group, scope }, purpose);
