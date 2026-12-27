@@ -141,6 +141,7 @@ Import this file into the WireGuard app on that machine, then delete it: it cont
 ## Good to know
 
 - Android only runs one VPN at a time: no Tailscale at the same time.
+- If your PC is reached through a router **and** through a relay, each needs its own QR code and its own group: a group uses only one link. The phone only has the accesses of the link it is connected through.
 - To reach two PCs, the phone needs two QR codes, one per PC. It is connected to only one at a time. With a router, the same file can serve both: this needs the Loquet app 0.1.3 or later, or the WireGuard app.
 - If a sensitive access is open in this group, Loquet refuses to add the phone. Close it first.
 - The relay must be up to date. Otherwise, Loquet answers that it is too old.
