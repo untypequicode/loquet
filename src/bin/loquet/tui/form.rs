@@ -91,6 +91,10 @@ pub enum Kind {
         member: Option<String>,
         group: Option<String>,
     },
+    /// Un téléphone, d'après le fichier de sa box.
+    PhoneFile {
+        member: Option<String>,
+    },
     /// Avec qui partager, dans l'ordre du choix.
     Share {
         with: Vec<Recipient>,
@@ -122,6 +126,8 @@ pub struct Field {
     /// Un exemple, montré tant que rien n'est écrit.
     pub hint: &'static str,
     pub is_optional: bool,
+    /// Ce que Loquet y a écrit. Il ne le change plus dès que quelqu'un d'autre y écrit.
+    suggested: String,
     pub input: Input,
 }
 
@@ -172,6 +178,12 @@ pub enum Ask {
         relay: String,
         seconds: u32,
     },
+    PhoneFile {
+        file: String,
+        member: String,
+        device: String,
+        group: String,
+    },
     RelayPhone {
         member: String,
         group: Option<String>,
@@ -197,6 +209,7 @@ impl Field {
             label,
             hint,
             is_optional: false,
+            suggested: String::new(),
             input: Input::Text(Text {
                 text: text.to_owned(),
                 cursor: text.len(),
@@ -216,6 +229,7 @@ impl Field {
             label,
             hint: "",
             is_optional: false,
+            suggested: String::new(),
             input: Input::Choice { options, at },
         }
     }
@@ -322,7 +336,15 @@ impl Form {
         }
     }
 
-    fn written(&self, index: usize) -> String {
+    /// Remplit ce champ, sauf si quelqu'un y a écrit autre chose.
+    pub fn suggest(&mut self, index: usize, text: String) {
+        if self.written(index) == self.fields[index].suggested {
+            self.rewrite(index, &text);
+            self.fields[index].suggested = text;
+        }
+    }
+
+    pub fn written(&self, index: usize) -> String {
         match &self.fields[index].input {
             Input::Text(line) => line.text.clone(),
             Input::Choice { options, at } => options[*at].clone(),
@@ -496,6 +518,15 @@ impl Form {
                     file: self.written(0).trim().to_owned(),
                 });
             }
+            Kind::PhoneFile { .. } => {
+                let written = |index| self.written(index).trim().to_owned();
+                return Ok(Ask::PhoneFile {
+                    file: written(0),
+                    member: written(1),
+                    device: written(2),
+                    group: written(3),
+                });
+            }
             Kind::RelayJoin => {
                 return Ok(Ask::RelayJoin {
                     // Copié depuis un message, il peut arriver coupé en plusieurs lignes.
@@ -575,6 +606,16 @@ pub fn plain_fields(kind: &Kind, texts: &Texts) -> Vec<Field> {
         Kind::Import => vec![
             Field::text(texts.file, texts.file_hint, ""),
             Field::text(texts.link_name, texts.link_name_hint, "").optional(),
+        ],
+        Kind::PhoneFile { member } => vec![
+            Field::text(texts.file, texts.phone_file_hint, ""),
+            Field::text(
+                texts.who,
+                texts.their_name_hint,
+                member.as_deref().unwrap_or_default(),
+            ),
+            Field::text(texts.device, "", ""),
+            Field::text(texts.group, "", ""),
         ],
         Kind::RelayJoin => vec![
             Field::text(texts.code, texts.code_hint, ""),

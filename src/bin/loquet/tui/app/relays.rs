@@ -1,9 +1,12 @@
 //! Les relais : en rejoindre un, inviter quelqu'un, ajouter un téléphone, et attendre leur
 //! réponse sans figer l'interface.
 
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 use loquet::protocol::{PhoneLink, Progress, Refusal, RelayInfo, Request};
@@ -358,14 +361,21 @@ impl App {
         let secret = wait.secret.as_ref();
         let shown = secret.map(|secret| Shown::of(link, secret, member, self.messages));
         match shown {
-            Some(Ok(shown)) => self.show(Modal::Phone { shown, added }),
+            Some(Ok(shown)) => self.show(Modal::Phone {
+                shown,
+                added,
+                original: None,
+            }),
             Some(Err(error)) => self.error(format!("{error}. {added}")),
             None => self.error(added),
         }
     }
 
     /// Le QR code est effacé : ce qu'il faut savoir s'il n'a pas été lu.
-    pub(super) fn after_phone(&mut self, added: String) {
+    pub(super) fn after_phone(&mut self, added: String, original: Option<PathBuf>) {
+        if let Some(original) = original {
+            return self.offer_deletion(original, vec![added]);
+        }
         self.show(Modal::Message {
             title: self.texts().phone_title.to_owned(),
             lines: vec![added],

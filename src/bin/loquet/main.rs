@@ -91,6 +91,12 @@ fn main() -> ExitCode {
             group,
             relay,
         }) => phone::add(member, group, relay, messages),
+        Ok(Command::Phone {
+            member,
+            file,
+            group,
+            device,
+        }) => phone::add_from_file(&file, member, group, device, messages),
         Ok(Command::RelayJoin {
             code,
             link,

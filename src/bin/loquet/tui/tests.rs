@@ -2,7 +2,7 @@
 
 use std::{fs, sync::atomic::Ordering};
 
-use loquet::protocol::{PhoneLink, Progress, Refusal, RelayFailure, Request, Response};
+use loquet::protocol::{PhoneLink, PhoneRoute, Progress, Refusal, RelayFailure, Request, Response};
 use loquet_control::{Key, Ticket};
 use ratatui::{
     Terminal,
@@ -362,6 +362,140 @@ fn a_phone_shows_its_qr_code_only_until_it_is_erased() {
         &app,
         &["« bob-telephone » est ajouté", "n'est gardé nulle part"],
     );
+}
+
+const SERVER: &str = "8wRKHSUnkHMSMYp0ObY0uTXmsjnKSZXvzldchvmGGiY=";
+
+/// Une box, avec ces groupes, et un relais si `has_relay`.
+fn app_with_box(groups: &[&str], has_relay: bool) -> App {
+    let groups = groups.iter().map(|name| {
+        json!({
+            "name": name, "permanent": false, "active": false, "link": "lq-freebox",
+            "members": [], "incoming": {"only": {}}, "outgoing": "all",
+        })
+    });
+    let status = json!({
+        "lockdown": false, "groups": groups.collect::<Vec<_>>(), "names": [], "conflicts": [],
+    });
+    let link = json!({
+        "name": "lq-freebox", "in_nixos": false, "addresses": ["192.168.27.65"],
+        "endpoint": "box.example.org:51820", "server_key": SERVER,
+    });
+    let relays = if has_relay {
+        json!([relay(&[])])
+    } else {
+        json!([])
+    };
+    let known = Known {
+        status: serde_json::from_value(status).unwrap(),
+        services: Vec::new(),
+        links: vec![serde_json::from_value(link).unwrap()],
+        relays: serde_json::from_value(relays).unwrap(),
+    };
+    App::new(known, in_language("fr"))
+}
+
+fn phone_file(name: &str) -> std::path::PathBuf {
+    let path = std::env::temp_dir().join(format!("loquet-{name}-{}.conf", std::process::id()));
+    let text =
+        include_str!("../phone_file.conf").replace("/32\nEndpoint", "/32, 0.0.0.0/0\nEndpoint");
+    fs::write(&path, text + "\n").unwrap();
+    path
+}
+
+#[test]
+fn a_phone_is_added_with_the_file_of_a_box() {
+    let path = phone_file("phone");
+    let mut app = app_with_box(&["maison"], true);
+    press(&mut app, &[KeyCode::Down; 9]);
+    add(&mut app, "Ajouter un téléphone");
+    sees(
+        &app,
+        &[
+            "Avec le fichier de ma box ou d'un serveur",
+            "Par mon relais",
+        ],
+    );
+    press(&mut app, &[KeyCode::Enter]);
+    // Glissé dans la fenêtre, comme le font les terminaux.
+    app.paste(&format!("'{}' ", path.display()));
+    press(&mut app, &[KeyCode::Tab]);
+    write(&mut app, "ethan");
+    sees(
+        &app,
+        &["ethan-telephone", "maison", "Lien trouvé : lq-freebox"],
+    );
+    // Ce qui est écrit à la main n'est plus remplacé.
+    press(&mut app, &[KeyCode::Tab]);
+    write(&mut app, "-2");
+    press(&mut app, &[KeyCode::Up, KeyCode::Backspace]);
+    sees(&app, &["ethan-telephone-2"]);
+    write(&mut app, "n");
+    press(&mut app, &[KeyCode::Enter]);
+    let request = serde_json::to_string(&*app.outbox[0].1).unwrap();
+    assert!(!request.contains("AAECAwQF"), "the private key left");
+    let (id, request) = sent(&mut app);
+    let Request::PhoneAdd {
+        member,
+        device,
+        group,
+        link,
+        ..
+    } = request
+    else {
+        panic!("not a phone");
+    };
+    assert_eq!(
+        [&*member, &*device, &*group, &*link],
+        ["ethan", "ethan-telephone-2", "maison", "lq-freebox"]
+    );
+    let route = PhoneRoute {
+        pc_address: [192, 168, 27, 65].into(),
+        page: None,
+    };
+    app.handle(Event::Answer(id, Ok(Response::PhoneAdded(route))));
+    assert!(screen(&app, 120, 60).contains("█▀▀▀▀▀█"));
+    press(&mut app, &[KeyCode::Enter]);
+    sees(
+        &app,
+        &[
+            "Rien de nouveau n'est ouvert",
+            "▸ Le garder",
+            "Le supprimer",
+        ],
+    );
+    press(&mut app, &[KeyCode::Enter]);
+    assert!(path.exists());
+    fs::remove_file(path).unwrap();
+}
+
+#[test]
+fn the_group_of_a_phone_is_proposed_only_without_a_doubt() {
+    let path = phone_file("group");
+    for (groups, proposed) in [
+        (&[][..], "freebox"),
+        (&["maison"], "maison"),
+        (&["maison", "amis"], "Choisis le groupe : maison, amis"),
+    ] {
+        let mut app = app_with_box(groups, false);
+        press(&mut app, &[KeyCode::Down; 9]);
+        // Sans relais, la question du chemin n'est pas posée.
+        add(&mut app, "Ajouter un téléphone");
+        app.paste(path.to_str().unwrap());
+        press(&mut app, &[KeyCode::Tab]);
+        write(&mut app, "ethan");
+        sees(&app, &[proposed]);
+        press(&mut app, &[KeyCode::Enter]);
+        if groups.len() > 1 {
+            sees(&app, &["À remplir : Groupe"]);
+            continue;
+        }
+        let (id, _) = sent(&mut app);
+        let refusal = Refusal::OwnConfig("lq-freebox".to_owned());
+        app.handle(Event::Answer(id, Ok(Response::Refused(refusal))));
+        sees(&app, &["Ce fichier est celui de ce PC", "ethan"]);
+    }
+    fs::remove_file(path).unwrap();
 }
 
 #[test]

@@ -110,7 +110,8 @@ impl Approval {
             | Request::Import { .. }
             | Request::LinkRemove { .. }
             | Request::RelayInvite { .. }
-            | Request::RelayJoin { .. } => {
+            | Request::RelayJoin { .. }
+            | Request::PhoneAdd { .. } => {
                 needed.exposed =
                     uncovered(after.exposures(&sensitive), &before.exposures(&sensitive));
                 let mut exposed = needed.exposed.iter();

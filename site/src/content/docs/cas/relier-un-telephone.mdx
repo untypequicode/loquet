@@ -31,7 +31,7 @@ Un téléphone n'a pas besoin de Loquet. Il devient un appareil d'un membre, ave
   annuler="loquet device remove chloé chloé-telephone"
 />
 
-**Avant de commencer**, il te faut un relais que tu administres : c'est la page [Commencer](/commencer/).
+**Avant de commencer**, il te faut l'un des deux : un relais que tu administres, c'est la page [Commencer](/commencer/), ou [une box qui sait faire WireGuard](#avec-ta-box-sans-relais), comme une Freebox.
 
 ## « Ça me permet de me connecter à quoi ? »
 
@@ -56,6 +56,31 @@ Un téléphone n'a pas besoin de Loquet. Il devient un appareil d'un membre, ave
 :::danger[Ce QR code est une clé]
 Celui qui le photographie peut se faire passer pour ce téléphone. Ne l'envoie pas dans une discussion, et ne le partage pas à l'écran.
 :::
+
+## Avec ta box, sans relais
+
+Ta box a un serveur WireGuard, et ton PC y est déjà relié par un [lien importé](/cas/importer-wireguard/) ? Elle peut aussi donner un fichier au téléphone. Ce fichier ferait passer tout son Internet par ta box. Loquet en fait un QR code qui ne mène **qu'à ce PC**.
+
+1. Sur la box, crée une configuration pour le téléphone, et télécharge son fichier sur ton PC. Il en faut une autre que celle de ton PC.
+2. Lance `loquet`, tape `a`, puis choisis « Ajouter un téléphone ».
+3. Glisse le fichier dans la fenêtre, et écris le nom de la personne. Loquet propose le reste.
+4. Donne ton mot de passe, puis lis le QR code avec l'application WireGuard ou celle de Loquet.
+
+En une commande :
+
+```sh
+loquet phone emma telephone.conf
+```
+
+<Sortie nom="telephone-box" titre="Une fois le code lu" />
+
+Le fichier contient la clé du téléphone. Loquet propose de le supprimer. Garde-le tant que le QR code n'a pas été lu.
+
+| Message | Que faire |
+| --- | --- |
+| « Ce fichier est celui de ce PC » | Crée une deuxième configuration sur ta box, pour le téléphone. |
+| « Aucun de tes liens ne mène au serveur de ce fichier » | [Importe](/cas/importer-wireguard/) d'abord la configuration de ton PC, faite sur la même box. |
+| « Un autre appareil a déjà cette adresse » | Ce fichier sert déjà à quelqu'un. Crée-en un autre sur ta box. |
 
 ## Ouvrir quelque chose
 

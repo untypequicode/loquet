@@ -18,6 +18,7 @@ mod network;
 mod openings;
 mod own_devices;
 mod packaged;
+mod phones;
 mod polkit;
 mod ports;
 mod published;
@@ -59,10 +60,10 @@ use loquet::{
     check::Question,
     protocol::{
         Change, ConflictKind, Connection, Direction, Group, Lasting, LinkInfo,
-        OPENINGS_CHANGED_PATH, Progress, Refusal, RemovedMember, Request, Response, SOCKET_PATH,
-        Scope, SensitivePermission, Status, TunnelState,
+        OPENINGS_CHANGED_PATH, PhoneRoute, Progress, Refusal, RemovedMember, Request, Response,
+        SOCKET_PATH, Scope, SensitivePermission, Status, TunnelState,
     },
-    wireguard::{WireguardConfig, link_name},
+    wireguard::{Key, WireguardConfig, link_name},
 };
 use loquet_control::{Answer, MAX_LIFETIME, Request as Ask, Ticket};
 use rustix::{
@@ -74,9 +75,11 @@ use rustix::{
 use access::{Via, incoming_ports};
 use approval::{Approval, Snapshot};
 use declared::Declared;
+use imports::Imported;
 use network::Network;
 use openings::{Openings, find, is_declared_twice, now};
 use own_devices::DeclaredDevice;
+use phones::Phone;
 use polkit::{Action, Answer as PasswordAnswer};
 use relays::{Received, Wanted};
 use serde::Deserialize;
@@ -299,6 +302,8 @@ struct Attempt {
     added: Vec<String>,
     /// Le numéro de l'invitation donnée ou reçue.
     ticket: Option<Ticket>,
+    /// Par où un téléphone ajouté joint ce PC.
+    phone: Option<PhoneRoute>,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -597,6 +602,7 @@ fn answer(service: &Arc<Service>, mut client: Connection) -> io::Result<()> {
             | Request::RelayInvite { .. }
             | Request::RelayJoin { .. }
             | Request::RelayCancel { .. }
+            | Request::PhoneAdd { .. }
             | Request::LiftLockdown),
         ) => {
             service.name_opening(&mut request);
@@ -828,6 +834,7 @@ impl Service {
                     endpoint: link.endpoint,
                     listen_port: link.listen_port,
                     relay: link.peers.is_some(),
+                    server_key: Some(link.public_key),
                     name,
                 })
                 .collect(),
@@ -866,13 +873,14 @@ impl Service {
     fn request(&self, request: &Request, approved: &Approval) -> Result<Response, Box<Approval>> {
         let mut missing = None;
         let mut sensitive = Vec::new();
-        let mut started = None;
+        let (mut started, mut route) = (None, None);
         let response = self.update(|state| {
             let Attempt {
                 removed,
                 needed,
                 added,
                 ticket,
+                phone,
             } = self.attempt(state, request)?;
             if !approved.covers(&needed) {
                 missing = Some(Box::new(needed));
@@ -886,6 +894,7 @@ impl Service {
                 })?;
             }
             started = ticket;
+            route = phone;
             sensitive = added;
             Ok(removed)
         });
@@ -908,6 +917,9 @@ impl Service {
             (None, Response::Changed { .. }) if let Some(ticket) = started => {
                 Ok(Response::RelayStarted(ticket))
             }
+            (None, Response::Changed { .. }) if let Some(route) = route => {
+                Ok(Response::PhoneAdded(route))
+            }
             (None, Response::Changed { removed, .. }) => {
                 Ok(Response::Changed { removed, sensitive })
             }
@@ -920,7 +932,7 @@ impl Service {
         // Une ouverture expirée ne donne ni ne coûte plus rien.
         state.openings.prune(&self.groups(&state.store), now());
         let before = state.clone();
-        let (mut ticket, mut group_joined) = (None, None);
+        let (mut ticket, mut group_joined, mut phone) = (None, None, None);
         let removed = match request {
             Request::Change(change) => self.change(state, change)?,
             Request::Open {
@@ -970,6 +982,28 @@ impl Service {
                 (ticket, group_joined) = (Some(number), group);
                 Vec::new()
             }
+            Request::PhoneAdd {
+                member,
+                device,
+                group,
+                link,
+                server_key,
+                key,
+                address,
+            } => {
+                let asked = Phone {
+                    member,
+                    device,
+                    group,
+                    link,
+                    server_key,
+                    key,
+                    address: *address,
+                };
+                phone = Some(self.add_phone(state, &asked)?);
+                group_joined = Some(group.clone());
+                Vec::new()
+            }
             Request::RelayCancel { member, only } => {
                 self.relay_cancel(state, member, *only)?;
                 Vec::new()
@@ -1000,6 +1034,7 @@ impl Service {
             needed,
             added,
             ticket,
+            phone,
         })
     }
 
@@ -1201,7 +1236,11 @@ impl Service {
         }
         imports::save_secrets(&self.store_file, link, config)
             .map_err(|error| Refusal::SaveFailed(error.to_string()))?;
-        store.add_link(link.to_owned(), config.into(), self.config.only_link(store));
+        // Sans elle, l'import marche quand même : elle ne sert qu'à reconnaître ce PC.
+        let own_key = relays::wg("pubkey", config.private_key.reveal()).ok();
+        let own_key = own_key.and_then(|key| Key::try_from(key).ok());
+        let imported = Imported::from(config).with_own_key(own_key);
+        store.add_link(link.to_owned(), imported, self.config.only_link(store));
         Ok(Vec::new())
     }
 

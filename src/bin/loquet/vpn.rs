@@ -79,7 +79,11 @@ pub fn describe_links(links: &[LinkInfo], messages: &Messages) -> String {
 
 pub fn to_json(links: &[LinkInfo]) -> String {
     let links = usable(links).into_iter();
-    let links: Vec<&LinkInfo> = links.map(|(link, _)| link).collect();
+    let links = links.map(|(link, _)| LinkInfo {
+        server_key: None,
+        ..link.clone()
+    });
+    let links: Vec<LinkInfo> = links.collect();
     serde_json::to_string(&links).expect("a list of links is always valid JSON")
 }
 

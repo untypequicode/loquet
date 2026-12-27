@@ -254,6 +254,15 @@ pub struct Messages {
     /// `{device}` : le nom du téléphone. `{group}` : son groupe.
     pub phone_added: &'static str,
     pub phone_secret: &'static str,
+    pub phone_addresses: &'static str,
+    pub phone_unknown_server: &'static str,
+    pub phone_several_groups: &'static str,
+    pub phone_file_added: &'static str,
+    pub other_server: &'static str,
+    pub own_config: &'static str,
+    pub too_far: &'static str,
+    pub address_taken: &'static str,
+    pub device_exists: &'static str,
     pub no_relays: &'static str,
     pub may_invite: &'static str,
     pub invited: &'static str,
@@ -347,6 +356,11 @@ Utilisation :
                                                       de passe
   loquet relay cancel <membre>                        Annule ce qui est en attente avec ce membre
   loquet relay list                                   Affiche les relais, leurs membres et les invitations
+
+  loquet phone <membre> <fichier> [--group <groupe>] [--name <appareil>]
+                                                      Montre un QR code qui ne mène qu'à ce PC, depuis
+                                                      le fichier WireGuard qu'une box ou un serveur a
+                                                      donné au téléphone. Demande le mot de passe
 
   loquet vpn on <lien>                                Fait passer tout Internet par ce lien, jusqu'à
                                                       « vpn off » ou au redémarrage. Demande le mot de
@@ -676,6 +690,15 @@ ou ajoute « --force » en ligne de commande s'il n'existe plus.",
     phone_too_small: "Agrandis cette fenêtre, ou réduis ses caractères, pour voir le QR code.\nIl faut {columns} colonnes et {rows} lignes. Entrée pour abandonner.",
     phone_added: "« {} » est ajouté, avec les mêmes accès que les autres appareils de ce membre. Le code n'est gardé nulle part : s'il n'a pas été lu, retire-le avec « loquet device remove <membre> {} », puis recommence.",
     phone_secret: "Cette config contient sa clé : ne la donne qu'à cette personne, puis efface-la.",
+    phone_addresses: "Ce fichier doit donner une seule adresse IPv4 au téléphone : l'application n'en accepte pas d'autre. Rien n'a été ajouté.",
+    phone_unknown_server: "Aucun de tes liens ne mène au serveur de ce fichier. Importe d'abord la config de ce PC sur la même box ou le même serveur. Rien n'a été ajouté.",
+    phone_several_groups: "Plusieurs groupes passent par ce lien : {}. Choisis-en un avec « --group <groupe> ». Rien n'a été ajouté.",
+    phone_file_added: "« {} » est ajouté, avec les mêmes accès que les autres appareils de ce membre. Rien de nouveau n'est ouvert. Si le QR code n'a pas été lu, garde ce fichier et recommence.",
+    other_server: "Ce fichier n'est pas pour le serveur du lien « {} ». Prends celui que la même box, ou le même serveur, a donné au téléphone. Rien n'a changé.",
+    own_config: "Ce fichier est celui de ce PC, sur le lien « {} ». Il en faut un autre, créé pour le téléphone sur ta box ou ton serveur. Rien n'a changé.",
+    too_far: "Le téléphone a l'adresse {}, trop différente de celle de ce PC : l'application refuserait. Il faut deux adresses privées avec les deux mêmes premiers nombres, comme 10.0.0.2 et 10.0.0.3. Rien n'a changé.",
+    address_taken: "Un autre appareil a déjà cette adresse : {}. Rien n'a changé.",
+    device_exists: "Ce membre a déjà un appareil « {} », à une autre adresse. Choisis un autre nom. Rien n'a changé.",
     no_relays: "Aucun relais. « loquet relay join » en rejoint un.",
     may_invite: "tu l'administres",
     invited: "{}: invité, pas encore de réponse (reste {hours} h)",
@@ -765,6 +788,11 @@ Usage:
                                                     the config. Asks for the password
   loquet relay cancel <member>                      Cancel what is pending with this member
   loquet relay list                                 Show the relays, their members and invitations
+
+  loquet phone <member> <file> [--group <group>] [--name <device>]
+                                                    Show a QR code that leads to this PC only, from
+                                                    the WireGuard file that a router or server gave
+                                                    the phone. Asks for the password
 
   loquet vpn on <link>                              Send all Internet traffic through this link,
                                                     until \"vpn off\" or a reboot. Asks for the
@@ -1094,6 +1122,15 @@ or add \"--force\" on the command line if it no longer exists.",
     phone_too_small: "Enlarge this window, or shrink its characters, to see the QR code.\nIt needs {columns} columns and {rows} lines. Enter to give up.",
     phone_added: "\"{}\" is added, with the same access as the other devices of this member. The code is not kept anywhere: if it was not read, remove it with \"loquet device remove <member> {}\", then start again.",
     phone_secret: "This config contains its key: give it only to that person, then delete it.",
+    phone_addresses: "This file must give the phone a single IPv4 address: the app accepts nothing else. Nothing was added.",
+    phone_unknown_server: "None of your links leads to the server of this file. First import the config of this PC on the same router or server. Nothing was added.",
+    phone_several_groups: "Several groups go through this link: {}. Choose one with \"--group <group>\". Nothing was added.",
+    phone_file_added: "\"{}\" is added, with the same access as the other devices of this member. Nothing new is open. If the QR code was not read, keep this file and start again.",
+    other_server: "This file is not for the server of the link \"{}\". Take the one that the same router or server gave to the phone. Nothing changed.",
+    own_config: "This file is the one of this PC, on the link \"{}\". It takes another one, created for the phone on your router or server. Nothing changed.",
+    too_far: "The phone has the address {}, too different from the one of this PC: the app would refuse it. It takes two private addresses with the same first two numbers, such as 10.0.0.2 and 10.0.0.3. Nothing changed.",
+    address_taken: "Another device already has this address: {}. Nothing changed.",
+    device_exists: "This member already has a device \"{}\", at another address. Choose another name. Nothing changed.",
     no_relays: "No relays. \"loquet relay join\" joins one.",
     may_invite: "you run it",
     invited: "{}: invited, no answer yet ({hours} h left)",
@@ -1249,6 +1286,18 @@ impl Messages {
             Refusal::NotRelay(name) => (self.not_relay, name.escape_debug().to_string()),
             Refusal::InvalidLinkName(name) => return self.bad_link_name(name),
             Refusal::OtherLink(group) => (self.other_link, group.clone()),
+            Refusal::OtherServer(link) => (self.other_server, link.clone()),
+            Refusal::OwnConfig(link) => (self.own_config, link.clone()),
+            Refusal::TooFar(address) => (self.too_far, address.to_string()),
+            Refusal::AddressTaken {
+                address,
+                member,
+                device,
+            } => (
+                self.address_taken,
+                format!("{address}, {device} ({member})"),
+            ),
+            Refusal::DeviceExists(device) => (self.device_exists, device.clone()),
             Refusal::RelayPending(count) => (self.relay_pending, count.to_string()),
             Refusal::RelayInUse(members) => (self.relay_in_use, members.join(", ")),
             Refusal::NobodyToShareWith => (self.nobody_to_share_with, String::new()),

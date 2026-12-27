@@ -24,7 +24,7 @@ Ajouter un téléphone demande le mot de passe, comme inviter. Si le groupe ouvr
 
 - **Le téléphone crée sa clé** : il faudrait la recopier à la main vers ce PC, ou une application à nous.
 - **Garder la config, pour remontrer le QR code** : une clé de plus sur le disque. Retirer l'appareil et recommencer coûte aussi peu.
-- **Sans relais** : le serveur d'un autre lien n'est pas à Loquet, qui ne peut pas y ajouter une clé.
+- **Sans relais** : le serveur d'un autre lien n'est pas à Loquet, qui ne peut pas y ajouter une clé. Si le serveur a déjà donné un fichier au téléphone, voir l'ADR 18.
 
 ## Limites
 

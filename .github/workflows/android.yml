@@ -4,7 +4,7 @@ name: Application Android
 on:
   push:
     branches: [main]
-    paths: &paths [android/**, .github/workflows/android.yml]
+    paths: &paths [android/**, src/bin/loquet/phone_file.conf, .github/workflows/android.yml]
   pull_request:
     paths: *paths
   workflow_dispatch:
