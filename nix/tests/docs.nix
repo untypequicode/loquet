@@ -568,7 +568,15 @@ in
         t.assertIn("Ouvert pour toi sur mon-pc", page)
         outputs["page-membre"] = {"commande": "", "reponse": clean(page)}
         shows(pc, "telephone-statut", "status", user="alice")
+        # Dans deux groupes, avec le même QR code : les accès s'additionnent.
+        run(pc, "member add jeux chloé")
+        run(pc, "open jeux --for 1h", user="alice")
+        phone.wait_until_succeeds(http(PC, 25565), timeout=60)
+        phone.succeed(http(PC, 5173))
         run(pc, "close relais", user="alice")
+        phone.succeed(http(PC, 25565))
+        phone.fail(http(PC, 5173))
+        run(pc, "close jeux", "member remove jeux chloé", user="alice")
         phone.fail(f"curl -sf -m 3 http://{PC}:7070/")
         run(pc, "permission remove relais in tcp 5173", user="alice")
 

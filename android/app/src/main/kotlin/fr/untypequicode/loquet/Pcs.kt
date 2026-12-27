@@ -48,7 +48,7 @@ class Pcs private constructor(context: Context) {
         val files = folder.listFiles { file -> file.extension == "conf" }.orEmpty()
         return files.mapNotNull { file ->
             try {
-                Pc.parse(AtomicFile(file).readFully().decodeToString())
+                Pc.parse(AtomicFile(file).readFully().decodeToString()).also { rename(file, it) }
             } catch (_: Pc.Refused) {
                 null
             } catch (_: IOException) {
@@ -134,6 +134,15 @@ class Pcs private constructor(context: Context) {
         private const val HOLD = 800L
         private const val STEP = 200L
         private const val TRIES = 3
+
+        /**
+         * Jusqu'à 0.1.2, l'adresse du PC ne comptait pas dans `id`. Sous l'ancien nom, « Retirer »
+         * laisserait la clé sur le téléphone.
+         */
+        internal fun rename(file: File, pc: Pc) {
+            val expected = File(file.parentFile, "${pc.id}.conf")
+            if (file != expected) file.renameTo(expected)
+        }
 
         @Volatile
         private var only: Pcs? = null

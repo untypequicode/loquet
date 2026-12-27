@@ -9,7 +9,10 @@ import java.security.MessageDigest
 
 /** Un PC que ce téléphone peut joindre, tel que le donne `loquet relay phone`. */
 class Pc(
-    /** Le même tant que la clé de ce PC et l'adresse de ce téléphone ne changent pas. */
+    /**
+     * Le même tant que les clés et les deux adresses ne changent pas. Celle de ce PC compte :
+     * derrière une box, la seule clé est celle de la box, commune à tous ses PC.
+     */
     val id: String,
     val name: String,
     /** Son adresse sur le lien. */
@@ -55,7 +58,7 @@ class Pc(
             val address = networks.last().address.hostAddress.orEmpty()
             val page = header?.groupValues?.get(2)?.takeIf { hostOf(it) == address }
             val keys = config.peers.map { it.publicKey.toBase64() } +
-                config.`interface`.addresses.map { it.toString() }
+                config.`interface`.addresses.map { it.toString() } + address
             val digest = MessageDigest.getInstance("SHA-256").digest(keys.joinToString().toByteArray())
             return Pc(
                 id = digest.take(6).joinToString("") { "%02x".format(it) },

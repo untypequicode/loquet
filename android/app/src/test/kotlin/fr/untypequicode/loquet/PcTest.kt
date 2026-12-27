@@ -1,6 +1,7 @@
 package fr.untypequicode.loquet
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Test
@@ -49,6 +50,30 @@ Endpoint = relais.example.org:51877
         assertEquals("mon-pc", pc.name)
         assertEquals("192.168.27.65", pc.address)
         assertEquals("http://192.168.27.65:7070/", pc.page)
+    }
+
+    /** Le même fichier de la box, donné à deux PC : tout est pareil, sauf l'adresse du PC. */
+    @Test
+    fun `two PCs behind the same router are kept apart`() {
+        val text = java.io.File("../../src/bin/loquet/phone_file.conf").readText()
+        val other = text.replace("AllowedIPs = 192.168.27.65/32", "AllowedIPs = 192.168.27.67/32")
+        assertNotEquals(Pc.parse(text).id, Pc.parse(other).id)
+    }
+
+    @Test
+    fun `a PC kept under its old name is renamed, and only once`() {
+        val folder = java.nio.file.Files.createTempDirectory("pcs").toFile()
+        try {
+            val pc = Pc.parse(config())
+            val old = java.io.File(folder, "0123456789ab.conf").apply { writeText(pc.text) }
+            Pcs.rename(old, pc)
+            val kept = folder.listFiles().orEmpty().single()
+            assertEquals("${pc.id}.conf", kept.name)
+            Pcs.rename(kept, pc)
+            assertEquals(pc.text, kept.readText())
+        } finally {
+            folder.deleteRecursively()
+        }
     }
 
     @Test
