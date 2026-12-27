@@ -134,6 +134,8 @@ fun Screen(home: Home, onScan: () -> Unit, onOpenFile: () -> Unit, onConnect: (P
                 items(pcs, key = Pc::id) { pc ->
                     PcCard(
                         pc = pc,
+                        // Le même PC par deux liens, comme une box et un relais.
+                        isTwice = pcs.count { it.name == pc.name } > 1,
                         isOn = pc.id == connected,
                         isBusy = pc.id == busy,
                         canChange = busy == null,
@@ -182,6 +184,7 @@ fun Screen(home: Home, onScan: () -> Unit, onOpenFile: () -> Unit, onConnect: (P
 private fun PcCard(
     pc: Pc,
     isOn: Boolean,
+    isTwice: Boolean,
     isBusy: Boolean,
     canChange: Boolean,
     seen: Home.Seen?,
@@ -200,6 +203,7 @@ private fun PcCard(
         ) {
             Column(Modifier.weight(1f)) {
                 Text(pc.name, style = MaterialTheme.typography.titleLarge)
+                if (isTwice && pc.name != pc.address) Text(pc.address)
                 Text(
                     stringResource(
                         when {
